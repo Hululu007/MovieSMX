@@ -1374,10 +1374,32 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
 }
 
+/*
+ * 进度条：轨道细一点，但容器千万别裁——
+ * Artplayer 的小圆点是 --art-indicator-size 的大圆，压在 4px 轨道上必然上下出头，
+ * 之前这里 overflow:hidden，圆点底部就被切掉一块，看着像残的。
+ */
 .art-video-player .art-progress {
   height: 4px;
   border-radius: 4px;
-  overflow: hidden;
+  overflow: visible;
+}
+
+/* 圆点：16px 在这个高度上太重，收到 10px，外面加一圈暗边免得亮画面上看不见 */
+.art-video-player .art-progress-indicator {
+  width: 10px !important;
+  height: 10px !important;
+  margin-left: -5px !important;
+  box-shadow: 0 0 0 2px rgba(12, 13, 16, 0.5);
+}
+
+/* 轨道本身还是圆头，两端别露出直角 */
+.art-video-player .art-control-progress-inner,
+.art-video-player .art-progress-hover,
+.art-video-player .art-progress-loaded,
+.art-video-player .art-progress-played,
+.art-video-player .art-progress-highlight {
+  border-radius: 4px;
 }
 
 .art-video-player .art-progress .art-progress-played {
