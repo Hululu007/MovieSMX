@@ -3783,26 +3783,43 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   color: var(--text-4);
 }
 
+.dmx-src {
+  white-space: nowrap;
+}
+
+/* 底部一行：左边条数+来源，右边手动搜 */
+.dmx-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
 .dmx-note {
-  padding: 1px 0 0;
-  text-align: center;
-  font-size: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  line-height: 1.45;
+  font-size: 10.5px;
   color: var(--text-3);
 }
 
 /* 设置面板里的兜底入口：片名对不上的时候从这儿去手动搜 */
 .dmx-find {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-top: 2px;
-  padding: 8px 10px;
+  margin-top: 0;
+  padding: 7px 9px;
+  white-space: nowrap;
   border: 1px dashed var(--line-2);
   border-radius: 10px;
   background: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 11px;
   cursor: pointer;
   transition: color 150ms var(--ease), border-color 150ms var(--ease);
 }

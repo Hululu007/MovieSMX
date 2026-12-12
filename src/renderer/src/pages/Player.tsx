@@ -1200,23 +1200,37 @@ export function Player(): JSX.Element {
                 step={10}
                 onChange={(v) => updateSettings({ danmakuSpeed: v })}
               />
-              <div className="dmx-note">
-                {dm ? (dm.ok ? `本集共 ${dm.count} 条弹幕` : dm.error || '这一集没找到弹幕') : '弹幕加载中…'}
+              <div className="dmx-foot">
+                <div className="dmx-note">
+                  {dm ? (
+                    dm.ok ? (
+                      <>
+                        {`本集共有 ${dm.count} 条弹幕`}
+                        <span className="dmx-src">{'（来源为 弹弹play）'}</span>
+                      </>
+                    ) : (
+                      dm.error || '这一集没找到弹幕'
+                    )
+                  ) : (
+                    '弹幕加载中…'
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="dmx-find"
+                  title={dm?.picked ? `当前手动匹配到「${dm.picked}」，点这里重新搜` : '片名对不上时手搜一次'}
+                  onClick={() => {
+                    setFindKw((v) => v || detail?.name || '')
+                    setFindErr('')
+                    setFindHits([])
+                    setDmPanel(false)
+                    setDmFind(true)
+                  }}
+                >
+                  <Icon name="search" size={13} />
+                  手动搜弹幕
+                </button>
               </div>
-              <button
-                type="button"
-                className="dmx-find"
-                onClick={() => {
-                  setFindKw((v) => v || detail?.name || '')
-                  setFindErr('')
-                  setFindHits([])
-                  setDmPanel(false)
-                  setDmFind(true)
-                }}
-              >
-                <Icon name="search" size={13} />
-                片名对不上？手动搜一次弹幕
-              </button>
             </>
           )}
         </div>
