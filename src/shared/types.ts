@@ -208,6 +208,17 @@ export interface DanmakuItem {  /** 视频里的出现时间（秒） */
   color: string
   /** 1 滚动 4 底部 5 顶部 */
   mode: number
+  /** 来自哪个弹幕源：tencent / youku / bilibili…，合并多源时才有 */
+  src?: string
+}
+
+/** 本集弹幕按源汇总 */
+export interface DanmakuSourceStat {
+  /** 源字段：tencent / youku / bilibili… */
+  key: string
+  /** 中文名：腾讯 / 优酷 / B站… */
+  name: string
+  count: number
 }
 
 export interface DanmakuResult {
@@ -218,6 +229,8 @@ export interface DanmakuResult {
   animeTitle?: string
   /** 有值说明这条是用户自己手动指定的条目，可以在弹窗里撤销 */
   picked?: string
+  /** 合并了哪些源、各多少条（按条数从多到少） */
+  sources?: DanmakuSourceStat[]
   error?: string
 }
 
@@ -276,6 +289,8 @@ export interface AppSettings {
   danmakuSpeed: number
   /** 防止弹幕重叠：没空轨道就等一等，默认开 */
   danmakuNoOverlap: boolean
+  /** 多源弹幕合并：同一集同时吃多个平台的弹幕，默认开 */
+  danmakuMerge: boolean
   /** 豆瓣登录 Cookie（可选）：豆瓣对未登录 IP 一律 403 error 004，填了才抓得到评分 */
   doubanCookie?: string
 }

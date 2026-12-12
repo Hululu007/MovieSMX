@@ -143,8 +143,10 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.others, (_e, siteId: string, vodId: string, name: string) =>
     svc.otherSources(siteId, vodId, name)
   )
-  ipcMain.handle(IPC.danmaku, (_e, name: string, epLabel: string, epIndex: number) =>
-    fetchDanmaku(name, epLabel, epIndex)
+  ipcMain.handle(
+    IPC.danmaku,
+    (_e, name: string, epLabel: string, epIndex: number, merge = true) =>
+      fetchDanmaku(name, epLabel, epIndex, merge)
   )
   // 片名对不上时，让用户自己搜一次、挑一个条目
   ipcMain.handle(IPC.danmakuSearch, (_e, keyword: string) => searchDanmaku(keyword))

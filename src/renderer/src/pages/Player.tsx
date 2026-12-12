@@ -185,6 +185,11 @@ export function Player(): JSX.Element {
   const [others, setOthers] = useState<Vod[]>([])
   const [art, setArt] = useState<Artplayer | null>(null)
   const [dm, setDm] = useState<DanmakuResult | null>(null)
+  /** 弹幕面板里那句「来源为 …」：合并多源时列出前三个 */
+  const dmSrcs = (dm?.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
+  const dmSrcText = dmSrcs.length
+    ? `${dmSrcs.slice(0, 3).map((s) => s.name).join(' / ')}${dmSrcs.length > 3 ? ' 等' : ''}`
+    : '弹弹play'
   const [error, setError] = useState('')
   const [retryTick, setRetryTick] = useState(0)
   const [hint, setHint] = useState('')
@@ -427,7 +432,7 @@ export function Player(): JSX.Element {
      */
     const pull = (): void => {
       window.api
-        .danmaku(name, epLabel, epIndex)
+        .danmaku(name, epLabel, epIndex, settings.danmakuMerge !== false)
         .then((r) => {
           if (!alive) return
           if (r.ok) {
@@ -1192,6 +1197,20 @@ export function Player(): JSX.Element {
                   <span />
                 </button>
               </div>
+              <div className="dmx-card dmx-row">
+                <span>
+                  多源合并
+                  <i className="dmx-hint">同时吃多个平台的弹幕，量更多，可能有个别错位</i>
+                </span>
+                <button
+                  type="button"
+                  className={`toggle${(settings.danmakuMerge ?? true) ? ' on' : ''}`}
+                  onClick={() => updateSettings({ danmakuMerge: !(settings.danmakuMerge ?? true) })}
+                  aria-pressed={settings.danmakuMerge ?? true}
+                >
+                  <span />
+                </button>
+              </div>
               <DmxSlider
                 label="滚动速度"
                 value={settings.danmakuSpeed ?? 150}
@@ -1206,11 +1225,13 @@ export function Player(): JSX.Element {
                     dm.ok ? (
                       <>
                         {`本集共有 ${dm.count} 条弹幕`}
-                        <span className="dmx-src">{'（来源为 弹弹play）'}</span>
+                        <span className="dmx-src">{`（来源为 ${dmSrcText}）`}</span>
                       </>
                     ) : (
                       dm.error || '这一集没找到弹幕'
                     )
+                  ) : settings.danmakuMerge !== false ? (
+                    '正在聚合多源弹幕…'
                   ) : (
                     '弹幕加载中…'
                   )}

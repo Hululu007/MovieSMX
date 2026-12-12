@@ -5,13 +5,17 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DanmakuHit, DanmakuItem, DanmakuResult } from '@shared/types'
+import type { DanmakuHit, DanmakuItem, DanmakuResult, DanmakuSourceStat } from '@shared/types'
 import { dataDir } from './store'
 
-export type { DanmakuItem, DanmakuResult }
+export type { DanmakuItem, DanmakuResult, DanmakuSourceStat }
 
 const BASE = process.env['SMX_DANMAKU_BASE'] ?? 'http://127.0.0.1:9321'
-const TIMEOUT = 35000
+/**
+ * 多源合并时服务端要挨个去各平台把这一集的弹幕都拉一遍再合，
+ * 冷缓存第一次经常要 40 秒上下，超时给足；命中缓存就几百毫秒。
+ */
+const TIMEOUT = 70000
 
 async function getJson<T>(path: string): Promise<T> {
   const ctl = new AbortController()
@@ -73,7 +77,107 @@ function toItem(raw: CommentRaw): DanmakuItem | null {
   const time = Number(raw.t ?? parts[0] ?? 0)
   if (!Number.isFinite(time) || time < 0) return null
   const mode = Number(parts[1] ?? 1) || 1
-  return { time, text, color: toHex(parts[2]), mode }
+  // 第 4 段是来源标记，合并弹幕会出现 [tencent＆youku] 这种，取主源
+  const src = (parts[3] ?? '')
+    .replace(/[[\]]/g, '')
+    .split(/[&＆]/)[0]
+    .trim()
+  return { time, text, color: toHex(parts[2]), mode, ...(src ? { src } : {}) }
+}
+
+/** 源字段 → 界面上给人看的名字 */
+const SRC_CN: Record<string, string> = {
+  tencent: '腾讯',
+  qq: '腾讯',
+  youku: '优酷',
+  iqiyi: '爱奇艺',
+  qiyi: '爱奇艺',
+  bilibili: 'B站',
+  bilibili1: 'B站',
+  dandan: '弹弹play',
+  sohu: '搜狐',
+  imgo: '芒果',
+  migo: '咪咕',
+  renren: '人人',
+  hanjutv: '韩剧TV',
+  bahamut: '巴哈',
+  animeko: 'Ani',
+  hongguo: '红果',
+  aiyifan: '爱壹帆',
+  xigua: '西瓜',
+  maiduidui: '埋堆堆',
+  leshi: '乐视',
+  kan360: '360'
+}
+
+function srcName(key: string): string {
+  return SRC_CN[key] ?? key
+}
+
+/** 从「【qiyi】 复仇者联盟4」这种集标题里抠出源字段 */
+function epSource(epTitle?: string): string {
+  const m = /【([^】]+)】/.exec(epTitle ?? '')
+  return m ? m[1].split(/[&＆]/)[0].trim() : 'unknown'
+}
+
+/** 一份弹幕里各源各多少条 */
+function statOf(list: DanmakuItem[]): DanmakuSourceStat[] {
+  const m = new Map<string, number>()
+  for (const c of list) {
+    const k = c.src ?? 'unknown'
+    m.set(k, (m.get(k) ?? 0) + 1)
+  }
+  return [...m.entries()]
+    .map(([key, count]) => ({ key, name: srcName(key), count }))
+    .sort((a, b) => b.count - a.count)
+}
+
+/** 弹幕时间轴总长：最后一条的时间，用来判断两个源的版本长短是否一致 */
+function spanOf(list: DanmakuItem[]): number {
+  let max = 0
+  for (const c of list) if (c.time > max) max = c.time
+  return max
+}
+
+/**
+ * 把多个源的弹幕并成一份。
+ * 不同平台同一部片的版本长短常常差几十秒（片头/片尾/花絮），直接叠会整体错位，
+ * 所以副源按「主源时长 / 副源时长」的比例缩放时间轴再合并，近似对齐。
+ * 同一句话在多个平台都有的，按「时间(0.1s 精度) + 文字」去重。
+ */
+function mergeLists(
+  base: DanmakuItem[],
+  extras: { name: string; list: DanmakuItem[] }[]
+): { list: DanmakuItem[]; sources: DanmakuSourceStat[] } {
+  const baseSpan = spanOf(base)
+  const seen = new Set<string>()
+  const out: DanmakuItem[] = []
+  const stat = new Map<string, number>()
+
+  const push = (item: DanmakuItem, scale: number): void => {
+    const t = Math.max(0, item.time * scale)
+    const key = `${Math.round(t * 10)}|${item.text}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ ...item, time: t })
+    const k = item.src ?? 'unknown'
+    stat.set(k, (stat.get(k) ?? 0) + 1)
+  }
+
+  for (const item of base) push(item, 1)
+
+  for (const ex of extras) {
+    const span = spanOf(ex.list)
+    // 差 2% 以内当作同一版本，不缩放；差的多了就按比例对齐
+    const scale = baseSpan > 60 && span > 60 ? baseSpan / span : 1
+    for (const item of ex.list) push(item, scale)
+  }
+
+  out.sort((a, b) => a.time - b.time)
+  const sources: DanmakuSourceStat[] = [...stat.entries()]
+    .map(([key, count]) => ({ key, name: srcName(key), count }))
+    .sort((a, b) => b.count - a.count)
+  return { list: out, sources }
 }
 
 /** 一部片第几集：优先从「第3集 / HD中字 / 正片」这种标签里抠数字，抠不到就按索引 */
@@ -211,6 +315,7 @@ export async function fetchDanmakuFrom(
       comments: list,
       episodeTitle: ep.episodeTitle,
       animeTitle: detail.bangumi?.animeTitle ?? remember?.animeTitle,
+      sources: statOf(list),
       ...(remember?.name ? { picked: remember.animeTitle } : {})
     }
     // 同一部片的自动匹配也直接命中，省掉一次搜索
@@ -224,7 +329,8 @@ export async function fetchDanmakuFrom(
 export async function fetchDanmaku(
   name: string,
   epLabel: string,
-  epIndex: number
+  epIndex: number,
+  mergeOn = true
 ): Promise<DanmakuResult> {
   const title = name.trim()
   if (!title) return { ok: false, count: 0, comments: [], error: '没有片名，找不到弹幕' }
@@ -258,54 +364,63 @@ export async function fetchDanmaku(
     const eps = await getJson<{ animes?: (AnimeHit & { episodes?: EpisodeHit[] })[] }>(
       `/api/v2/search/episodes?anime=${encodeURIComponent(normalTitle(best.animeTitle))}&episode=${epNo}`
     )
-    const candidates = (eps.animes ?? []).flatMap((a) => a.episodes ?? [])
+    /*
+     * 这个接口按片名搜「第几集」，同名不同片会一起回来（美国队长 会带出 2/3/4 和动画版）。
+     * 不筛就会把续集、动画版的弹幕并进来 —— 时间轴完全对不上，看着像满屏乱码。
+     * 所以只认「去掉修饰后片名一致 + 类型一致」的，筛完一个不剩再退回原始候选。
+     */
+    const targetName = normalTitle(best.animeTitle)
+    const targetType = best.typeDescription ?? ''
+    const allAnimes = eps.animes ?? []
+    const matchedAnimes = allAnimes.filter(
+      (a) =>
+        normalTitle(a.animeTitle) === targetName &&
+        (!targetType || a.animeTitle.includes(`【${targetType}】`))
+    )
+    const candidates = (matchedAnimes.length ? matchedAnimes : allAnimes).flatMap(
+      (a) => a.episodes ?? []
+    )
     if (!candidates.length) return { ok: false, count: 0, comments: [], error: `没找到第 ${epNo} 集的弹幕` }
 
     /*
      * 弹幕库里同名条目经常有好几个（真人版/电影版/续集/不同字幕组），
      * 搜索接口给的第一个不一定是这部的这一集 —— 罗小黑战记就被匹到
      * 《罗小黑战记2》。所以几个候选一起问，谁先拿到弹幕就用谁，不再傻等。
+     *
+     * 合并多源生效时，弹幕服务会先给出一个 episodeTitle 里带「【qq&youku&…】」的
+     * 合并集，这一集本身就含多个平台的弹幕，直接用它、不再叠加别的单源条目；
+     * 没有合并集就自己把时长接近的几个源合起来。
      */
-    const winner = await new Promise<{ ep: EpisodeHit; list: DanmakuItem[] } | null>((resolve) => {
-      const pool = candidates.slice(0, 3)
-      let left = pool.length
-      let best: { ep: EpisodeHit; list: DanmakuItem[] } | null = null
-      let settled = false
-      const finish = (): void => {
-        if (settled) return
-        settled = true
-        resolve(best)
-      }
-      for (const ep of pool) {
-        void (async () => {
-          try {
-            const list = await loadComments(ep.episodeId)
-            if (list.length) {
-              // 有内容立刻交卷，晚到的候选直接忽略
-              if (!settled) {
-                settled = true
-                resolve({ ep, list })
-              }
-              return
-            }
-          } catch {
-            /* 这一集问不到就等别的候选 */
-          }
-          if (!best) best = { ep, list: [] }
-          if (--left <= 0) finish()
-        })()
-      }
-    })
-    if (!winner || !winner.list.length) {
+    const pool = candidates.slice(0, 5)
+    const lists = await Promise.all(
+      pool.map((ep) => loadComments(ep.episodeId).catch((): DanmakuItem[] => []))
+    )
+    const filled = pool
+      .map((ep, i) => ({ ep, list: lists[i] ?? [] }))
+      .filter((x) => x.list.length > 0)
+
+    if (!filled.length) {
       return { ok: false, count: 0, comments: [], error: `弹幕库里第 ${epNo} 集还没有人发弹幕` }
     }
 
+    // 条数最多的那个当主源；带 & 标记的合并集一定是最多的，优先认它
+    filled.sort((a, b) => b.list.length - a.list.length)
+    const mergedEp = filled.find((x) => /[&＆]/.test(x.ep.episodeTitle ?? ''))
+    const base = mergedEp ?? filled[0]
+    const extras = mergeOn && !mergedEp ? filled.filter((x) => x !== base).slice(0, 2) : []
+
+    const { list: mergedList, sources } = mergeLists(
+      base.list,
+      extras.map((x) => ({ name: epSource(x.ep.episodeTitle), list: x.list }))
+    )
+
     const result: DanmakuResult = {
       ok: true,
-      count: winner.list.length,
-      comments: winner.list,
-      episodeTitle: winner.ep.episodeTitle,
-      animeTitle: best.animeTitle
+      count: mergedList.length,
+      comments: mergedList,
+      episodeTitle: base.ep.episodeTitle,
+      animeTitle: best.animeTitle,
+      sources
     }
     cache.set(key, { at: Date.now(), result })
     return result

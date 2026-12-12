@@ -40,7 +40,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuFontSize: 25,
   danmakuLineGap: 1.6,
   danmakuSpeed: 150,
-  danmakuNoOverlap: true
+  danmakuNoOverlap: true,
+  danmakuMerge: true
 }
 
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)

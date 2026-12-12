@@ -29,8 +29,8 @@ const api = {
   play: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.play, siteId, vodId),
   others: (siteId: string, vodId: string, name: string) =>
     ipcRenderer.invoke(IPC.others, siteId, vodId, name),
-  danmaku: (name: string, epLabel: string, epIndex: number) =>
-    ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex),
+  danmaku: (name: string, epLabel: string, epIndex: number, merge?: boolean) =>
+    ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex, merge),
   danmakuSearch: (keyword: string) => ipcRenderer.invoke(IPC.danmakuSearch, keyword),
   danmakuPick: (animeId: number, name: string, animeTitle: string, epLabel: string, epIndex: number) =>
     ipcRenderer.invoke(IPC.danmakuPick, animeId, name, animeTitle, epLabel, epIndex),

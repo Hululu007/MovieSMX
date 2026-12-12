@@ -58,7 +58,12 @@ declare global {
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>
       play: (siteId: string, vodId: string) => Promise<PlayPayload>
       others: (siteId: string, vodId: string, name: string) => Promise<Vod[]>
-      danmaku: (name: string, epLabel: string, epIndex: number) => Promise<DanmakuResult>
+      danmaku: (
+        name: string,
+        epLabel: string,
+        epIndex: number,
+        merge?: boolean
+      ) => Promise<DanmakuResult>
       danmakuSearch: (keyword: string) => Promise<DanmakuHit[]>
       danmakuPick: (
         animeId: number,
