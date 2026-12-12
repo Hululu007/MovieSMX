@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import Hls from 'hls.js'
-import type { DanmakuHit, DanmakuResult, PlayPayload, Vod } from '@shared/types'
+import type { DanmakuHit, DanmakuResult, DanmakuSourceStat, PlayPayload, Vod } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
 import { fmtTime, lineLabel } from '@/lib/format'
@@ -132,6 +132,19 @@ function ctlEl(name: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.art-control-${name}`)
 }
 
+/**
+ * 「来源为 …」的写法：
+ * 单源就报名字，两源用「+」连起来，三源以上报前两个再补一句「等 N 个站」，
+ * 别把一长串站名全铺在控制条上。
+ */
+function srcSummary(srcs: DanmakuSourceStat[]): string {
+  const names = srcs.map((s) => s.name)
+  if (!names.length) return '弹弹play'
+  if (names.length === 1) return names[0]
+  if (names.length === 2) return `${names[0]} + ${names[1]}`
+  return `${names[0]} + ${names[1]} 等 ${names.length} 个站`
+}
+
 /** 面板里的一条滑杆设置 */
 function DmxSlider(props: {
   label: string
@@ -187,9 +200,7 @@ export function Player(): JSX.Element {
   const [dm, setDm] = useState<DanmakuResult | null>(null)
   /** 弹幕面板里那句「来源为 …」：合并多源时列出前三个 */
   const dmSrcs = (dm?.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
-  const dmSrcText = dmSrcs.length
-    ? `${dmSrcs.slice(0, 3).map((s) => s.name).join(' / ')}${dmSrcs.length > 3 ? ' 等' : ''}`
-    : '弹弹play'
+  const dmSrcText = srcSummary(dmSrcs)
   const [error, setError] = useState('')
   const [retryTick, setRetryTick] = useState(0)
   const [hint, setHint] = useState('')
@@ -582,9 +593,7 @@ export function Player(): JSX.Element {
     if (!span) return
     if (dm?.ok) {
       const srcs = (dm.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
-      const srcText = srcs.length
-        ? `${srcs.slice(0, 3).map((s) => s.name).join(' / ')}${srcs.length > 3 ? ' 等' : ''}`
-        : '弹弹play'
+      const srcText = srcSummary(srcs)
       span.textContent = `本集共有 ${dm.count} 条弹幕（来源为 ${srcText}）`
       span.classList.remove('is-empty')
     } else {
