@@ -1366,6 +1366,11 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   .art-video-player .art-control .mx-ctl-txt {
     font-size: 11.5px;
   }
+
+  /* 窄到 620 以下控制条一个键只够 38px，这行字放不下，先藏起来别把按钮挤变形 */
+  .art-video-player .art-control-mxDmCount {
+    display: none !important;
+  }
 }
 
 /* Artplayer 皮肤：底部一层淡渐变，进度条细圆角，图标别太小 */
@@ -1444,6 +1449,33 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 
 .art-video-player .art-control .mx-ctl-txt {
   font-size: 12.5px;
+}
+
+/*
+ * 控制条上的弹幕计数：「本集共有 1284 条弹幕（来源为 B站）」
+ * 挂在弹幕开关左边，纯文字不可点，控制条收起时跟着一起淡出。
+ */
+.art-video-player .art-control-mxDmCount {
+  max-width: none;
+  padding: 0;
+  cursor: default;
+}
+
+.art-video-player .art-control .mx-dm-count {
+  display: inline-block;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 8px 0 2px;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+  color: rgba(233, 237, 245, 0.66);
+  pointer-events: none;
+}
+
+.art-video-player .art-control .mx-dm-count.is-empty {
+  display: none;
 }
 
 /* 上一集 / 下一集：只有图标，没有文字 */

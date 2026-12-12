@@ -85,6 +85,12 @@ function toItem(raw: CommentRaw): DanmakuItem | null {
   return { time, text, color: toHex(parts[2]), mode, ...(src ? { src } : {}) }
 }
 
+/**
+ * 一集弹幕少于这个数就算「太冷清」，去别的平台把同集弹幕捞来补上。
+ * 超过这个数已经足够热闹，再合并只是多等几十秒、还容易错位。
+ */
+const LOW_DANMAKU = 1500
+
 /** 源字段 → 界面上给人看的名字 */
 const SRC_CN: Record<string, string> = {
   tencent: '腾讯',
@@ -407,7 +413,14 @@ export async function fetchDanmaku(
     filled.sort((a, b) => b.list.length - a.list.length)
     const mergedEp = filled.find((x) => /[&＆]/.test(x.ep.episodeTitle ?? ''))
     const base = mergedEp ?? filled[0]
-    const extras = mergeOn && !mergedEp ? filled.filter((x) => x !== base).slice(0, 2) : []
+    /*
+     * 只有这一集弹幕偏少时才去别的平台补源。
+     * 单纯一部片单源就有上万条的时候再合，除了等更久、时间轴更容易错位，没别的好处。
+     */
+    const extras =
+      mergeOn && !mergedEp && base.list.length < LOW_DANMAKU
+        ? filled.filter((x) => x !== base).slice(0, 2)
+        : []
 
     const { list: mergedList, sources } = mergeLists(
       base.list,

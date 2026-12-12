@@ -575,6 +575,24 @@ export function Player(): JSX.Element {
     return arr.slice(0, 5)
   })()
 
+  /* 控制条上那行「本集共有 xxx 条弹幕（来源为 …）」，跟着数据刷新 */
+  useEffect(() => {
+    const host = ctlEl('mxDmCount')
+    const span = host?.querySelector<HTMLElement>('.mx-dm-count')
+    if (!span) return
+    if (dm?.ok) {
+      const srcs = (dm.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
+      const srcText = srcs.length
+        ? `${srcs.slice(0, 3).map((s) => s.name).join(' / ')}${srcs.length > 3 ? ' 等' : ''}`
+        : '弹弹play'
+      span.textContent = `本集共有 ${dm.count} 条弹幕（来源为 ${srcText}）`
+      span.classList.remove('is-empty')
+    } else {
+      span.textContent = ''
+      span.classList.add('is-empty')
+    }
+  }, [art, dm])
+
   /* 控制条按钮的开关态：首/末集变暗，选集开着时高亮，弹幕开关换角标 */
   useEffect(() => {
     const mark = (el: HTMLElement | null, on: boolean, off: boolean): void => {
@@ -594,6 +612,13 @@ export function Player(): JSX.Element {
     dmIc?.classList.toggle('on', dmOn)
     const flag = dmIc?.querySelector<HTMLElement>('.mx-dm-flag')
     if (flag) flag.innerHTML = dmOn ? dmFlagSvg() : ''
+    /*
+     * 选集要站在「设置」右边：Artplayer 内置设置键的 index 比我们挂的都大，
+     * 光调 index 挤不过去，干脆把它挪过去（控制条重建后这里会再校一次）。
+     */
+    const ep = ctlEl('mxEp')
+    const st = document.querySelector<HTMLElement>('.art-control-setting')
+    if (ep && st && st.nextElementSibling !== ep) st.insertAdjacentElement('afterend', ep)
   }, [art, prev, next, dmOn, drawer])
 
   /* 接着上次的进度播：历史是异步来的，等它到了再 seek */
@@ -732,13 +757,17 @@ export function Player(): JSX.Element {
       mountCtl('mxNext', 15, 'left', ctlIcon('skipNext'), '下一集', () => {
         if (live.current.next >= 0) goTo(lineIndex, live.current.next)
       })
-      mountCtl('mxEp', 5, 'right', ctlHtml('layers', '选集'), '选集', () => setDrawer((v) => !v))
+      mountCtl('mxDmCount', 9, 'right', '<span class="mx-dm-count"></span>', '', () => {})
       mountCtl('mxDm', 10, 'right', dmCtlHtml('switch', live.current.dmOn), '弹幕开关', () => {
         updateSettings({ danmaku: !live.current.dmOn })
       })
       mountCtl('mxDmSet', 11, 'right', dmCtlHtml('gear', false), '弹幕设置', () => {
         setDmPanel((v) => !v)
       })
+      // 选集挪到设置右边（Artplayer 内置设置键在 20 附近，放 25 刚好排在它后面、全屏之前）
+      mountCtl('mxEp', 25, 'right', ctlHtml('layers', '选集'), '选集', () =>
+        setDrawer((v) => !v)
+      )
 
       // 两个弹幕按钮都吃右键：开关右键直接跳设置面板
       const bindCtx = (name: string, fn: () => void): void => {
@@ -1199,8 +1228,8 @@ export function Player(): JSX.Element {
               </div>
               <div className="dmx-card dmx-row">
                 <span>
-                  多源合并
-                  <i className="dmx-hint">同时吃多个平台的弹幕，量更多，可能有个别错位</i>
+                  少了自动补源
+                  <i className="dmx-hint">本集弹幕少于 1500 条时，去别的平台补同集的弹幕</i>
                 </span>
                 <button
                   type="button"
