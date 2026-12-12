@@ -375,18 +375,18 @@ a {
   border-color: var(--line);
 }
 
-/* 有新版本：绿，但不刺眼——半透明底、细边框 */
+/* 有新版本：橙色，醒目但不刺眼——半透明底、细边框 */
 .upd-btn.is-new {
   opacity: 1;
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.12);
-  border-color: rgba(74, 222, 128, 0.32);
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.12);
+  border-color: rgba(251, 146, 60, 0.34);
 }
 
 .upd-btn.is-new:hover {
-  background: rgba(74, 222, 128, 0.2);
-  border-color: rgba(74, 222, 128, 0.5);
-  color: #86efac;
+  background: rgba(251, 146, 60, 0.2);
+  border-color: rgba(251, 146, 60, 0.54);
+  color: #fdba74;
 }
 
 /* 已是最新：版本号旁边一个小对勾，压得很轻 */
@@ -403,7 +403,7 @@ a {
 .ver-new {
   margin-left: -2px;
   font: 11px var(--mono);
-  color: #4ade80;
+  color: #fb923c;
   opacity: 0.9;
 }
 
