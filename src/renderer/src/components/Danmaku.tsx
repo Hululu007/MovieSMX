@@ -29,11 +29,24 @@ interface Live {
   lane: number
 }
 
-/** 没抢到轨道先挂起；挂太久就跟画面脱节了，直接丢 */
-const PENDING_TTL = 4000
-const PENDING_MAX = 80
+/**
+ * 迟到超过这个秒数的弹幕直接丢，不再排队补放。
+ * 拖动进度条、卡顿、后台切回来都会一次性涌进一堆"该在几秒前出现"的弹幕，
+ * 补放的结果就是它们在当前时刻挤成一坨、并且一直往后排，时间轴越拖越长。
+ */
+const LATE_WINDOW = 1.2
+/** 一帧最多放几条，避免跳转瞬间把整屏轨道一次塞满 */
+const MAX_PER_TICK = 6
 /** 首尾之间留一点缝，贴着边也算糊在一起 */
 const MIN_GAP = 30
+
+/** 从待放里随机抽 n 条（保持原有时间顺序）：轨道不够时按用户要的「拥挤就随机丢一部分」 */
+function sampleKeepOrder<T>(arr: T[], n: number): T[] {
+  if (arr.length <= n) return arr
+  const idx = new Set<number>()
+  while (idx.size < n) idx.add(Math.floor(Math.random() * arr.length))
+  return [...idx].sort((a, b) => a - b).map((i) => arr[i])
+}
 
 /**
  * 弹幕层。
@@ -60,13 +73,11 @@ export function Danmaku({
   const layerRef = useRef<HTMLDivElement>(null)
   const ptrRef = useRef(0)
   const liveRef = useRef<Live[]>([])
-  const pendingRef = useRef<{ item: DanmakuItem; at: number }[]>([])
 
   // 换集/换片：从头开始
   useEffect(() => {
     ptrRef.current = 0
     liveRef.current = []
-    pendingRef.current = []
     layerRef.current?.replaceChildren()
   }, [items])
 
@@ -75,7 +86,6 @@ export function Danmaku({
     if (!layer) return
     layer.replaceChildren()
     liveRef.current = []
-    pendingRef.current = []
     ptrRef.current = 0
     if (!art || !enabled || items.length === 0) return
 
@@ -91,7 +101,6 @@ export function Danmaku({
     const clearAll = (): void => {
       layer.replaceChildren()
       liveRef.current = []
-      pendingRef.current = []
       laneUse.length = 0
     }
 
@@ -121,40 +130,26 @@ export function Danmaku({
       return tail
     }
 
-    /** 挑轨道：能接的里面挑最久没用过的，让弹幕摊开而不是全挤在前几条 */
-    const pickLane = (): number => {
+    /** 现在能接新弹幕的轨道，按「最久没用过」排在前面 */
+    const freeLanes = (): number[] => {
       const n = laneCount()
       const cw = layer.clientWidth
-      let best = -1
-      let bestUse = Infinity
-      let tightLane = 0
-      let tightTail = Infinity
+      const out: number[] = []
       for (let i = 0; i < n; i++) {
-        const tail = laneTail(i)
-        const use = laneUse[i] ?? 0
-        if (tail <= cw - MIN_GAP && use < bestUse) {
-          bestUse = use
-          best = i
-        }
-        if (tail < tightTail) {
-          tightTail = tail
-          tightLane = i
-        }
+        if (laneTail(i) <= cw - MIN_GAP) out.push(i)
       }
-      if (best >= 0) {
-        laneUse[best] = performance.now()
-        return best
-      }
-      return noOverlap ? -1 : tightLane
+      out.sort((a, b) => (laneUse[a] ?? 0) - (laneUse[b] ?? 0))
+      return out
     }
 
-    const spawn = (item: DanmakuItem): boolean => {
+    /** 把一条弹幕钉在指定轨道上；量不出宽度（字体没就绪）就当失败 */
+    const spawnOn = (item: DanmakuItem, lane: number): boolean => {
       const el = document.createElement('span')
       el.className = 'dm-item'
       el.textContent = item.text
       el.style.fontSize = `${fontSize}px`
       if (item.color) el.style.color = item.color
-      // 先藏起来量宽度，抢不到轨道时不会闪一下
+      // 先藏起来量宽度，免得量完再挪位置闪一下
       el.style.visibility = 'hidden'
       layer.appendChild(el)
 
@@ -164,16 +159,11 @@ export function Danmaku({
         return false
       }
 
-      const lane = pickLane()
-      if (lane < 0) {
-        el.remove()
-        return false
-      }
-
       const x = layer.clientWidth + 2
       el.style.top = `${lane * laneH}px`
       el.style.transform = `translate3d(${x}px, 0, 0)`
       el.style.visibility = ''
+      laneUse[lane] = performance.now()
       liveRef.current.push({ el, x, w, lane })
       return true
     }
@@ -216,40 +206,55 @@ export function Danmaku({
       const t = v.currentTime
 
       if (prevT < 0 || t < prevT - 1.5 || t > prevT + 3) {
-        // 拖进度：清屏，从新位置往后接
+        // 拖进度：清屏，从新位置往后接（不把跳过区间的弹幕补放出来）
         ptrRef.current = seekIndex(t)
         clearAll()
       } else if (playing) {
-        let budget = 3
-        while (ptrRef.current < items.length && items[ptrRef.current].time <= t && budget > 0) {
+        /*
+         * 把这一帧「已经到点」的弹幕收出来：
+         * 迟太多的直接扔，不排队；剩下的按轨道空位放，放不下的随机丢一部分。
+         * 这样拖进度、卡顿、切后台回来都不会出现「一堆弹幕在当前位置挤成一团、
+         * 还一直往后排」—— 该出现的那几秒放完就翻篇。
+         */
+        const due: DanmakuItem[] = []
+        while (ptrRef.current < items.length && items[ptrRef.current].time <= t) {
           const item = items[ptrRef.current]
           ptrRef.current++
-          if (item.time < t - 1.2) continue // 太旧的不补，避免一进来糊屏
-          if (!spawn(item)) {
-            if (pendingRef.current.length < PENDING_MAX) {
-              pendingRef.current.push({ item, at: ts })
-            }
-            continue
-          }
-          budget--
+          if (item.time < t - LATE_WINDOW) continue
+          due.push(item)
         }
-        // 轨道空出来了，把挂起的往外放（保持先后顺序）
-        while (pendingRef.current.length > 0 && budget > 0) {
-          const head = pendingRef.current[0]
-          if (ts - head.at > PENDING_TTL) {
-            pendingRef.current.shift()
-            continue
+
+        if (due.length) {
+          let lanes = freeLanes()
+          // 关掉防重叠时，轨道全满也允许硬塞一条到最空的那条
+          if (!noOverlap && lanes.length === 0) {
+            let best = 0
+            let bestTail = Infinity
+            for (let i = 0; i < laneCount(); i++) {
+              const tl = laneTail(i)
+              if (tl < bestTail) {
+                bestTail = tl
+                best = i
+              }
+            }
+            lanes = [best]
           }
-          if (!spawn(head.item)) break
-          pendingRef.current.shift()
-          budget--
+          const cap = Math.min(MAX_PER_TICK, lanes.length)
+          if (cap > 0) {
+            const chosen = sampleKeepOrder(due, cap)
+            for (let i = 0; i < chosen.length; i++) {
+              const lane = lanes[i]
+              if (lane === undefined) break
+              spawnOn(chosen[i], lane)
+            }
+          }
         }
       }
 
       if (playing) advance(dt)
 
-      // 排查用：轨道数 / 屏上条数 / 挂起条数
-      layer.dataset.stat = `${laneCount()}|${liveRef.current.length}|${pendingRef.current.length}`
+      // 排查用：轨道数 / 屏上条数 / 这一帧丢掉多少（due - 放进来的）
+      layer.dataset.stat = `${laneCount()}|${liveRef.current.length}|${noOverlap ? 'n' : 'f'}`
 
       prevT = t
       raf = requestAnimationFrame(tick)
