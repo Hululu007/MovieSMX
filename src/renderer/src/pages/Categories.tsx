@@ -4,6 +4,7 @@ import { VodCard } from '@/components/VodCard'
 import { Icon } from '@/components/Icon'
 import { primeRatings, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
+import { imgUrl } from '@/lib/img'
 import { IpCategory } from './IpCategory'
 
 const CHIPS: { key: CatKey; label: string }[] = [
@@ -32,37 +33,100 @@ const SORTS: { key: SortKey; label: string; tip: string }[] = [
 const LAST_KEY = 'moviesmx.cat'
 const SORT_KEY = 'moviesmx.catsort'
 
+interface FeedEntry {
+  items: Vod[]
+  hasMore: boolean
+  at: number
+}
+
 /**
  * 五个分类的首屏常驻内存：软件一开就按顺序摸一遍，
  * 之后切分类直接出图，不用先看一屏骨架再等 IPC。
  */
-const FEED_CACHE = new Map<CatKey, { items: Vod[]; hasMore: boolean; at: number }>()
-const FEED_TTL = 10 * 60_000
+const FEED_CACHE = new Map<CatKey, FeedEntry>()
+/** 片单本身一天之内不会变多少，留 6 小时；过期也只是不直接铺，照样会重新拉 */
+const FEED_TTL = 6 * 60 * 60_000
+const FEED_LS = 'moviesmx.feed.'
 const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc']
 
 let warmStarted = false
+
+/** 上次开软件时抓到的片单，重启也能接着用 */
+function readFeed(key: CatKey): FeedEntry | null {
+  try {
+    const raw = localStorage.getItem(FEED_LS + key)
+    if (!raw) return null
+    const db = JSON.parse(raw) as FeedEntry
+    if (!Array.isArray(db?.items) || !db.items.length) return null
+    if (!db.at || Date.now() - db.at > FEED_TTL) return null
+    return db
+  } catch {
+    return null
+  }
+}
+
+function writeFeed(key: CatKey, entry: FeedEntry): void {
+  try {
+    localStorage.setItem(FEED_LS + key, JSON.stringify(entry))
+  } catch {
+    /* 配额满了就算了，内存里那份还在 */
+  }
+}
+
+function hydrateFeeds(): void {
+  for (const key of WARM_KEYS) {
+    if (FEED_CACHE.has(key)) continue
+    const hit = readFeed(key)
+    if (hit) FEED_CACHE.set(key, hit)
+  }
+}
+
+// 模块一加载就把上次的片单读回来，别等任何 effect 排到
+hydrateFeeds()
+
+/** 分类首屏的封面也顺手预取：图本来就在 data\covers，这里只是让 Chromium 提前解码 */
+function prefetchPics(items: Vod[], limit: number): void {
+  for (const v of items.slice(0, limit)) {
+    const pic = String(v.pic ?? '')
+    if (!/^https?:\/\//i.test(pic)) continue
+    const im = new Image()
+    im.decoding = 'async'
+    im.src = imgUrl(pic)
+  }
+}
+
+/** 摸一个分类：有缓存就只补封面预取，没缓存才真去拉；失败隔 20 秒再来，最多三次 */
+function warmOne(key: CatKey, tries = 0): void {
+  const hit = FEED_CACHE.get(key)
+  if (hit && Date.now() - hit.at < FEED_TTL) {
+    prefetchPics(hit.items, 18)
+    return
+  }
+  void window.api
+    .categoryFeed(key as SiteCatKey, 0)
+    .then((res) => {
+      if (!res.items.length) return
+      const entry: FeedEntry = { items: res.items, hasMore: res.hasMore, at: Date.now() }
+      FEED_CACHE.set(key, entry)
+      writeFeed(key, entry)
+      prefetchPics(res.items, 18)
+      void primeRatings(
+        res.items.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' }))
+      )
+    })
+    .catch(() => {
+      if (tries >= 2) return
+      window.setTimeout(() => warmOne(key, tries + 1), 20_000)
+    })
+}
 
 /** 启动预热：错开一点慢慢取，别把采集站和封面一起打满 */
 export function warmCategoryFeeds(): void {
   if (warmStarted) return
   warmStarted = true
+  hydrateFeeds()
   WARM_KEYS.forEach((key, i) => {
-    window.setTimeout(() => {
-      const hit = FEED_CACHE.get(key)
-      if (hit && Date.now() - hit.at < FEED_TTL) return
-      void window.api
-        .categoryFeed(key as SiteCatKey, 0)
-        .then((res) => {
-          if (!res.items.length) return
-          FEED_CACHE.set(key, { items: res.items, hasMore: res.hasMore, at: Date.now() })
-          void primeRatings(
-            res.items.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' }))
-          )
-        })
-        .catch(() => {
-          /* 预热失败无所谓，切过去的时候还会再拉一次 */
-        })
-    }, 1400 + i * 900)
+    window.setTimeout(() => warmOne(key), 1400 + i * 900)
   })
 }
 
@@ -140,7 +204,9 @@ export function Categories(): JSX.Element {
       const res = await window.api.categoryFeed(siteCat, next)
       if (seq !== seqRef.current) return
       if (reset && res.items.length) {
-        FEED_CACHE.set(target, { items: res.items, hasMore: res.hasMore, at: Date.now() })
+        const entry: FeedEntry = { items: res.items, hasMore: res.hasMore, at: Date.now() }
+        FEED_CACHE.set(target, entry)
+        writeFeed(target, entry)
       }
       setItems((prev) => {
         if (reset) return res.items
