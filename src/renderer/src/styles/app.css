@@ -389,6 +389,20 @@ a {
   color: #fdba74;
 }
 
+/* 已最新版本：绿，跟「有更新版本」同一套观感 */
+.upd-btn.is-ok {
+  opacity: 1;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.28);
+}
+
+.upd-btn.is-ok:hover {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: rgba(74, 222, 128, 0.46);
+  color: #86efac;
+}
+
 /* 已是最新：版本号旁边一个小对勾，压得很轻 */
 .ver-ok {
   display: inline-flex;

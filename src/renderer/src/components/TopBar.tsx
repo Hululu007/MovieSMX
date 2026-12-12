@@ -106,7 +106,13 @@ export function TopBar(): JSX.Element {
   }
 
   const updLabel =
-    upd === 'checking' ? '检查中…' : upd === 'new' ? '有新版本' : '检查更新'
+    upd === 'checking'
+      ? '检查中…'
+      : upd === 'new'
+        ? '有更新版本'
+        : upd === 'latest'
+          ? '已最新版本'
+          : '检查更新'
 
   return (
     <header className="topbar">
@@ -134,11 +140,13 @@ export function TopBar(): JSX.Element {
 
       <button
         type="button"
-        className={`upd-btn${upd === 'new' ? ' is-new' : ''}`}
+        className={`upd-btn${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
         title={
           upd === 'new'
             ? `发现新版本${latest ? ` v${latest}` : ''}，点开看更新内容`
-            : '检查更新（从 GitHub 下载新版）'
+            : upd === 'latest'
+              ? '已经是最新版本，点开可以手动再查一次'
+              : '检查更新（从 GitHub 下载新版）'
         }
         onClick={() => setUpdOpen(true)}
       >
@@ -147,14 +155,6 @@ export function TopBar(): JSX.Element {
       </button>
 
       <span className="ver-tag">v{info?.version ?? '0.1.0'}</span>
-      {upd === 'latest' ? (
-        <span className="ver-ok" title="已经是最新版本">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="m5 12.5 4.5 4.5L19 7" />
-          </svg>
-          已是最新
-        </span>
-      ) : null}
       {upd === 'new' && latest ? <span className="ver-new">→ v{latest}</span> : null}
 
       {updOpen ? (
