@@ -2241,13 +2241,13 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   word-break: break-all;
 }
 
-/* 安卓端一行：左边名字 + 一句说明，右边版本、体积、下载按钮 */
+/* 安卓端一行：左边名字，右边版本、体积、下载按钮 */
 .apk-row {
   align-items: center;
 }
 
 .apk-row .kv-key {
-  flex: 0 0 168px;
+  flex: 0 0 96px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -2256,11 +2256,6 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 .apk-row-name {
   color: var(--text);
   font-size: 13px;
-}
-
-.apk-row-hint {
-  font-size: 11.5px;
-  line-height: 1.4;
 }
 
 .apk-row .kv-value {

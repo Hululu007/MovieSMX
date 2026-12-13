@@ -17,12 +17,11 @@ function fmtMb(n?: number): string {
 }
 
 /** 一行安卓包：查到了给下载按钮，没查到就说明为什么 */
-function apkRow(label: string, hint: string, item: ApkInfo | undefined, all: ApkBundle | null): JSX.Element {
+function apkRow(label: string, item: ApkInfo | undefined, all: ApkBundle | null): JSX.Element {
   return (
     <div className="kv apk-row" key={label}>
       <div className="kv-key">
         <span className="apk-row-name">{label}</span>
-        <span className="muted apk-row-hint">{hint}</span>
       </div>
       <div className="kv-value">
         {item?.ok ? (
@@ -360,8 +359,8 @@ export function Settings(): JSX.Element {
           <span className="section-more muted">手机装竖屏版，平板装横屏版，两套界面分开做</span>
         </div>
         <div className="panel">
-          {apkRow('安卓手机版', '竖屏布局，手机上用', apk?.phone, apk)}
-          {apkRow('安卓平板版', '横屏布局，平板 / 电视盒子用', apk?.pad, apk)}
+          {apkRow('安卓手机端', apk?.phone, apk)}
+          {apkRow('安卓平板端', apk?.pad, apk)}
           <div className="kv">
             <div className="kv-key">安装方法</div>
             <div className="kv-value muted">
