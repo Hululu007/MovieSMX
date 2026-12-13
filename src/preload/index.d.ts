@@ -29,6 +29,8 @@ declare global {
     api: {
       info: () => Promise<AppInfo>
       openExternal: (url: string) => Promise<void>
+      /** 复制到剪贴板（主进程写，安卓 APK 直链用） */
+      copyText: (text: string) => Promise<boolean>
       settings: {
         get: () => Promise<AppSettings>
         set: (patch: Partial<AppSettings>) => Promise<AppSettings>

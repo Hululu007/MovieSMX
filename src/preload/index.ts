@@ -4,6 +4,7 @@ import { IPC } from '@shared/types'
 const api = {
   info: () => ipcRenderer.invoke(IPC.info),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
+  copyText: (text: string) => ipcRenderer.invoke(IPC.copyText, text),
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),
     set: (patch: unknown) => ipcRenderer.invoke(IPC.settingsSet, patch)

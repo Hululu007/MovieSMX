@@ -2436,13 +2436,13 @@ body:not(.mx-idle) .art-video-player .art-bottom {
  */
 .ip-sticky {
   position: sticky;
-  top: var(--catbar-h, 43px);
+  top: var(--catbar-h, 41px);
   z-index: 39;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   margin: 0 -28px;
-  padding: 0 28px 7px;
+  padding: 0 28px 6px;
   background: var(--bg);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
 }
@@ -3183,11 +3183,17 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 0 -28px 12px;
-  padding: 7px 28px 8px;
+  /* 下边距必须为 0：间距全放进 padding 里，吸顶时高度不变，滚动不会跳 */
+  margin: 0 -28px;
+  padding: 6px 28px 12px;
   /* 底板做实：滚上去的内容一律被挡住，不留半截残影 */
   background: var(--bg);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+/* 分类页贴顶：页面顶部不留 padding，紧贴顶栏，吸顶前后位置一致，滚动时不缩 */
+.page-cat {
+  padding-top: 0;
 }
 
 /* 右边的排序段 + 计数 */

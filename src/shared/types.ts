@@ -427,5 +427,6 @@ export const IPC = {
   winPlay: 'win:play',
   doubanLogin: 'douban:login',
   doubanInterests: 'douban:interests',
-  openExternal: 'app:open-external'
+  openExternal: 'app:open-external',
+  copyText: 'app:copy-text'
 } as const

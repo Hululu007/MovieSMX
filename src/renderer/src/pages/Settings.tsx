@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/Icon'
 import type { ApkBundle, ApkInfo } from '@shared/types'
 import {
@@ -16,10 +16,26 @@ function fmtMb(n?: number): string {
   return n ? `${(n / 1048576).toFixed(1)} MB` : ''
 }
 
-/** 一行安卓包：查到了给下载按钮，没查到就说明为什么 */
-function apkRow(label: string, item: ApkInfo | undefined, all: ApkBundle | null): JSX.Element {
+/** 一行安卓包：查到了给下载 + 复制直链，没查到就说明为什么 */
+function ApkRow({ label, item, all }: { label: string; item?: ApkInfo; all: ApkBundle | null }): JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef(0)
+
+  useEffect(() => {
+    return () => window.clearTimeout(timer.current)
+  }, [])
+
+  async function copy(): Promise<void> {
+    if (!item?.assetUrl) return
+    const ok = await window.api.copyText(item.assetUrl)
+    if (!ok) return
+    setCopied(true)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setCopied(false), 1600)
+  }
+
   return (
-    <div className="kv apk-row" key={label}>
+    <div className="kv apk-row">
       <div className="kv-key">
         <span className="apk-row-name">{label}</span>
       </div>
@@ -34,6 +50,14 @@ function apkRow(label: string, item: ApkInfo | undefined, all: ApkBundle | null)
               onClick={() => item.assetUrl && void window.api.openExternal(item.assetUrl)}
             >
               <Icon name="download" size={13} /> 下载 APK
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm apk-copy"
+              title={item.assetUrl ?? ''}
+              onClick={() => void copy()}
+            >
+              {copied ? '已复制' : '复制直链'}
             </button>
           </>
         ) : (
@@ -359,8 +383,8 @@ export function Settings(): JSX.Element {
           <span className="section-more muted">手机装竖屏版，平板装横屏版，两套界面分开做</span>
         </div>
         <div className="panel">
-          {apkRow('安卓手机端', apk?.phone, apk)}
-          {apkRow('安卓平板端', apk?.pad, apk)}
+          <ApkRow label="安卓手机端" item={apk?.phone} all={apk} />
+          <ApkRow label="安卓平板端" item={apk?.pad} all={apk} />
           <div className="kv">
             <div className="kv-key">安装方法</div>
             <div className="kv-value muted">

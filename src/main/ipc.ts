@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, shell } from 'electron'
+import { BrowserWindow, clipboard, ipcMain, shell } from 'electron'
 import { IPC } from '@shared/types'
 import type { AppSettings, CatKey, FavoriteItem, HistoryItem, UpdateInfo } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
@@ -93,6 +93,12 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.openExternal, (_e, url: string) => {
     if (/^https?:\/\//i.test(url)) return shell.openExternal(url)
     return undefined
+  })
+  // 复制文本（安卓 APK 直链这类），走主进程剪贴板，不受渲染层安全上下文限制
+  ipcMain.handle(IPC.copyText, (_e, text: string) => {
+    if (typeof text !== 'string' || !text) return false
+    clipboard.writeText(text)
+    return true
   })
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateDownload, (_e, info: UpdateInfo) => downloadUpdate(win, info))

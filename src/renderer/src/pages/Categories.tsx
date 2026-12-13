@@ -367,7 +367,7 @@ export function Categories(): JSX.Element {
   }, [])
 
   return (
-    <div className="page">
+    <div className="page page-cat">
       <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
           {CHIPS.map((c) => (
