@@ -437,6 +437,9 @@ export function Player(): JSX.Element {
         return
       }
       document.body.classList.add('mx-idle')
+      /* 控制条一收，右键「下移」留下的那个小菜单就没根了：按钮都看不见了，菜单还杵在画面上。
+         黑条模式下底栏常驻、按钮不会消失，菜单就留着，点空白处才收。 */
+      if (!document.body.classList.contains('mx-dockbar')) setShiftMenu(null)
     }
     const wake = (e?: MouseEvent): void => {
       if (e && e.clientX >= 0) {
