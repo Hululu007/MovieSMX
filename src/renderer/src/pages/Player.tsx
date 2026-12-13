@@ -90,12 +90,16 @@ const ICON_PATH = {
   /** 下一集：右三角 + 竖线（skip next） */
   skipNext: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
   layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
-  /** 画面下移：顶上一条边（弹幕带分界），下面是往下走的箭头 */
-  shift: '<path d="M4 4h16"/><path d="M12 8.5v9"/><path d="m8.2 14.5 3.8 3.5 3.8-3.5"/>'
+  /**
+   * 画面下移：一个窗口框，画面（实心块）压在框的下半——
+   * 一眼就是「画面沉到下面、上面空出来」，配上下移两个字不会有歧义
+   */
+  shift:
+    '<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="2.6"/><rect x="5.7" y="10.6" width="12.6" height="7" rx="1.4" fill="currentColor" stroke="none"/>'
 } as const
 
-function ctlHtml(icon: keyof typeof ICON_PATH, label: string): string {
-  const svg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON_PATH[icon]}</svg>`
+function ctlHtml(icon: keyof typeof ICON_PATH, label: string, size = 15): string {
+  const svg = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON_PATH[icon]}</svg>`
   return `<span class="mx-ctl">${svg}<span class="mx-ctl-txt">${label}</span></span>`
 }
 
@@ -834,7 +838,7 @@ export function Player(): JSX.Element {
         setDmPanel((v) => !v)
       })
       // 画面贴底：把画面落到容器底部，上方黑边全给弹幕，弹幕不再压画面
-      mountCtl('mxShift', 12, 'right', ctlIcon('shift'), '画面下移（给弹幕让位）', () => {
+      mountCtl('mxShift', 12, 'right', ctlHtml('shift', '下移', 18), '画面下移（给弹幕让位）', () => {
         updateSettings({ danmakuShift: !live.current.shift })
       })
       // 选集挪到设置右边（Artplayer 内置设置键在 20 附近，放 25 刚好排在它后面、全屏之前）
