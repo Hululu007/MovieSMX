@@ -13,14 +13,19 @@ function fmtSpeed(bps?: number): string {
 
 export function UpdateDialog({
   onClose,
-  onResult
+  onResult,
+  initial
 }: {
   onClose: () => void
   /** 查完把结果回写给顶栏，免得「顶栏已是最新、弹窗说有新版」 */
   onResult?: (r: UpdateInfo) => void
+  /** 顶栏已经查到的结果，有就直接渲染，省掉打开时的空转 */
+  initial?: UpdateInfo | null
 }): JSX.Element {
-  const [phase, setPhase] = useState<Phase>('checking')
-  const [info, setInfo] = useState<UpdateInfo | null>(null)
+  const [phase, setPhase] = useState<Phase>(
+    initial && initial.ok && initial.hasUpdate ? 'available' : 'checking'
+  )
+  const [info, setInfo] = useState<UpdateInfo | null>(initial ?? null)
   const [percent, setPercent] = useState(0)
   const [prog, setProg] = useState<UpdateProgress | null>(null)
   const [msg, setMsg] = useState('')
@@ -42,12 +47,14 @@ export function UpdateDialog({
   }
 
   useEffect(() => {
-    void check()
+    // 顶栏带了现成结果就直接用，不再多查一次；否则自己查
+    if (!initial?.ok || !initial.hasUpdate) void check()
     const off = window.api.update.onProgress((p) => {
       setProg(p)
       setPercent(p.percent)
     })
     return off
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function download(): Promise<void> {

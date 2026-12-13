@@ -17,8 +17,25 @@ export function TopBar(): JSX.Element {
   /** idle 还没查 / checking 查着 / new 有新版本 / latest 已经最新 / fail 查不到 */
   const [upd, setUpd] = useState<'idle' | 'checking' | 'new' | 'latest' | 'fail'>('idle')
   const [latest, setLatest] = useState('')
+  /** 版本号底下那个小气泡的文案，空串表示不显示 */
+  const [tip, setTip] = useState('')
+  /** 最近一次查到的新版本信息，点开面板时直接拿来渲染 */
+  const [prefetched, setPrefetched] = useState<UpdateInfo | null>(null)
+  const tipTimer = useRef<number | null>(null)
   const lastCheckAt = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const showTip = useCallback((text: string): void => {
+    setTip(text)
+    if (tipTimer.current) window.clearTimeout(tipTimer.current)
+    tipTimer.current = window.setTimeout(() => setTip(''), 2400)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (tipTimer.current) window.clearTimeout(tipTimer.current)
+    }
+  }, [])
 
   const applyResult = useCallback((r: UpdateInfo | null): void => {
     if (!r) {
@@ -36,19 +53,45 @@ export function TopBar(): JSX.Element {
 
   // silent：后台复查，失败就别把顶栏刷成红色，保持上次结果
   const runCheck = useCallback(
-    async (silent: boolean): Promise<void> => {
+    async (silent: boolean): Promise<UpdateInfo | null> => {
       lastCheckAt.current = Date.now()
       if (!silent) setUpd('checking')
       try {
         const r = await window.api.update.check()
-        if (silent && !r.ok) return
+        if (silent && !r.ok) return r
         applyResult(r)
+        // 顺手存下来，点开面板就能直接出内容，不用再转一圈 loading
+        if (r.ok && r.hasUpdate) setPrefetched(r)
+        return r
       } catch {
         if (!silent) setUpd('fail')
+        return null
       }
     },
     [applyResult]
   )
+
+  /*
+   * 点版本号：真没新版就只在版本号底下冒一句「已是最新版」，
+   * 别拿大弹窗糊一脸；只有确实有新版本才开更新面板。
+   */
+  const onVersionClick = useCallback(async (): Promise<void> => {
+    if (upd === 'new') {
+      setUpdOpen(true)
+      return
+    }
+    const r = await runCheck(false)
+    if (r && r.hasUpdate) {
+      setPrefetched(r)
+      setUpdOpen(true)
+      return
+    }
+    if (!r || !r.ok) {
+      showTip('连不上 GitHub，检查失败')
+      return
+    }
+    showTip('已是最新版')
+  }, [upd, runCheck, showTip])
 
   // 每次开软件都先查一遍，界面不用点
   useEffect(() => {
@@ -129,27 +172,31 @@ export function TopBar(): JSX.Element {
 
       <div className="topbar-spacer" />
 
-      <button
-        type="button"
-        className={`ver-link${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
-        title={
-          upd === 'new'
-            ? `发现新版本${latest ? ` v${latest}` : ''}，点开看更新内容`
-            : upd === 'latest'
-              ? `已经是最新版本 v${info?.version ?? ''}，点开可以手动再查一次`
-              : '点一下检查更新'
-        }
-        onClick={() => setUpdOpen(true)}
-      >
-        {upd === 'new'
-          ? '有更新版本'
-          : upd === 'checking'
-            ? '检查中…'
-            : `v${info?.version ?? '0.1.0'}`}
-      </button>
+      <div className="ver-wrap">
+        <button
+          type="button"
+          className={`ver-link${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
+          title={
+            upd === 'new'
+              ? `发现新版本${latest ? ` v${latest}` : ''}，点开看更新内容`
+              : upd === 'latest'
+                ? `已经是最新版本 v${info?.version ?? ''}，点一下可以再查一次`
+                : '点一下检查更新'
+          }
+          onClick={() => void onVersionClick()}
+        >
+          {upd === 'new'
+            ? '有更新版本'
+            : upd === 'checking'
+              ? '检查中…'
+              : `v${info?.version ?? '0.1.0'}`}
+        </button>
+        {tip ? <span className="ver-tip">{tip}</span> : null}
+      </div>
 
       {updOpen ? (
         <UpdateDialog
+          initial={prefetched}
           onClose={() => {
             setUpdOpen(false)
           }}
