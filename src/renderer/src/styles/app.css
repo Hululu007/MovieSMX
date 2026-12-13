@@ -1343,34 +1343,47 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 }
 
 /*
- * 播放页窗口能被拖到 520 宽（原小窗那种尺寸），
- * 默认 46px 一个控件会把全屏键挤出画面，窄一点时收成 40px、时间压缩。
+ * 「本集共有 38116 条弹幕（来源为 优酷）」这一句占两百多像素，900 以下先收掉 ——
+ * 不收的话整排按钮 850px 宽，窄窗口里最右边的全屏会被容器切掉半截。
  */
-@media (max-width: 620px) {
+@media (max-width: 900px) {
+  .art-video-player .art-control-mxDmCount {
+    display: none !important;
+  }
+}
+
+/*
+ * 播放页窗口能被拖到 520 宽（原小窗那种尺寸），
+ * 默认 46px 一个控件会把全屏键挤出画面 —— 右区「弹幕×3 + 下移 + 设置 + 选集 + 全屏」
+ * 加上左区四个键和时间，46px 一排根本放不下。
+ * 窄一点时收到 34px、时间压到 92px，并先把「选集」两个字收起来，
+ * 让所有按钮都留在画面里。
+ */
+@media (max-width: 700px) {
   .art-video-player .art-controls .art-control {
-    width: 38px !important;
-    min-width: 38px !important;
-    padding: 0 2px !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
   }
 
   .art-video-player .art-controls .art-control-time {
-    width: 100px !important;
-    min-width: 100px !important;
+    width: 92px !important;
+    min-width: 92px !important;
     font-size: 11.5px !important;
   }
 
   .art-video-player .art-control .mx-ctl {
-    gap: 4px;
-    padding: 0 2px;
+    gap: 0;
+    padding: 0;
   }
 
   .art-video-player .art-control .mx-ctl-txt {
     font-size: 11.5px;
   }
 
-  /* 窄到 620 以下控制条一个键只够 38px，这行字放不下，先藏起来别把按钮挤变形 */
-  .art-video-player .art-control-mxDmCount {
-    display: none !important;
+  /* 这一档只为「把按钮都塞进画面」，文字先让位 */
+  .art-video-player .art-control-mxEp .mx-ctl-txt {
+    display: none;
   }
 }
 
@@ -1378,6 +1391,15 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 .art-video-player .art-bottom {
   padding: 0 16px 8px;
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+}
+
+/*
+ * 遮挡模式（画面下移开着、勾着「遮挡播放条和按钮」）：
+ * 控制条底下那条改成不透明纯黑，不再用半透明渐变 —— 渐变叠在画面上会吃画面的颜色，
+ * 蓝场景下整条就发蓝灰。黑带高度按控件实际高度来（进度条 15 + 按钮 44 + 下内边距 8）。
+ */
+body.mx-shiftcover .art-video-player .art-bottom {
+  background: linear-gradient(to top, #000 0, #000 69px, transparent 69px);
 }
 
 /*

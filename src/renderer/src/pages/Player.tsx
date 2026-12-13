@@ -292,6 +292,9 @@ export function Player(): JSX.Element {
          注意顺序——先把 mx-dockbar 挂上，底栏才会从「盖满全屏」收成一条，
          量到的是收好以后的高度；反过来的话第一次量到的是整屏高，视频区就被算成负数。 */
       document.body.classList.toggle('mx-dockbar', dock)
+      /* 遮挡模式（下移开着、勾着「遮挡播放条」）：控制条底下那条要变成纯黑，
+         半透明黑渐变叠在画面上会跟着画面偏色（蓝画面就发蓝灰）。 */
+      document.body.classList.toggle('mx-shiftcover', on && !dock)
       const barEl = box.querySelector<HTMLElement>('.art-bottom')
       const barH = dock ? Math.round(barEl?.getBoundingClientRect().height ?? 0) : 0
       const W = box.clientWidth
