@@ -221,6 +221,30 @@ const API = {
     document.body.click()
     await wait(300)
     return out
+  })()`,
+  /* 右键这两件事：底栏的右键菜单要能出来；Artplayer 自带的那张必须彻底不出
+     （它 z-120，会把自己的菜单盖在底栏菜单上面，看着就像右键没反应）。 */
+  rightClicks: `(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const player = document.querySelector('.art-video-player')
+    const bar = document.querySelector('.pb-shift')
+    const br = bar.getBoundingClientRect()
+    bar.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      clientX: Math.round(br.left + br.width / 2),
+      clientY: Math.round(br.top + br.height / 2)
+    }))
+    await wait(400)
+    const shiftMenu = !!document.querySelector('.shift-menu')
+    const mask = document.querySelector('.shift-mask')
+    if (mask) mask.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await wait(300)
+    document.querySelector('.art-video').dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, clientX: 400, clientY: 260
+    }))
+    await wait(400)
+    const artMenu = player.classList.contains('art-contextmenu-show')
+    return { shiftMenu, artMenu }
   })()`
 }
 
@@ -325,6 +349,10 @@ async function main() {
     check('弹幕设置在窗口内', inWin(p.dmx), `rect=${JSON.stringify(p.dmx)} win=${p.win}`)
     check('选集抽屉在窗口内', inWin(p.drawer), `rect=${JSON.stringify(p.drawer)} win=${p.win}`)
     check('下移右键菜单在窗口内', inWin(p.menu), `rect=${JSON.stringify(p.menu)} win=${p.win}`)
+
+    const rc = await evalJS(API.rightClicks)
+    check('右键下移按钮能弹出菜单', rc.shiftMenu === true, JSON.stringify(rc))
+    check('Artplayer 自带右键菜单已关掉', rc.artMenu === false, JSON.stringify(rc))
 
     // 收尾：把开关还原成进来时的样子
     st = await evalJS(API.state)

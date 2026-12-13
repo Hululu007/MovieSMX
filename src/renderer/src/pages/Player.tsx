@@ -785,6 +785,12 @@ export function Player(): JSX.Element {
 
     const mount = (url: string): void => {
       const isHls = /\.m3u8(\?|$)/i.test(url)
+      /* 关掉 Artplayer 自带的右键菜单（静态开关，没有对应的 option）。
+         它监听在播放器根节点上，右键从底栏按钮冒上来时会被它先接住，弹出
+         「播放速度 / 画面比例」那张 z-120 的菜单，把底栏自己的右键菜单
+         （下移按钮的黑条开关、弹幕按钮的弹幕设置）压在下面 —— 看起来就是右键没反应。
+         这两样我们自己的面板里都有，不要它这一份。 */
+      Artplayer.CONTEXTMENU = false
       art = new Artplayer({
         container: stage,
         url,
