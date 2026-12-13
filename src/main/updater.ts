@@ -8,7 +8,7 @@ import type { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { UpdateInfo, UpdateProgress } from '@shared/types'
+import type { UpdateInfo, UpdateProgress, ApkInfo, ApkBundle } from '@shared/types'
 
 const REPO = 'sunmanxu/MovieSMX'
 const UA = 'MovieSMX-Updater'
@@ -278,4 +278,58 @@ export function installUpdate(file: string): { ok: boolean; error?: string } {
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
+}
+
+/* ---------------------------------------------------------------- 安卓端 */
+
+const ANDROID_REPOS = {
+  phone: 'sunmanxu/MovieSMX-Android',
+  pad: 'sunmanxu/MovieSMX-Android-HD'
+} as const
+
+/**
+ * 取某个安卓仓库最新 Release 里的 APK。
+ * 桌面端「设置 → 安卓端」直接拿这个结果给下载链接，别把版本号写死在界面里。
+ */
+async function fetchRepoApk(repo: string): Promise<ApkInfo> {
+  const base: ApkInfo = { ok: false, repo, pageUrl: `https://github.com/${repo}/releases` }
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT)
+  try {
+    const res = await fetchWithFallback(`https://api.github.com/repos/${repo}/releases/latest`, {
+      signal: ctl.signal,
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': UA }
+    })
+    if (res.status === 404) return { ...base, error: '还没发版' }
+    if (!res.ok) {
+      const limited = res.status === 403 || res.status === 429
+      return { ...base, error: limited ? 'GitHub 接口限流了' : `GitHub 返回 ${res.status}` }
+    }
+    const rel = (await res.json()) as Release
+    const apk = (rel.assets ?? []).find((a) => /\.apk$/i.test(a.name))
+    if (!apk) return { ...base, tag: rel.tag_name, error: '这个版本没挂 APK' }
+    return {
+      ...base,
+      ok: true,
+      tag: rel.tag_name,
+      title: rel.name,
+      size: apk.size,
+      publishedAt: rel.published_at,
+      assetUrl: apk.browser_download_url,
+      pageUrl: `https://github.com/${repo}/releases/tag/${rel.tag_name}`
+    }
+  } catch (err) {
+    const msg = (err as Error).name === 'AbortError' ? '连接 GitHub 超时' : (err as Error).message
+    return { ...base, error: msg }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function checkAndroidReleases(): Promise<ApkBundle> {
+  const [phone, pad] = await Promise.all([
+    fetchRepoApk(ANDROID_REPOS.phone),
+    fetchRepoApk(ANDROID_REPOS.pad)
+  ])
+  return { phone, pad }
 }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '@/components/Icon'
+import type { ApkBundle, ApkInfo } from '@shared/types'
 import {
   addSub,
   loadSubs,
@@ -10,6 +11,50 @@ import {
   updateSettings,
   useStore
 } from '@/store'
+
+function fmtMb(n?: number): string {
+  return n ? `${(n / 1048576).toFixed(1)} MB` : ''
+}
+
+/** 一行安卓包：查到了给下载按钮，没查到就说明为什么 */
+function apkRow(label: string, hint: string, item: ApkInfo | undefined, all: ApkBundle | null): JSX.Element {
+  return (
+    <div className="kv apk-row" key={label}>
+      <div className="kv-key">
+        <span className="apk-row-name">{label}</span>
+        <span className="muted apk-row-hint">{hint}</span>
+      </div>
+      <div className="kv-value">
+        {item?.ok ? (
+          <>
+            <span className="mono apk-tag">{item.tag}</span>
+            <span className="muted apk-size">{fmtMb(item.size)}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => item.assetUrl && void window.api.openExternal(item.assetUrl)}
+            >
+              <Icon name="download" size={13} /> 下载 APK
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="muted">{all ? item?.error ?? '没有可下载的包' : '查询中…'}</span>
+            {item?.pageUrl ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => item.pageUrl && void window.api.openExternal(item.pageUrl)}
+              >
+                去仓库
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function Settings(): JSX.Element {
   const subs = useStore((s) => s.subs)
@@ -23,6 +68,23 @@ export function Settings(): JSX.Element {
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginNote, setLoginNote] = useState('')
   const hasCookie = Boolean((settings.doubanCookie ?? '').trim())
+
+  /* 安卓端两个仓库的最新 APK，进页面就查，不写死版本号 */
+  const [apk, setApk] = useState<ApkBundle | null>(null)
+  useEffect(() => {
+    let alive = true
+    window.api.update
+      .android()
+      .then((b) => {
+        if (alive) setApk(b)
+      })
+      .catch(() => {
+        if (alive) setApk(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const siteCount = subs.reduce((n, s) => n + s.sites.length, 0)
   const liveCount = subs.reduce((n, s) => n + s.live.length, 0)
@@ -289,6 +351,23 @@ export function Settings(): JSX.Element {
               </div>
             </div>
           </details>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">安卓端</h3>
+          <span className="section-more muted">手机装竖屏版，平板装横屏版，两套界面分开做</span>
+        </div>
+        <div className="panel">
+          {apkRow('安卓手机版', '竖屏布局，手机上用', apk?.phone, apk)}
+          {apkRow('安卓平板版', '横屏布局，平板 / 电视盒子用', apk?.pad, apk)}
+          <div className="kv">
+            <div className="kv-key">安装方法</div>
+            <div className="kv-value muted">
+              点「下载 APK」会用浏览器打开下载直链，把安装包传到手机点安装即可；安卓会提示「未知来源」，允许一次就行。
+            </div>
+          </div>
         </div>
       </section>
 

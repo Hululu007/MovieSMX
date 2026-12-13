@@ -341,6 +341,24 @@ export interface UpdateProgress {
   percent: number
 }
 
+/** 安卓端（手机 / 平板）最新 APK 的信息 */
+export interface ApkInfo {
+  ok: boolean
+  repo: string
+  tag?: string
+  title?: string
+  size?: number
+  publishedAt?: string
+  assetUrl?: string
+  pageUrl?: string
+  error?: string
+}
+
+export interface ApkBundle {
+  phone: ApkInfo
+  pad: ApkInfo
+}
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -353,6 +371,7 @@ export const IPC = {
   updateCheck: 'update:check',
   updateDownload: 'update:download',
   updateInstall: 'update:install',
+  androidLatest: 'android:latest',
   updateProgress: 'update:progress',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',

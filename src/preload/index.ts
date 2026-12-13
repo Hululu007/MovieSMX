@@ -73,6 +73,7 @@ const api = {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),
     install: (file: string) => ipcRenderer.invoke(IPC.updateInstall, file),
+    android: () => ipcRenderer.invoke(IPC.androidLatest),
     onProgress: (fn: (p: { downloaded: number; total: number; percent: number }) => void) => {
       const handler = (_e: unknown, p: { downloaded: number; total: number; percent: number }): void => fn(p)
       ipcRenderer.on(IPC.updateProgress, handler)

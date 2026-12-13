@@ -1,4 +1,5 @@
 import type {
+  ApkBundle,
   AppInfo,
   AppSettings,
   DanmakuHit,
@@ -99,6 +100,7 @@ declare global {
         check: () => Promise<UpdateInfo>
         download: (info: UpdateInfo) => Promise<{ ok: boolean; path?: string; error?: string }>
         install: (file: string) => Promise<{ ok: boolean; error?: string }>
+        android: () => Promise<ApkBundle>
         onProgress: (fn: (p: UpdateProgress) => void) => () => void
       }
       win: {

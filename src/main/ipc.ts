@@ -3,7 +3,7 @@ import { IPC } from '@shared/types'
 import type { AppSettings, CatKey, FavoriteItem, HistoryItem, UpdateInfo } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
 import { fetchDanmaku, fetchDanmakuFrom, forgetPick, searchDanmaku } from './danmaku'
-import { checkForUpdate, downloadUpdate, installUpdate } from './updater'
+import { checkAndroidReleases, checkForUpdate, downloadUpdate, installUpdate } from './updater'
 import { doubanLogin } from './douban-login'
 import { doubanInterests, resetDoubanUserCache } from './douban-user'
 import * as meta from './meta'
@@ -97,6 +97,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateDownload, (_e, info: UpdateInfo) => downloadUpdate(win, info))
   ipcMain.handle(IPC.updateInstall, (_e, file: string) => installUpdate(file))
+  ipcMain.handle(IPC.androidLatest, () => checkAndroidReleases())
   ipcMain.handle(IPC.settingsGet, () => svc.getSettings())
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<AppSettings>) => {
     // 换了豆瓣 Cookie 就立刻解除风控冷却，让它马上生效
