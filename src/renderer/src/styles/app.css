@@ -269,6 +269,9 @@ a {
 }
 
 .topbar {
+  /* 顶栏要自成一层，否则版本号下面那个小气泡会被吸顶的分类栏（z 40）盖住 */
+  position: relative;
+  z-index: 45;
   height: 58px;
   flex: 0 0 58px;
   display: flex;
