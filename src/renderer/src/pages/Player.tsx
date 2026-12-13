@@ -92,10 +92,11 @@ const ICON_PATH = {
   layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
   /**
    * 画面下移：顶上一条实线是画面让出来的那片黑带，底下压一块实心方片是画面。
-   * 「横条 + 方块」这个组合读起来就是画面沉到底，比画个框加箭头少歧义。
+   * 方块和横条同宽（都从 5.2 到 18.8），上下对齐成一条竖直的「画面」，
+   * 一眼就是画面沉到底、上面空出一条。
    */
   shift:
-    '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="7.1" y="10.1" width="9.8" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>'
+    '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>'
 } as const
 
 function ctlHtml(icon: keyof typeof ICON_PATH, label: string, size = 15): string {

@@ -107,13 +107,16 @@ export function Danmaku({
       laneUse.length = 0
     }
 
-    /** 弹幕层的实际高度；百分比高度万一没解析出来就按播放器高度兜一下 */
-    const availH = (): number => {
-      const h = layer.getBoundingClientRect().height
-      if (h > 0) return h
+    /** 显示区的基准高度：按父容器高度 × 显示区域算，窗口缩放会跟着变，只用来定轨道数 */
+    const baseH = (): number => {
+      // 贴底模式整层就占那条黑带，不参与撑高
+      if (band) return Math.round(layer.getBoundingClientRect().height)
       const ph = layer.parentElement?.getBoundingClientRect().height ?? 0
-      return ph > 0 ? ph * Math.max(0.25, Math.min(1, area)) : 0
+      if (ph > 0) return Math.round(ph * dmArea(area) * 0.74)
+      return Math.round(layer.getBoundingClientRect().height)
     }
+
+    const availH = (): number => baseH()
 
     const laneCount = (): number => {
       const h = availH()
@@ -183,6 +186,26 @@ export function Danmaku({
         next.push(l)
       }
       liveRef.current = next
+    }
+
+    /**
+     * 弹幕优先于画面：窗口拉矮时轨道数会跟着变少，但屏幕上的弹幕一条都不许被裁掉。
+     * 层高按「基准高」和「最下面那条弹幕的底边」取大的那个 —— 窗口缩小时层自己长高，
+     * 撑到已有弹幕都露出来为止，代价是往下多压一点画面（这正是要的优先级）。
+     */
+    let curH = 0
+    const fitLayer = (): void => {
+      if (band) return
+      let deep = 0
+      for (const l of liveRef.current) {
+        const bottom = (l.lane + 1) * laneH
+        if (bottom > deep) deep = bottom
+      }
+      const want = Math.max(baseH(), deep)
+      if (want !== curH) {
+        layer.style.height = `${want}px`
+        curH = want
+      }
     }
 
     const seekIndex = (t: number): number => {
@@ -255,6 +278,7 @@ export function Danmaku({
       }
 
       if (playing) advance(dt)
+      fitLayer()
 
       // 排查用：轨道数 / 屏上条数 / 这一帧丢掉多少（due - 放进来的）
       layer.dataset.stat = `${laneCount()}|${liveRef.current.length}|${noOverlap ? 'n' : 'f'}`
