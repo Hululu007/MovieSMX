@@ -1416,6 +1416,12 @@ body:not(.mx-idle) .art-video-player .art-bottom {
    不加 important 会被它那句 bottom: var(--art-control-height) 盖掉。 */
 .art-video-player .art-settings {
   bottom: 74px !important;
+  /* 横向也必须顶住：面板每次显示时会按「触发它的那个齿轮按钮」算 left =
+     按钮中心 - 面板宽/2。Artplayer 那排按钮我们整排藏了（display:none，宽高为 0），
+     算出来 left 就是 -面板宽/2 —— 面板直接飞到屏幕左边外面，看起来就是被裁掉了半张。
+     我们不需要它跟着齿轮走（齿轮本来就在右下角），钉死在右边缘即可。 */
+  left: auto !important;
+  right: var(--art-padding, 10px) !important;
 }
 
 /* 面板开着的时候别跟着静置一起淡掉，不然点开就看不见 */
@@ -1425,6 +1431,25 @@ body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
 
 .art-video-player .art-bottom .art-settings {
   pointer-events: auto;
+}
+
+/* ---------------------------------------------------------- 画面下移（给弹幕让位） */
+/*
+ * 几何由 lib/stageLayout.ts 的纯函数算好，写到 .art-video-player 的 --mx-band 上，同时挂 .mx-shift。
+ * 为什么要 !important：Artplayer 的「画面比例」会在 resize 时给 <video> 写
+ * `height: 容器宽 / 比例 px; margin: auto 0`，把它垂直居中在整块容器里。
+ * 我们再叠一个 translateY（整条带高），等于「居中一半 + 整条带」，画面底部必然穿出窗口。
+ * 所以改成顶边顶死：top = 带高、height = 容器高 - 带高、贴到底边，位置不再受它那套居中影响。
+ * object-fit: contain 保比例：宁可补黑边，也不让画面变形或被裁。
+ */
+.art-video-player.mx-shift .art-video {
+  top: var(--mx-band, 0px) !important;
+  bottom: 0 !important;
+  margin: 0 !important;
+  height: auto !important;
+  width: 100% !important;
+  transform: none !important;
+  object-fit: contain !important;
 }
 
 /* 底栏本体：贴底一条，默认全透明，静置跟顶栏同一帧淡出。

@@ -281,8 +281,20 @@ export function Player(): JSX.Element {
         setDmBand(null)
         return
       }
+      /* 下移不能靠 transform 推：Artplayer 的「画面比例」逻辑会给 video 写
+         `height: 容器宽/比例; margin: auto 0`，把它垂直居中在整块容器里。
+         再叠一个 translateY(整条带高) 就等于居中的一半 + 整条带，画面底部必定穿出屏幕。
+         所以下移时改成用 CSS 顶住：top = 带高、height = 容器高 - 带高、object-fit: contain，
+         画面正好落在带子下面、贴着底边，比例也不变形（详见 app.css 里的 .mx-shift）。 */
       v.style.height = stage.videoH > 0 ? `${stage.videoH}px` : ''
-      v.style.transform = stage.videoY ? `translateY(${stage.videoY}px)` : ''
+      v.style.transform = ''
+      if (stage.band != null) {
+        box.classList.add('mx-shift')
+        box.style.setProperty('--mx-band', `${stage.band}px`)
+      } else {
+        box.classList.remove('mx-shift')
+        box.style.removeProperty('--mx-band')
+      }
       setDmBand(stage.band)
     }
 

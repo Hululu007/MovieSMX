@@ -169,6 +169,58 @@ const API = {
     window.resizeTo(1152, 670)
     await new Promise((r) => setTimeout(r, 1200))
     return [innerWidth, innerHeight]
+  })()`,
+  /* 播放页四个弹出窗口都量一遍：显示设置（Artplayer 面板）、弹幕设置、选集抽屉、
+     画面下移的右键菜单。只断言「整块都在窗口里」，不管它长什么样 ——
+     Artplayer 会按「触发它的那个齿轮按钮」算 left，我们那排按钮是藏着的，
+     一不小心就算成 -125 飞到屏幕外面；这条断言就是防这个。 */
+  panels: `(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const box = (el) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]
+    }
+    const btn = (tip) => [...document.querySelectorAll('.pb-btn')].find((b) => (b.getAttribute('data-tip') || '').indexOf(tip) === 0)
+    const clk = (tip) => {
+      const b = btn(tip)
+      if (!b) return false
+      const k = Object.keys(b).find((x) => x.startsWith('__reactProps'))
+      b[k].onClick()
+      return true
+    }
+    const player = document.querySelector('.art-video-player')
+    const out = { win: [innerWidth, innerHeight] }
+
+    if (player.classList.contains('art-setting-show')) { clk('显示设置'); await wait(400) }
+    clk('显示设置'); await wait(500)
+    out.settings = box(document.querySelector('.art-settings'))
+    clk('显示设置'); await wait(400)
+
+    if (!document.querySelector('.dmx-panel')) { clk('弹幕设置'); await wait(500) }
+    out.dmx = box(document.querySelector('.dmx-panel'))
+    const closeDmx = btn('弹幕设置')
+    if (closeDmx) { const k = Object.keys(closeDmx).find((x) => x.startsWith('__reactProps')); closeDmx[k].onClick() }
+    await wait(400)
+
+    clk('选集'); await wait(700)
+    out.drawer = box(document.querySelector('.drawer'))
+    const mask = document.querySelector('.drawer-mask')
+    if (mask) mask.click()
+    await wait(600)
+
+    const sh = document.querySelector('.pb-shift')
+    const sr = sh.getBoundingClientRect()
+    sh.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      clientX: Math.round(sr.left + sr.width / 2),
+      clientY: Math.round(sr.top + sr.height / 2)
+    }))
+    await wait(400)
+    out.menu = box(document.querySelector('.shift-menu'))
+    document.body.click()
+    await wait(300)
+    return out
   })()`
 }
 
@@ -265,6 +317,14 @@ async function main() {
     const idle = await evalJS(API.idleProbe)
     check('静置 3 秒后控制条淡出', idle.idle === true && Number(idle.opacity) < 0.05, JSON.stringify(idle))
     await evalJS(API.wake)
+
+    // 6. 四个弹窗都不许出窗口（设置面板被 Artplayer 算到屏幕外就是这里抓出来的）
+    const p = await evalJS(API.panels)
+    const inWin = (r) => Array.isArray(r) && r[0] >= -1 && r[1] >= -1 && r[2] <= p.win[0] + 1 && r[3] <= p.win[1] + 1
+    check('显示设置在窗口内', inWin(p.settings), `rect=${JSON.stringify(p.settings)} win=${p.win}`)
+    check('弹幕设置在窗口内', inWin(p.dmx), `rect=${JSON.stringify(p.dmx)} win=${p.win}`)
+    check('选集抽屉在窗口内', inWin(p.drawer), `rect=${JSON.stringify(p.drawer)} win=${p.win}`)
+    check('下移右键菜单在窗口内', inWin(p.menu), `rect=${JSON.stringify(p.menu)} win=${p.win}`)
 
     // 收尾：把开关还原成进来时的样子
     st = await evalJS(API.state)
