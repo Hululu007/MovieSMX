@@ -236,6 +236,16 @@ export function Player(): JSX.Element {
   const watchdogRef = useRef(0)
   const stageRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<Artplayer | null>(null)
+  /** 独立黑条模式下已经给窗口加高了多少（0 = 没加），退出播放页要还回去 */
+  const padRef = useRef(0)
+  /** 最大化/全屏时窗口长不了，这一次就别再反复试 */
+  const padSkipRef = useRef(false)
+  /** 窗口恢复成普通状态后要重跑一次布局，把这次没加成的那块补上 */
+  const applyRef = useRef<() => void>(() => {})
+  /** 加高落地那一刻的窗口高；人自己拖过窗口就跟它差开，说明垫的这块没了 */
+  const padStampRef = useRef(0)
+  /** 人拖过窗口之后别再自动长高，否则就是跟人抢尺寸 */
+  const manualRef = useRef(false)
   const lastSaveRef = useRef(0)
   /** 注入到 Artplayer 控制条里的四个按钮 */
   const ctlRef = useRef<Record<string, HTMLElement | undefined>>({})
@@ -283,6 +293,8 @@ export function Player(): JSX.Element {
     if (!box || !v) return
     const on = Boolean(settings.danmakuShift)
     const dock = settings.shiftBarCover === false
+    padSkipRef.current = false
+    manualRef.current = false
 
     const apply = (): void => {
       stageRef.current
@@ -297,6 +309,34 @@ export function Player(): JSX.Element {
       document.body.classList.toggle('mx-shiftcover', on && !dock)
       const barEl = box.querySelector<HTMLElement>('.art-bottom')
       const barH = dock ? Math.round(barEl?.getBoundingClientRect().height ?? 0) : 0
+      /* 独立黑条这条高度不从画面里抠，而是把窗口往下长同样一块（最大化/全屏长不了，
+         那就退回老做法：画面可用区让一条，反正画面也不会被控件压住）。
+         量完 barH 先补窗口高度，等 resize 回来再落画面尺寸，这一帧先不动，
+         免得先缩一下再弹回去。 */
+      const wantPad = dock ? barH : 0
+      /* 人把窗口拖矮了（比垫高落地时矮），说明垫的那 69px 已经不在：账本归零，别跟他抢尺寸。
+         往大变（最大化、拖高）不算——最大化回来还是原来那个高度，账本得留着，不然关黑条时就缩不回去。 */
+      if (padRef.current && padStampRef.current && window.innerHeight < padStampRef.current - 3) {
+        padRef.current = 0
+        manualRef.current = true
+      }
+      /* 收的时候 barH 本来就是 0，别用 barH>0 当门槛，否则缩不回去 */
+      if (wantPad !== padRef.current && !padSkipRef.current && !manualRef.current && (!dock || barH > 0)) {
+        const dy = wantPad - padRef.current
+        const from = padRef.current
+        padRef.current = wantPad
+        void window.api.win.pad(dy).then((r) => {
+          if (!r.ok) {
+            padRef.current = from
+            padSkipRef.current = true
+          } else {
+            padRef.current = from + r.dy
+            padStampRef.current = window.innerHeight
+          }
+          apply()
+        })
+        return
+      }
       const W = box.clientWidth
       const H = box.clientHeight - barH
       const vw = v.videoWidth
@@ -328,6 +368,7 @@ export function Player(): JSX.Element {
     }
 
     apply()
+    applyRef.current = apply
     a.on('video:loadedmetadata', apply)
     a.on('resize', apply)
     /* 同一个 Artplayer 实例切集时，元数据要重新读一次；全屏进出容器尺寸也会跳 */
@@ -343,6 +384,34 @@ export function Player(): JSX.Element {
       vv?.removeEventListener('loadedmetadata', apply)
     }
   }, [art, settings.danmakuShift, settings.shiftBarCover])
+
+  /* 退出播放页把加高的那块还回去，不然窗口就永久高了一截 */
+  useEffect(
+    () => () => {
+      const pad = padRef.current
+      padRef.current = 0
+      if (pad) void window.api.win.pad(-pad)
+    },
+    []
+  )
+
+  /* 最大化/全屏时补不上那块，退回普通窗口以后重算一遍，该补的补上。
+     延迟一下再动：正好在最大化的动画中间改尺寸，窗口和画面会对不上账。 */
+  useEffect(() => {
+    let t = 0
+    const off = window.api.win.onState((s) => {
+      if (s.maximized || s.fullScreen) return
+      window.clearTimeout(t)
+      t = window.setTimeout(() => {
+        padSkipRef.current = false
+        applyRef.current()
+      }, 320)
+    })
+    return () => {
+      window.clearTimeout(t)
+      off()
+    }
+  }, [])
 
   /*
    * 鼠标停一会儿就只留画面：上边（返回键、剧集名、置顶/最小化/最大化/关闭）和下边

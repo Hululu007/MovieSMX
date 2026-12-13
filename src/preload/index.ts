@@ -89,6 +89,7 @@ const api = {
     state: () => ipcRenderer.invoke(IPC.winState),
     pin: () => ipcRenderer.invoke(IPC.winPin),
     play: (on: boolean) => ipcRenderer.invoke(IPC.winPlay, on),
+    pad: (dy: number) => ipcRenderer.invoke(IPC.winPad, dy),
     answerClose: (action: 'exit' | 'tray', remember: boolean) =>
       ipcRenderer.invoke(IPC.winCloseAnswer, action, remember),
     onCloseRequest: (fn: () => void) => {

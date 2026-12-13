@@ -432,6 +432,8 @@ export const IPC = {
   winPin: 'win:pin',
   /** 播放态：窗口最小尺寸放开到浮窗大小，退出播放再还原 */
   winPlay: 'win:play',
+  /** 独立黑条模式下把窗口往下加高/缩回，画面尺寸保持不变 */
+  winPad: 'win:pad',
   doubanLogin: 'douban:login',
   doubanInterests: 'douban:interests',
   openExternal: 'app:open-external',

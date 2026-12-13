@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, ipcMain, shell } from 'electron'
+import { BrowserWindow, clipboard, ipcMain, screen, shell } from 'electron'
 import { IPC } from '@shared/types'
 import type { AppSettings, CatKey, FavoriteItem, HistoryItem, UpdateInfo } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
@@ -85,6 +85,25 @@ export function registerIpc(win: BrowserWindow): void {
     if (on) enterPlayMode(win)
     else exitPlayMode(win)
     return isPlayMode()
+  })
+  /*
+   * 「下移时留独立黑条」那条底栏要占一条高，不能从画面里抠出来 —— 抠出来画面就小了。
+   * 所以开的时候把窗口本身往下长同样一块，黑条落在多出来的地方，画面尺寸一帧不变。
+   * 最大化/全屏改不动，直接回 ok:false，让界面退回「画面让一条」的老做法。
+   */
+  ipcMain.handle(IPC.winPad, (_e, dy: number) => {
+    if (win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return { ok: false, dy: 0 }
+    if (!Number.isFinite(dy) || Math.abs(dy) < 1) return { ok: true, dy: 0 }
+    const b = win.getBounds()
+    const wa = screen.getDisplayMatching(b).workArea
+    let height = Math.round(b.height + dy)
+    height = Math.max(PLAY_MIN[1], Math.min(Math.round(wa.height), height))
+    /* 往下长别长出屏幕外：底边顶到工作区底就整块上移 */
+    const y = Math.max(wa.y, Math.min(b.y, wa.y + wa.height - height))
+    const applied = height - b.height
+    if (applied === 0) return { ok: true, dy: 0 }
+    win.setBounds({ x: b.x, y, width: b.width, height })
+    return { ok: true, dy: applied }
   })
 
   // ---- 基础
