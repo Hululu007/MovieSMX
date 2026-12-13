@@ -192,10 +192,15 @@ const API = {
     const player = document.querySelector('.art-video-player')
     const out = { win: [innerWidth, innerHeight] }
 
-    if (player.classList.contains('art-setting-show')) { clk('显示设置'); await wait(400) }
-    clk('显示设置'); await wait(500)
-    out.settings = box(document.querySelector('.art-settings'))
-    clk('显示设置'); await wait(400)
+    /* 倍速菜单（原来那个 Artplayer「显示设置」面板已经拆掉了） */
+    const rateBtn = btn('播放速度')
+    if (rateBtn) { const k = Object.keys(rateBtn).find((x) => x.startsWith('__reactProps')); rateBtn[k].onClick() }
+    await wait(500)
+    out.rate = box(document.querySelector('.rate-menu'))
+    out.rateItems = [...document.querySelectorAll('.rate-item')].map((e) => e.textContent.trim())
+    const closeRate = btn('播放速度')
+    if (closeRate) { const k = Object.keys(closeRate).find((x) => x.startsWith('__reactProps')); closeRate[k].onClick() }
+    await wait(400)
 
     if (!document.querySelector('.dmx-panel')) { clk('弹幕设置'); await wait(500) }
     out.dmx = box(document.querySelector('.dmx-panel'))
@@ -345,7 +350,12 @@ async function main() {
     // 6. 四个弹窗都不许出窗口（设置面板被 Artplayer 算到屏幕外就是这里抓出来的）
     const p = await evalJS(API.panels)
     const inWin = (r) => Array.isArray(r) && r[0] >= -1 && r[1] >= -1 && r[2] <= p.win[0] + 1 && r[3] <= p.win[1] + 1
-    check('显示设置在窗口内', inWin(p.settings), `rect=${JSON.stringify(p.settings)} win=${p.win}`)
+    check('倍速菜单在窗口内', inWin(p.rate), `rect=${JSON.stringify(p.rate)} win=${p.win}`)
+    check(
+      '倍速档位 0.1×→3× 十档以上',
+      Array.isArray(p.rateItems) && p.rateItems.length >= 10 && p.rateItems[0] === '0.1×' && p.rateItems[p.rateItems.length - 1] === '3.0×',
+      JSON.stringify(p.rateItems)
+    )
     check('弹幕设置在窗口内', inWin(p.dmx), `rect=${JSON.stringify(p.dmx)} win=${p.win}`)
     check('选集抽屉在窗口内', inWin(p.drawer), `rect=${JSON.stringify(p.drawer)} win=${p.win}`)
     check('下移右键菜单在窗口内', inWin(p.menu), `rect=${JSON.stringify(p.menu)} win=${p.win}`)

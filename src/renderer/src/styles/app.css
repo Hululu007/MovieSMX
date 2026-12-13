@@ -1633,6 +1633,82 @@ body.mx-menu .pb-btn[data-tip]::after {
   transition: none !important;
 }
 
+/* ------------------------------------------------------------- 倍速按钮 */
+/* 按钮上直接写当前倍速（1.0× / 1.25× …），点一下从上面撑出小菜单自己挑 */
+.pb-btn.pb-rate {
+  min-width: 48px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+.player-bar.is-rate-open .pb-btn[data-tip]::after {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* 透明遮罩收点击：点别处就把菜单收掉（盖在底栏全局，也盖住其它按钮，和右下角那个黑条菜单一个路数） */
+.rate-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+/*
+ * 菜单在底栏上方，靠右对齐：
+ * top 底栏是自己 portal 进来的，菜单跟着底栏一起淡出，不会在静置时孤零零挂着。
+ * 档位多（0.1×–3× 一共 11 档），窗口矮的时候自己滚，别顶出屏幕。
+ */
+.rate-menu {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 2px);
+  z-index: 72;
+  width: 124px;
+  max-height: min(56vh, 366px);
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(16, 18, 23, 0.96);
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(14px);
+}
+
+.rate-item {
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 7px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.rate-item.on {
+  color: #cfe2ff;
+  background: var(--accent-dim);
+  font-weight: 600;
+}
+
+.rate-item.on::after {
+  content: '✓';
+  font-size: 12px;
+  opacity: 0.9;
+}
+
 /* 时间：12:34 / 1:52:10 */
 .pb-time {
   padding: 0 8px;

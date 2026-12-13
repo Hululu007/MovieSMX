@@ -62,6 +62,10 @@ function Glyph({ name, size = 18, weight = 1.8 }: { name: GlyphName; size?: numb
 const GEAR_PATH =
   'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z'
 
+/** 倍速菜单的档位：0.1× 最慢、3× 最快，中间常用的都留了 */
+const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const
+const fmtRate = (r: number): string => `${Number.isInteger(r) ? r.toFixed(1) : String(r)}×`
+
 export interface PlayerBarProps {
   art: Artplayer | null
   /** 底部那条独立黑条开着（窗口已经往下加高，条子常驻） */
@@ -93,6 +97,9 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [full, setFull] = useState(false)
   /** 进度条上鼠标压着的位置（秒），null = 没压 */
   const [hintT, setHintT] = useState<number | null>(null)
+  /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
+  const [rate, setRate] = useState(1)
+  const [rateOpen, setRateOpen] = useState(false)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
 
@@ -112,6 +119,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         setVol(art.volume)
         setMuted(art.muted)
         setFull(art.fullscreen)
+        setRate(art.playbackRate || 1)
       } catch {
         /* 播放器正在销毁，忽略这一拍 */
       }
@@ -198,6 +206,37 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   const tip = (label: string): { 'data-tip': string } => ({ 'data-tip': label })
 
+  /* 倍速：切下一集会重建播放器，Artplayer 自己不带记忆，这里给一份 */
+  useEffect(() => {
+    if (!art) return
+    const saved = Number(localStorage.getItem('smx.rate') ?? 1)
+    if (Number.isFinite(saved) && saved > 0 && Math.abs(saved - (art.playbackRate || 1)) > 0.001) {
+      art.playbackRate = saved
+      setRate(saved)
+    }
+  }, [art])
+
+  /* 菜单开着时 Esc 收掉 */
+  useEffect(() => {
+    if (!rateOpen) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setRateOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [rateOpen])
+
+  const applyRate = (r: number): void => {
+    if (art) art.playbackRate = r
+    setRate(r)
+    setRateOpen(false)
+    try {
+      localStorage.setItem('smx.rate', String(r))
+    } catch {
+      /* 存不了就算了，下一集回到 1.0 */
+    }
+  }
+
   const volIcon: GlyphName = muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
   const hintPct = hintT !== null && dur > 0 ? Math.min(100, Math.max(0, (hintT / dur) * 100)) : 0
 
@@ -218,7 +257,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   return createPortal(
     <div
-      className={`player-bar${p.dock ? ' is-dock' : ''}`}
+      className={`player-bar${p.dock ? ' is-dock' : ''}${rateOpen ? ' is-rate-open' : ''}`}
       data-dock={p.dock ? '1' : '0'}
       onPointerDown={stop}
       onClick={stop}
@@ -387,15 +426,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
         <button
           type="button"
-          className="pb-btn"
-          onClick={() => {
-            if (art) art.setting.show = !art.setting.show
-          }}
-          {...tip('显示设置')}
+          className={`pb-btn pb-rate${rateOpen ? ' is-on' : ''}`}
+          onClick={() => setRateOpen((v) => !v)}
+          {...tip('播放速度')}
         >
-          <svg viewBox="0 0 24 24" width={17} height={17} fill="currentColor" aria-hidden="true">
-            <path d={GEAR_PATH} />
-          </svg>
+          {fmtRate(rate)}
         </button>
 
         <button
@@ -409,6 +444,25 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <Glyph name={full ? 'fullExit' : 'full'} size={18} weight={1.8} />
         </button>
       </div>
+
+      {/* 倍速小菜单：从底栏上方撑出来，点别处就收 */}
+      {rateOpen ? (
+        <>
+          <div className="rate-mask" onMouseDown={() => setRateOpen(false)} />
+          <div className="rate-menu" onMouseDown={stop} onClick={stop} onContextMenu={stop}>
+            {RATES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`rate-item${Math.abs(rate - r) < 0.001 ? ' on' : ''}`}
+                onClick={() => applyRate(r)}
+              >
+                {fmtRate(r)}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
     </div>,
     host
   )

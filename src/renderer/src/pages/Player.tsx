@@ -362,7 +362,7 @@ export function Player(): JSX.Element {
          控制条正好盖在画面下缘，鼠标停在画面下部就会被当成「还在操作」而不收。 */
       return Boolean(
         el?.closest(
-          '.pb-btn, .pb-prog, .player-top, .win-bar, .art-settings, .art-contextmenus, .dmx-panel, .drawer'
+          '.pb-btn, .pb-prog, .player-top, .win-bar, .rate-menu, .rate-item, .dmx-panel, .drawer'
         )
       )
     }
@@ -807,7 +807,9 @@ export function Player(): JSX.Element {
         pip: false,
         fullscreen: true,
         fullscreenWeb: false,
-        setting: true,
+        /* 不要 Artplayer 的设置面板：里面只有播放速度和画面比例，速度我们自己做了个倍速菜单，
+           画面比例用不上（画面按 contain 自适应，还有下移的几何要管） */
+        setting: false,
         hotkey: true,
         playbackRate: true,
         aspectRatio: true,
