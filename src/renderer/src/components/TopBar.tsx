@@ -105,15 +105,6 @@ export function TopBar(): JSX.Element {
     navigate(`/search?wd=${encodeURIComponent(q)}`)
   }
 
-  const updLabel =
-    upd === 'checking'
-      ? '检查中…'
-      : upd === 'new'
-        ? '有更新版本'
-        : upd === 'latest'
-          ? '已最新版本'
-          : '检查更新'
-
   return (
     <header className="topbar">
       <div className="search-box">
@@ -140,22 +131,22 @@ export function TopBar(): JSX.Element {
 
       <button
         type="button"
-        className={`upd-btn${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
+        className={`upd-ver${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
         title={
           upd === 'new'
             ? `发现新版本${latest ? ` v${latest}` : ''}，点开看更新内容`
             : upd === 'latest'
-              ? '已经是最新版本，点开可以手动再查一次'
-              : '检查更新（从 GitHub 下载新版）'
+              ? `已经是最新版本 v${info?.version ?? ''}，点开可以手动再查一次`
+              : '点一下检查更新'
         }
         onClick={() => setUpdOpen(true)}
       >
-        <Icon name="download" size={13} />
-        <span>{updLabel}</span>
+        {upd === 'new'
+          ? '有更新版本'
+          : upd === 'checking'
+            ? '检查中…'
+            : `v${info?.version ?? '0.1.0'}`}
       </button>
-
-      <span className="ver-tag">v{info?.version ?? '0.1.0'}</span>
-      {upd === 'new' && latest ? <span className="ver-new">→ v{latest}</span> : null}
 
       {updOpen ? (
         <UpdateDialog
