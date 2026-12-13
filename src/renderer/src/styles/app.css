@@ -1397,30 +1397,352 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   background: none !important;
 }
 
+/* ------------------------------------------------------------------ 自研底栏 */
+
+/*
+ * 底栏整条由我们自己画（.player-bar，见 components/PlayerBar.tsx）：
+ * 进度条、播放键、音量、时间、以及「上一集/下一集/选集/弹幕/弹幕设置/下移」全在里面。
+ * Artplayer 自己的 .art-controls / .art-progress 藏掉 ——
+ * 但 .art-bottom 不能整块藏，因为「显示设置」那张面板 .art-settings 住在它里面。
+ */
+.art-video-player .art-bottom .art-controls,
+.art-video-player .art-bottom .art-progress,
+.art-video-player .art-mini-progress-bar {
+  display: none !important;
+}
+
+/* .art-settings 原来贴在 --art-control-height（46px）上，现在垫到自研条上沿去。
+   Artplayer 的皮肤表是运行时插进 <head> 的，排在我们后面、特异性也一样，
+   不加 important 会被它那句 bottom: var(--art-control-height) 盖掉。 */
+.art-video-player .art-settings {
+  bottom: 74px !important;
+}
+
+/* 面板开着的时候别跟着静置一起淡掉，不然点开就看不见 */
+body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
+  opacity: 0 !important;
+}
+
+.art-video-player .art-bottom .art-settings {
+  pointer-events: auto;
+}
+
+/* 底栏本体：贴底一条，默认全透明，静置跟顶栏同一帧淡出。
+   z-index 压在 .art-bottom（60）下面：那个透明层里住着「显示设置」面板（内部 z 90），
+   面板要能盖在底栏上；透明层本身不画东西，底栏不会因此被挡。 */
+.player-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 59;
+  padding: 0 12px 6px;
+  -webkit-app-region: no-drag;
+  /* 播放器根节点带了 0 0 2px 的文字阴影，底栏挂在它下面会跟着继承，这里掐掉 */
+  text-shadow: none;
+  transition: opacity 200ms var(--ease);
+}
+
+body.mx-idle .player-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /*
  * 勾了「在画面下方留一条独立黑条」才出现：
- * 底栏从「盖满全屏的透明层」收成一条贴底的实心黑条，进度条和按钮住里头；
- * 画面可用区由 JS 让出这条高度（窗口同时往下加高这一块，画面尺寸不变）。
- * 这条不跟静置一起淡掉——它不挡画面，收起来只是白丢一块随时能点的地方。
- * 注意顺序：这几条必须排在 body.mx-idle / body:not(.mx-idle) 之后，同特异性靠后者生效。
+ * 这条从「浮在画面上的透明层」变成贴底的实心黑条，窗口由 JS 往下加高这一块，
+ * 画面尺寸不变、一像素都不被压住。这条不跟静置一起淡掉。
  */
-body.mx-dockbar .art-video-player .art-bottom {
-  inset: auto 0 0 0;
-  height: auto;
-  /* 上面留 6px 给进度条的圆点出头，不然圆点会压在画面下缘 */
-  padding: 6px 10px 6px;
-  background: #000 !important;
+body.mx-dockbar .player-bar {
+  background: #000;
   opacity: 1 !important;
   pointer-events: auto !important;
   transition: none !important;
-  /* 按钮的提示气泡是从控件往上撑出来的，这条只有 69px 高且原来 overflow:hidden，
-     气泡冲出黑条的部分会被整块裁掉。放开裁剪，气泡才能完整露出来。 */
+  /* 按钮的提示气泡是从控件往上撑出来的，放开裁剪气泡才能完整露出来 */
   overflow: visible;
 }
 
-body.mx-dockbar .art-video-player .art-bottom .art-controls {
-  height: 42px;
+/* 进度条：16px 高的一条，鼠标能压上去，轨道本身只有 4px */
+.pb-prog {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 16px;
+  cursor: pointer;
+  touch-action: none;
 }
+
+.pb-prog.is-off {
+  cursor: default;
+}
+
+.pb-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.pb-played {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.pb-knob {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(12, 13, 16, 0.5);
+  pointer-events: none;
+  transition: left 120ms linear;
+}
+
+/* 拖动/悬停时的时刻小气泡，压在进度条上方 */
+.pb-bubble {
+  position: absolute;
+  bottom: 15px;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(16, 17, 21, 0.94);
+  color: #dfe6f2;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 按钮行 */
+.pb-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 44px;
+}
+
+.pb-grow {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+.pb-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #e9edf5;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms var(--ease), opacity 140ms var(--ease);
+}
+
+.pb-btn:hover:not(:disabled) {
+  color: #fff;
+}
+
+.pb-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+/* 开着的开关亮成主题蓝——照旧没有底色、没有边框 */
+.pb-btn.pb-shift.is-on,
+.pb-btn.pb-ep.is-on {
+  color: #60a5fa;
+}
+
+.pb-btn.pb-dm.is-off {
+  color: rgba(233, 237, 245, 0.5);
+}
+
+/* 按钮提示气泡：从按钮顶上撑出来，黑条和透明底都一样看 */
+.pb-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translate(-50%, 4px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(18, 19, 24, 0.96);
+  color: #e7ebf3;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+  z-index: 3;
+}
+
+.pb-btn[data-tip]:hover::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* 时间：12:34 / 1:52:10 */
+.pb-time {
+  padding: 0 8px;
+  font-size: 12px;
+  color: #cfd6e2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-time i {
+  margin: 0 2px;
+  font-style: normal;
+  color: #7f8798;
+}
+
+/* 「本集共有 1284 条弹幕（来源为 B站）」*/
+.pb-dmtext {
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+  color: rgba(233, 237, 245, 0.62);
+}
+
+/* 音量：hover 才把滑杆撑出来，平时只占一个键的位置 */
+.pb-vol {
+  display: flex;
+  align-items: center;
+}
+
+.pb-vol-slide {
+  display: flex;
+  align-items: center;
+  width: 0;
+  overflow: hidden;
+  transition: width 160ms var(--ease), padding 160ms var(--ease);
+}
+
+.pb-vol:hover .pb-vol-slide,
+.pb-vol:focus-within .pb-vol-slide {
+  width: 74px;
+  padding-right: 8px;
+}
+
+.pb-vol-slide input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 66px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  outline: none;
+  cursor: pointer;
+}
+
+.pb-vol-slide input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(12, 13, 16, 0.5);
+}
+
+/* 弹幕开关/弹幕设置：圆角方框里一个「弹」字，右下角压一枚小徽章 */
+.player-bar .mx-dm-ic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 21px;
+}
+
+.player-bar .mx-dm-ic > i {
+  font-size: 13.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.2px;
+}
+
+.player-bar .mx-dm-ic .mx-dm-flag {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 13.5px;
+  height: 13.5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(12, 13, 16, 0.85);
+  transition: background 160ms var(--ease), color 160ms var(--ease), transform 320ms var(--ease);
+}
+
+/* 关掉弹幕时角标整个不出现，只留「弹」字；开着才压一个蓝色对勾 */
+.player-bar .mx-dm-flag.switch.is-hidden {
+  display: none;
+}
+
+.player-bar .mx-dm-flag.switch {
+  background: linear-gradient(180deg, #5fa0ff, #3b82f6);
+  color: #fff;
+}
+
+.player-bar .mx-dm-flag.gear {
+  background: #3a4150;
+  color: #eef3fb;
+}
+
+/* 齿轮 hover 转一下，设不设置一眼就分得清 */
+.pb-btn.pb-dmset:hover .mx-dm-flag.gear {
+  transform: rotate(90deg);
+}
+
+/* 窄窗口（播放页能被拖到 520 宽）：先收弹幕计数，再把「选集」两个字收起来 */
+@media (max-width: 900px) {
+  .pb-dmtext {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .pb-btn.pb-ep {
+    gap: 0;
+    padding: 0;
+  }
+
+  .pb-btn.pb-ep span {
+    display: none;
+  }
+
+  .pb-time {
+    padding: 0 4px;
+    font-size: 11.5px;
+  }
+}
+
 
 /* 右键下移按钮的勾选菜单 */
 .shift-mask {

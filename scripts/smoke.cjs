@@ -97,7 +97,9 @@ const API = {
   state: `(async () => {
     const art = document.querySelector('.art-video-player')
     const v = document.querySelector('video')
-    const bar = document.querySelector('.art-bottom')
+    // 底栏是自研的 .player-bar；.art-bottom 只是「显示设置」面板的挂靠层
+    const bar = document.querySelector('.player-bar')
+    const controls = document.querySelector('.art-controls')
     const settings = await window.api.settings.get()
     return {
       hash: location.hash,
@@ -108,6 +110,7 @@ const API = {
       idle: document.body.classList.contains('mx-idle'),
       barOpacity: bar ? getComputedStyle(bar).opacity : null,
       barRect: bar ? [Math.round(bar.getBoundingClientRect().top), Math.round(bar.getBoundingClientRect().height)] : null,
+      artControls: controls ? getComputedStyle(controls).display : 'none',
       artRect: art ? [Math.round(art.getBoundingClientRect().top), Math.round(art.getBoundingClientRect().height)] : null,
       videoStyle: v ? [v.style.height, v.style.transform] : null,
       videoRect: v ? [
@@ -118,13 +121,13 @@ const API = {
     }
   })()`,
   toggleShift: `(() => {
-    const el = document.querySelector('.art-control-mxShift .mx-ctl')
+    const el = document.querySelector('.pb-shift')
     if (!el) return 'no-btn'
     el.click()
     return 'clicked'
   })()`,
   toggleDock: `(async () => {
-    const c = document.querySelector('.art-control-mxShift .mx-ctl')
+    const c = document.querySelector('.pb-shift')
     if (!c) return 'no-btn'
     const r = c.getBoundingClientRect()
     c.dispatchEvent(new MouseEvent('contextmenu', {
@@ -132,7 +135,7 @@ const API = {
       clientX: Math.round(r.left + r.width / 2),
       clientY: Math.round(r.top + r.height / 2)
     }))
-    await new Promise((r2) => setTimeout(r2, 120))
+    await new Promise((r2) => setTimeout(r2, 160))
     const item = document.querySelector('.shift-item')
     if (!item) return 'no-menu'
     item.click()
@@ -146,7 +149,7 @@ const API = {
   idleProbe: `(async () => {
     window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 400, clientY: 260 }))
     await new Promise((r) => setTimeout(r, 3400))
-    const bar = document.querySelector('.art-bottom')
+    const bar = document.querySelector('.player-bar')
     return {
       idle: document.body.classList.contains('mx-idle'),
       opacity: bar ? getComputedStyle(bar).opacity : null
@@ -156,7 +159,7 @@ const API = {
     const w = 720, h = 520
     window.resizeTo(w, h)
     await new Promise((r) => setTimeout(r, 1200))
-    const out = [...document.querySelectorAll('.art-bottom .art-controls .art-control')].map((e) => {
+    const out = [...document.querySelectorAll('.player-bar .pb-btn')].map((e) => {
       const b = e.getBoundingClientRect()
       return [Math.round(b.left), Math.round(b.right), Math.round(b.width)]
     })
@@ -187,9 +190,17 @@ async function main() {
 
     check('进到播放页', String(st.hash).startsWith('#/play/'), st.hash)
     check('视频元数据已就绪', st.ready === true)
+    check('Artplayer 自带控制条已隐藏', st.artControls === 'none', `display=${st.artControls}`)
 
     // 记下进来时的开关状态，跑完还原
     const origin = { shift: st.shift, dock: st.dock }
+
+    // 黑条先关掉再测：开着进来时窗口已经垫高了一截，拿它当基准会把「加高」算成 0
+    if (st.dock) {
+      await evalJS(API.toggleDock)
+      await sleep(1600)
+      st = await evalJS(API.state)
+    }
 
     // 1. 画面下移：画面贴底，弹幕带高度 = 可用区 - 画面高
     if (!st.shift) {

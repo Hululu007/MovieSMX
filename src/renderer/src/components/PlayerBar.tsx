@@ -1,0 +1,415 @@
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import type Artplayer from 'artplayer'
+import { fmtTime } from '@/lib/format'
+
+/*
+ * 底部控制条：整条自己画，不再往 Artplayer 的控制条里塞按钮。
+ *
+ * 以前「上一集/下一集/弹幕/选集/下移」都是 art.controls.add 注入的，
+ * 位置、开关态、甚至兄弟节点的顺序都得靠 DOM 去改，Artplayer 一重建控制条就全乱。
+ * 现在进度条、播放键、音量、时间、以及那几个自研按钮全在这一个组件里，
+ * Artplayer 自己的 .art-controls / .art-progress 用 CSS 藏掉，
+ * 只留 .art-settings（「显示设置」那张面板）继续由它来画。
+ */
+
+/** 和 Icon 组件同一套 24 网格线性风格 */
+const GLYPH = {
+  prev: '<path d="M6 5v14"/><path d="M18 6.5 9.5 12l8.5 5.5z"/>',
+  next: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
+  play: '<path d="M8 5.6v12.8L19 12z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="7.2" y="5.6" width="3.6" height="12.8" rx="1.1" fill="currentColor" stroke="none"/><rect x="13.2" y="5.6" width="3.6" height="12.8" rx="1.1" fill="currentColor" stroke="none"/>',
+  volHigh:
+    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="M15.2 9.4a3.6 3.6 0 0 1 0 5.2"/><path d="M17.6 7a7 7 0 0 1 0 10"/>',
+  volLow:
+    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="M15.2 9.4a3.6 3.6 0 0 1 0 5.2"/>',
+  volMute:
+    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="m15.6 9.6 4.8 4.8M20.4 9.6l-4.8 4.8"/>',
+  layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
+  /**
+   * 画面下移：顶上一条实线是画面让出来的那片黑带，底下压一块实心方片是画面。
+   * 方块和横条同宽，上下对齐成一条竖直的「画面」。
+   */
+  shift:
+    '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>',
+  full: '<path d="M4 9V5.4A1.4 1.4 0 0 1 5.4 4H9"/><path d="M15 4h3.6A1.4 1.4 0 0 1 20 5.4V9"/><path d="M20 15v3.6a1.4 1.4 0 0 1-1.4 1.4H15"/><path d="M9 20H5.4A1.4 1.4 0 0 1 4 18.6V15"/>',
+  fullExit:
+    '<path d="M9 4v3.6A1.4 1.4 0 0 1 7.6 9H4"/><path d="M20 9h-3.6A1.4 1.4 0 0 1 15 7.6V4"/><path d="M15 20v-3.6a1.4 1.4 0 0 1 1.4-1.4H20"/><path d="M4 15h3.6A1.4 1.4 0 0 1 9 16.4V20"/>'
+} as const
+
+type GlyphName = keyof typeof GLYPH
+
+function Glyph({ name, size = 18, weight = 1.8 }: { name: GlyphName; size?: number; weight?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={weight}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <g dangerouslySetInnerHTML={{ __html: GLYPH[name] }} />
+    </svg>
+  )
+}
+
+/** 齿轮角标（弹幕设置按钮右下角）：实心齿轮，缩到 12px 也读得出是齿轮 */
+const GEAR_PATH =
+  'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z'
+
+export interface PlayerBarProps {
+  art: Artplayer | null
+  /** 底部那条独立黑条开着（窗口已经往下加高，条子常驻） */
+  dock: boolean
+  shift: boolean
+  dmOn: boolean
+  /** 「本集共有 N 条弹幕（来源为 …）」，空串就不显示 */
+  dmText: string
+  prev: number
+  next: number
+  epOpen: boolean
+  onPrev: () => void
+  onNext: () => void
+  onToggleDm: () => void
+  onOpenDmSet: () => void
+  onToggleShift: () => void
+  /** 右键下移按钮：弹「要不要留一条黑条」的那个小菜单 */
+  onShiftContext: (e: ReactMouseEvent<HTMLButtonElement>) => void
+  onOpenEp: () => void
+}
+
+export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
+  const { art } = p
+  const [time, setTime] = useState(0)
+  const [dur, setDur] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [vol, setVol] = useState(0.8)
+  const [muted, setMuted] = useState(false)
+  const [full, setFull] = useState(false)
+  /** 进度条上鼠标压着的位置（秒），null = 没压 */
+  const [hintT, setHintT] = useState<number | null>(null)
+  const trackRef = useRef<HTMLDivElement | null>(null)
+  const draggingRef = useRef(false)
+
+  /* 读一次现状：Artplayer 的 video:timeupdate 只有 4Hz，拖进度和静置时都不够用，
+     再挂一个 250ms 的定时器补一下，反正只是读三个数 */
+  useEffect(() => {
+    if (!art) return
+    let alive = true
+    const sync = (): void => {
+      if (!alive) return
+      try {
+        const v = art.video
+        const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : art.duration
+        setTime(v.currentTime || 0)
+        setDur(Number.isFinite(d) && d > 0 ? d : 0)
+        setPlaying(art.playing)
+        setVol(art.volume)
+        setMuted(art.muted)
+        setFull(art.fullscreen)
+      } catch {
+        /* 播放器正在销毁，忽略这一拍 */
+      }
+    }
+    sync()
+    const evs = [
+      'video:timeupdate',
+      'video:durationchange',
+      'video:loadedmetadata',
+      'video:seeked',
+      'video:play',
+      'video:pause',
+      'volumeChange',
+      'fullscreen',
+      'webFullscreen',
+      'destroy'
+    ] as const
+    const offs = evs.map((e) => {
+      const fn = (): void => sync()
+      art.on(e, fn)
+      return () => art.off(e, fn)
+    })
+    const timer = window.setInterval(sync, 250)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+      offs.forEach((off) => off())
+    }
+  }, [art])
+
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, time / dur)) : 0
+  const playable = dur > 0
+
+  const seekTo = (clientX: number, commit: boolean): number => {
+    const el = trackRef.current
+    if (!el || !art || dur <= 0) return 0
+    const box = el.getBoundingClientRect()
+    const r = Math.min(1, Math.max(0, (clientX - box.left) / Math.max(1, box.width)))
+    const t = r * dur
+    setHintT(t)
+    if (commit) art.currentTime = t
+    return t
+  }
+
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!playable) return
+    draggingRef.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+    seekTo(e.clientX, true)
+  }
+
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!playable) return
+    seekTo(e.clientX, draggingRef.current)
+  }
+
+  const onUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!draggingRef.current) return
+    draggingRef.current = false
+    seekTo(e.clientX, true)
+    setHintT(null)
+  }
+
+  /* 点空白也想收气泡；拖动中不走这里 */
+  const onLeave = (): void => {
+    if (!draggingRef.current) setHintT(null)
+  }
+
+  const setVolume = (v: number): void => {
+    if (!art) return
+    const nv = Math.min(1, Math.max(0, v))
+    art.volume = nv
+    if (nv > 0 && art.muted) art.muted = false
+    setVol(nv)
+    setMuted(nv === 0 ? art.muted : false)
+    /* 音量自己存一份：Artplayer 的 volumeChange 对程序化改音量不一定派发，
+       靠它存的话重开软件音量会回到上一次拖过的那档 */
+    try {
+      localStorage.setItem('smx.volume', String(nv))
+    } catch {
+      /* 隐私模式之类存不了，忽略 */
+    }
+  }
+
+  const tip = (label: string): { 'data-tip': string } => ({ 'data-tip': label })
+
+  const volIcon: GlyphName = muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
+  const hintPct = hintT !== null && dur > 0 ? Math.min(100, Math.max(0, (hintT / dur) * 100)) : 0
+
+  /* 底栏里点一下不该顺带把视频暂停：Artplayer 的「点画面播放/暂停」「双击全屏」都绑在容器上，
+     底栏一旦挂进容器，事件就会冒上去，这里统一掐掉。 */
+  const stop = (e: ReactMouseEvent | ReactPointerEvent): void => e.stopPropagation()
+
+  /*
+   * 底栏必须活在 .art-video-player 里面：全屏是给那个容器 requestFullscreen 的，
+   * 浏览器只画全屏元素自己的子树，控件放在外面会整条消失（连「退出全屏」的键都没了）。
+   * 所以用 portal 挂进播放器根节点；播放器还没建好就先不画。
+   */
+  const playerRoot = art
+    ? ((art as unknown as { template?: { $player?: HTMLElement | null } }).template?.$player ?? null)
+    : null
+  const host: Element | null = playerRoot
+  if (!host) return null
+
+  return createPortal(
+    <div
+      className={`player-bar${p.dock ? ' is-dock' : ''}`}
+      data-dock={p.dock ? '1' : '0'}
+      onPointerDown={stop}
+      onClick={stop}
+      onDoubleClick={stop}
+      onContextMenu={stop}
+    >
+      <div
+        className={`pb-prog${playable ? '' : ' is-off'}`}
+        ref={trackRef}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onPointerLeave={onLeave}
+      >
+        <div className="pb-track">
+          <div className="pb-played" style={{ width: `${ratio * 100}%` }} />
+        </div>
+        <span className="pb-knob" style={{ left: `${ratio * 100}%` }} />
+        {hintT !== null ? (
+          <span className="pb-bubble" style={{ left: `${hintPct}%` }}>
+            {fmtTime(hintT)}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="pb-row">
+        <button
+          type="button"
+          className="pb-btn"
+          disabled={p.prev < 0}
+          onClick={() => p.prev >= 0 && p.onPrev()}
+          {...tip('上一集')}
+        >
+          <Glyph name="prev" size={19} weight={1.9} />
+        </button>
+
+        <button
+          type="button"
+          className="pb-btn pb-play"
+          onClick={() => art?.toggle()}
+          {...tip(playing ? '暂停' : '播放')}
+        >
+          <Glyph name={playing ? 'pause' : 'play'} size={20} weight={1.9} />
+        </button>
+
+        <button
+          type="button"
+          className="pb-btn"
+          disabled={p.next < 0}
+          onClick={() => p.next >= 0 && p.onNext()}
+          {...tip('下一集')}
+        >
+          <Glyph name="next" size={19} weight={1.9} />
+        </button>
+
+        <div className="pb-vol">
+          <button
+            type="button"
+            className="pb-btn"
+            onClick={() => {
+              if (!art) return
+              if (art.muted || vol <= 0) {
+                art.muted = false
+                if (vol <= 0) setVolume(0.6)
+                else setMuted(false)
+              } else {
+                art.muted = true
+                setMuted(true)
+              }
+            }}
+            {...tip(muted ? '取消静音' : '静音')}
+          >
+            <Glyph name={volIcon} size={19} weight={1.8} />
+          </button>
+          <div className="pb-vol-slide">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round((muted ? 0 : vol) * 100)}
+              onChange={(e) => setVolume(Number(e.target.value) / 100)}
+              aria-label="音量"
+            />
+          </div>
+        </div>
+
+        <span className="pb-time">
+          {fmtTime(time)}
+          <i>/</i>
+          {playable ? fmtTime(dur) : '--:--'}
+        </span>
+
+        {p.dmText ? <span className="pb-dmtext">{p.dmText}</span> : null}
+
+        <span className="pb-grow" />
+
+        <button
+          type="button"
+          className={`pb-btn pb-ep${p.epOpen ? ' is-on' : ''}`}
+          onClick={p.onOpenEp}
+          {...tip('选集')}
+        >
+          <Glyph name="layers" size={16} weight={1.7} />
+          <span>选集</span>
+        </button>
+
+        <button
+          type="button"
+          className={`pb-btn pb-dm${p.dmOn ? '' : ' is-off'}`}
+          onClick={p.onToggleDm}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            p.onOpenDmSet()
+          }}
+          {...tip('弹幕开关（右键打开弹幕设置）')}
+        >
+          <span className="mx-dm-ic">
+            <i>弹</i>
+            <em className={`mx-dm-flag switch${p.dmOn ? '' : ' is-hidden'}`}>
+              {p.dmOn ? (
+                <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="currentColor" strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m5 12.5 4.5 4.5L19 7" />
+                </svg>
+              ) : null}
+            </em>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="pb-btn pb-dmset"
+          onClick={p.onOpenDmSet}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            p.onOpenDmSet()
+          }}
+          {...tip('弹幕设置')}
+        >
+          <span className="mx-dm-ic gear">
+            <i>弹</i>
+            <em className="mx-dm-flag gear">
+              <svg viewBox="0 0 24 24" width={12.5} height={12.5} fill="currentColor">
+                <path d={GEAR_PATH} />
+              </svg>
+            </em>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`pb-btn pb-shift${p.shift ? ' is-on' : ''}`}
+          onClick={() => p.onToggleShift()}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            p.onShiftContext(e)
+          }}
+          {...tip('画面下移（给弹幕让位，右键选底栏）')}
+        >
+          <Glyph name="shift" size={18} weight={1.7} />
+        </button>
+
+        <button
+          type="button"
+          className="pb-btn"
+          onClick={() => {
+            if (art) art.setting.show = !art.setting.show
+          }}
+          {...tip('显示设置')}
+        >
+          <svg viewBox="0 0 24 24" width={17} height={17} fill="currentColor" aria-hidden="true">
+            <path d={GEAR_PATH} />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          className="pb-btn"
+          onClick={() => {
+            if (art) art.fullscreen = !art.fullscreen
+          }}
+          {...tip(full ? '退出全屏' : '全屏')}
+        >
+          <Glyph name={full ? 'fullExit' : 'full'} size={18} weight={1.8} />
+        </button>
+      </div>
+    </div>,
+    host
+  )
+}

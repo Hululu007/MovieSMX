@@ -6,6 +6,7 @@ import Hls from 'hls.js'
 import type { DanmakuHit, DanmakuResult, DanmakuSourceStat, PlayPayload, Vod } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
+import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
@@ -82,63 +83,6 @@ function hlsLoader(referer?: string) {
   }
 }
 
-/** 控制条图标：和 Icon 组件同一套 24 网格线性风格，直接内联成字符串给 Artplayer */
-const ICON_PATH = {
-  left: '<path d="m14 5-7 7 7 7"/>',
-  right: '<path d="m10 5 7 7-7 7"/>',
-  /** 上一集：竖线 + 双左三角（skip back） */
-  skipPrev: '<path d="M6 5v14"/><path d="M18 6.5 9.5 12l8.5 5.5z"/>',
-  /** 下一集：右三角 + 竖线（skip next） */
-  skipNext: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
-  layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
-  /**
-   * 画面下移：顶上一条实线是画面让出来的那片黑带，底下压一块实心方片是画面。
-   * 方块和横条同宽（都从 5.2 到 18.8），上下对齐成一条竖直的「画面」，
-   * 一眼就是画面沉到底、上面空出一条。
-   */
-  shift:
-    '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>'
-} as const
-
-function ctlHtml(icon: keyof typeof ICON_PATH, label: string, size = 15): string {
-  const svg = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON_PATH[icon]}</svg>`
-  return `<span class="mx-ctl">${svg}<span class="mx-ctl-txt">${label}</span></span>`
-}
-
-/** 只有图标的按钮（上一集 / 下一集） */
-function ctlIcon(icon: keyof typeof ICON_PATH): string {
-  const svg = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATH[icon]}</svg>`
-  return `<span class="mx-ctl mx-ctl-ico">${svg}</span>`
-}
-
-/** 齿轮角标（设置按钮右下角）：实心齿轮，缩到 11px 也读得出是齿轮 */
-const GEAR =
-  'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z'
-const DM_CHECK = '<path d="m5 12.5 4.5 4.5L19 7"/>'
-
-/** 开关按钮右下角的小标记：只有开着才挂对勾，关着光板 */
-function dmFlagSvg(): string {
-  return `<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">${DM_CHECK}</svg>`
-}
-
-/**
- * 弹幕按钮：圆角方框里一个「弹」字，右下角压一枚小徽章——
- * 开关只在开启时挂对勾，设置挂齿轮（hover 会转）。
- */
-function dmCtlHtml(kind: 'switch' | 'gear', on: boolean): string {
-  const flag =
-    kind === 'gear'
-      ? `<em class="mx-dm-flag gear"><svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="currentColor" stroke="none"><path d="${GEAR}"/></svg></em>`
-      : `<em class="mx-dm-flag switch">${on ? dmFlagSvg() : ''}</em>`
-  return `<span class="mx-ctl"><span class="mx-dm-ic${on && kind === 'switch' ? ' on' : ''}${
-    kind === 'gear' ? ' gear' : ''
-  }"><i>弹</i>${flag}</span></span>`
-}
-
-/** ctl.add 返回的是内层节点，按钮的开关态要挂在外层 .art-control 上，按名字取 */
-function ctlEl(name: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`.art-control-${name}`)
-}
 
 /**
  * 「来源为 …」的写法：
@@ -248,8 +192,6 @@ export function Player(): JSX.Element {
   /** 人拖过窗口之后别再自动长高，否则就是跟人抢尺寸 */
   const manualRef = useRef(false)
   const lastSaveRef = useRef(0)
-  /** 注入到 Artplayer 控制条里的四个按钮 */
-  const ctlRef = useRef<Record<string, HTMLElement | undefined>>({})
 
   const detail = payload?.detail ?? null
   const lines = detail?.lines ?? []
@@ -257,17 +199,9 @@ export function Player(): JSX.Element {
   const episode = currentLine?.episodes[epIndex]
   const prev = epIndex > 0 ? epIndex - 1 : -1
   const next = currentLine && epIndex < currentLine.episodes.length - 1 ? epIndex + 1 : -1
-
-  /** 按钮的回调要读最新状态，闭包存不住 */
-  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false })
-  live.current = {
-    prev,
-    next,
-    dmOn,
-    dm,
-    drawer,
-    shift: Boolean(settings.danmakuShift)
-  }
+  const shiftOn = Boolean(settings.danmakuShift)
+  /** 底栏那行弹幕计数：「本集共有 1284 条弹幕（来源为 B站）」，没数据就不占位 */
+  const dmText = dm?.ok ? `本集共有 ${dm.count} 条弹幕（来源为 ${dmSrcText}）` : ''
 
   /*
    * 画面贴底（给弹幕让位）。
@@ -297,14 +231,13 @@ export function Player(): JSX.Element {
     manualRef.current = false
 
     const apply = (): void => {
-      stageRef.current
-        ?.querySelector<HTMLElement>('.art-control-mxShift .mx-ctl')
-        ?.classList.toggle('on', on)
       /* 独立黑条模式下先量出底栏实际高度：它的高度跟着字号和窗口宽度变，写死会差几像素。
          注意顺序——先把 mx-dockbar 挂上，底栏才会从「盖满全屏」收成一条，
          量到的是收好以后的高度；反过来的话第一次量到的是整屏高，视频区就被算成负数。 */
       document.body.classList.toggle('mx-dockbar', dock)
-      const barEl = box.querySelector<HTMLElement>('.art-bottom')
+      /* 底栏现在是我们自己画的 .player-bar，量它的实高（进度条 + 按钮行 + 内边距）。
+         注意它不是 .player-stage 的子节点（就挂在播放页那一层），得从 document 上找。 */
+      const barEl = document.querySelector<HTMLElement>('.player-bar')
       const barH = dock ? Math.round(barEl?.getBoundingClientRect().height ?? 0) : 0
       /* 独立黑条这条高度不从画面里抠，而是把窗口往下长同样一块（最大化/全屏长不了，
          那就退回老做法：画面可用区让一条，反正画面也不会被控件压住）。
@@ -417,7 +350,7 @@ export function Player(): JSX.Element {
          控制条正好盖在画面下缘，鼠标停在画面下部就会被当成「还在操作」而不收。 */
       return Boolean(
         el?.closest(
-          '.art-control, .art-progress, .player-top, .win-bar, .art-settings, .art-contextmenus, .dmx-panel, .drawer'
+          '.pb-btn, .pb-prog, .player-top, .win-bar, .art-settings, .art-contextmenus, .dmx-panel, .drawer'
         )
       )
     }
@@ -757,49 +690,6 @@ export function Player(): JSX.Element {
     return arr.slice(0, 5)
   })()
 
-  /* 控制条上那行「本集共有 xxx 条弹幕（来源为 …）」，跟着数据刷新 */
-  useEffect(() => {
-    const host = ctlEl('mxDmCount')
-    const span = host?.querySelector<HTMLElement>('.mx-dm-count')
-    if (!span) return
-    if (dm?.ok) {
-      const srcs = (dm.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
-      const srcText = srcSummary(srcs)
-      span.textContent = `本集共有 ${dm.count} 条弹幕（来源为 ${srcText}）`
-      span.classList.remove('is-empty')
-    } else {
-      span.textContent = ''
-      span.classList.add('is-empty')
-    }
-  }, [art, dm])
-
-  /* 控制条按钮的开关态：首/末集变暗，选集开着时高亮，弹幕开关换角标 */
-  useEffect(() => {
-    const mark = (el: HTMLElement | null, on: boolean, off: boolean): void => {
-      if (!el) return
-      el.classList.toggle('mx-on', on)
-      el.classList.toggle('mx-off', off)
-    }
-    mark(ctlEl('mxPrev'), false, prev < 0)
-    mark(ctlEl('mxNext'), false, next < 0)
-    mark(ctlEl('mxEp'), drawer, false)
-    // 弹幕开关关掉时只变淡，不能变成不可点
-    const dmHost = ctlEl('mxDm')
-    dmHost?.classList.remove('mx-on', 'mx-off')
-    dmHost?.classList.toggle('mx-dm-off', !dmOn)
-    // 角标直接按 DOM 取：Artplayer 有时会重建控制条，ref 上那个节点会是旧的
-    const dmIc = dmHost?.querySelector<HTMLElement>('.mx-dm-ic')
-    dmIc?.classList.toggle('on', dmOn)
-    const flag = dmIc?.querySelector<HTMLElement>('.mx-dm-flag')
-    if (flag) flag.innerHTML = dmOn ? dmFlagSvg() : ''
-    /*
-     * 选集要站在「设置」右边：Artplayer 内置设置键的 index 比我们挂的都大，
-     * 光调 index 挤不过去，干脆把它挪过去（控制条重建后这里会再校一次）。
-     */
-    const ep = ctlEl('mxEp')
-    const st = document.querySelector<HTMLElement>('.art-control-setting')
-    if (ep && st && st.nextElementSibling !== ep) st.insertAdjacentElement('afterend', ep)
-  }, [art, prev, next, dmOn, drawer])
 
   /* 接着上次的进度播：历史是异步来的，等它到了再 seek */
   const seekedRef = useRef(false)
@@ -904,87 +794,6 @@ export function Player(): JSX.Element {
       artRef.current = art
       setArt(art)
 
-      /*
-       * 底部按钮全部挂进 Artplayer 自己的控制条，高度自动跟播放键一致，也会
-       * 跟着控制条一起淡出。样式见 .mx-ctl / .mx-dm-ic：透明底，只有图标和字形。
-       *
-       * 左区：上一集(5) 播放(10) 下一集(15) 音量(20) 时间(30)
-       * 右区：选集(5) 弹幕开关(10) 弹幕设置(11) 截图(20) 设置(30) 画中画(40) 网页全屏(60) 全屏(70)
-       */
-      const ctl = art.controls
-      ctlRef.current = {}
-      const mountCtl = (
-        name: string,
-        index: number,
-        position: 'left' | 'right',
-        html: string,
-        tooltip: string,
-        onClick: () => void
-      ): void => {
-        const el = ctl.add({
-          name,
-          position,
-          index,
-          html,
-          tooltip,
-          click: () => onClick()
-        })
-        if (el) ctlRef.current[name] = el
-      }
-      mountCtl('mxPrev', 5, 'left', ctlIcon('skipPrev'), '上一集', () => {
-        if (live.current.prev >= 0) goTo(lineIndex, live.current.prev)
-      })
-      mountCtl('mxNext', 15, 'left', ctlIcon('skipNext'), '下一集', () => {
-        if (live.current.next >= 0) goTo(lineIndex, live.current.next)
-      })
-      mountCtl('mxDmCount', 9, 'right', '<span class="mx-dm-count"></span>', '', () => {})
-      mountCtl('mxDm', 10, 'right', dmCtlHtml('switch', live.current.dmOn), '弹幕开关', () => {
-        updateSettings({ danmaku: !live.current.dmOn })
-      })
-      mountCtl('mxDmSet', 11, 'right', dmCtlHtml('gear', false), '弹幕设置', () => {
-        setDmPanel((v) => !v)
-      })
-      // 画面贴底：把画面落到容器底部，上方黑边全给弹幕，弹幕不再压画面
-      mountCtl('mxShift', 12, 'right', ctlIcon('shift'), '画面下移（给弹幕让位，右键选底栏）', () => {
-        updateSettings({ danmakuShift: !live.current.shift })
-      })
-      // 选集挪到设置右边（Artplayer 内置设置键在 20 附近，放 25 刚好排在它后面、全屏之前）
-      mountCtl('mxEp', 25, 'right', ctlHtml('layers', '选集'), '选集', () =>
-        setDrawer((v) => !v)
-      )
-
-      // 两个弹幕按钮都吃右键：开关右键直接跳设置面板
-      const bindCtx = (name: string, fn: () => void): void => {
-        // 绑在内层节点上，别让 Artplayer 自己的右键菜单先吃掉
-        const el = ctlRef.current[name] ?? ctlEl(name)?.querySelector<HTMLElement>('.mx-ctl')
-        if (!el) return
-        el.addEventListener('contextmenu', (e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          fn()
-        })
-      }
-      bindCtx('mxDmSet', () => setDmPanel((v) => !v))
-      bindCtx('mxDm', () => setDmPanel(true))
-      /*
-       * 下移按钮的右键：一个勾选中放不放底栏。
-       * 勾着（默认）= 画面一路铺到底，进度条和按钮浮在画面下缘，靠静置自动收起；
-       * 不勾 = 底部先让出一条独立黑条，进度条和按钮住里头，画面在它上面结束，永不压画面。
-       */
-      const shiftEl =
-        ctlRef.current.mxShift ?? ctlEl('mxShift')?.querySelector<HTMLElement>('.mx-ctl')
-      if (shiftEl) {
-        shiftEl.addEventListener('contextmenu', (e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          /* 弹窗一律摆在按钮那排的上面，别压住进度条和按钮：
-             压着的话，静置收起时菜单先消失，被它盖住的那几个按钮会露一下再淡掉，
-             看着就像控制条往外弹了一下。 */
-          const rowTop = shiftEl.closest('.art-controls')?.getBoundingClientRect().top
-          const y = rowTop ? Math.min(e.clientY, Math.round(rowTop) - 6) : e.clientY
-          setShiftMenu({ x: e.clientX, y })
-        })
-      }
 
       art.on('video:timeupdate', () => save())
       art.on('video:pause', () => save(true))
@@ -1238,6 +1047,32 @@ export function Player(): JSX.Element {
         speed={settings.danmakuSpeed ?? 150}
         noOverlap={settings.danmakuNoOverlap ?? true}
         band={dmBand}
+      />
+
+      {/* 整条自研底栏：进度条 + 播放键 + 音量 + 时间 + 那几个自研按钮 */}
+      <PlayerBar
+        art={art}
+        dock={settings.dockBar === true}
+        shift={shiftOn}
+        dmOn={dmOn}
+        dmText={dmText}
+        prev={prev}
+        next={next}
+        epOpen={drawer}
+        onPrev={() => prev >= 0 && goTo(lineIndex, prev)}
+        onNext={() => next >= 0 && goTo(lineIndex, next)}
+        onToggleDm={() => updateSettings({ danmaku: !dmOn })}
+        onOpenDmSet={() => setDmPanel((v) => !v)}
+        onToggleShift={() => updateSettings({ danmakuShift: !shiftOn })}
+        onShiftContext={(e) => {
+          /* 菜单摆在这一排按钮的上面，别压住进度条和按钮：
+             压着的话，静置收起时菜单先消失，被它盖住的按钮会露一下再淡掉，
+             看着就像控制条往外弹了一下。 */
+          const rowTop = e.currentTarget.parentElement?.getBoundingClientRect().top
+          const y = rowTop ? Math.min(e.clientY, Math.round(rowTop) - 6) : e.clientY
+          setShiftMenu({ x: e.clientX, y })
+        }}
+        onOpenEp={() => setDrawer((v) => !v)}
       />
 
       <div className="player-top">
