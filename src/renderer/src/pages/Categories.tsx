@@ -24,11 +24,27 @@ const isIp = (k: CatKey): k is 'marvel' | 'dc' => IP_KEYS.has(k)
 type SortKey = 'default' | 'rating' | 'yearNew' | 'yearOld'
 
 const SORTS: { key: SortKey; label: string; tip: string }[] = [
-  { key: 'default', label: '默认', tip: '按片源原本的顺序' },
+  { key: 'default', label: '推荐', tip: '评分高的在前面，同一档里每次打开换个顺序' },
   { key: 'rating', label: '评分', tip: '豆瓣分优先，没有豆瓣就看烂番茄，评分高的在前' },
   { key: 'yearNew', label: '新→旧', tip: '年份新的在前' },
   { key: 'yearOld', label: '旧→新', tip: '年份老的在前' }
 ]
+
+/**
+ * 推荐档的会话种子：每次开软件换一个。
+ * 片单本身由主进程打散（不同启动取队列的不同段），这里再把同一档里
+ * 的排列打散一次，所以既不会永远是同一屏，也不会把低分片顶到前面。
+ */
+let SESSION_SEED = Math.floor(Math.random() * 2 ** 31)
+
+function hashKey(s: string, seed: number): number {
+  let h = (seed ^ 0x811c9dc5) >>> 0
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h
+}
 
 const LAST_KEY = 'moviesmx.cat'
 const SORT_KEY = 'moviesmx.catsort'
@@ -159,6 +175,7 @@ export function Categories(): JSX.Element {
   })
   const [items, setItems] = useState<Vod[]>([])
   const [loading, setLoading] = useState(false)
+  const [busyShuffle, setBusyShuffle] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [err, setErr] = useState('')
   const ratings = useStore((s) => s.ratings)
@@ -179,6 +196,31 @@ export function Categories(): JSX.Element {
   const hasMoreRef = useRef(true)
   const catRef = useRef<CatKey>(cat)
   const sentinel = useRef<HTMLDivElement>(null)
+
+  /**
+   * 换一批：主进程换个种子重新选组合，本地的片单缓存和交付顺序一起作废，
+   * 这样点一下就是另一批片，而不是同一批换个排法。
+   */
+  async function reshuffle(): Promise<void> {
+    setBusyShuffle(true)
+    try {
+      await window.api.categoryReseed()
+      SESSION_SEED = Math.floor(Math.random() * 2 ** 31)
+      setSeed(SESSION_SEED)
+      FEED_CACHE.delete(cat)
+      try {
+        localStorage.removeItem(FEED_LS + cat)
+      } catch {
+        /* 删不掉也无所谓，内存里那份已经没了 */
+      }
+      setItems([])
+      pageRef.current = 0
+      hasMoreRef.current = true
+      await load(cat, 0, true)
+    } finally {
+      setBusyShuffle(false)
+    }
+  }
 
   const load = useCallback(async (target: CatKey, next: number, reset: boolean): Promise<void> => {
     if (isIp(target)) return
@@ -249,8 +291,25 @@ export function Categories(): JSX.Element {
   }, [items])
 
   /* 排序在本地做：评分陆续回来会自己往前挪，不用重新抓片单 */
+  const [seed, setSeed] = useState(SESSION_SEED)
   const shown = useMemo(() => {
-    if (sort === 'default') return items
+    if (sort === 'default') {
+      /*
+       * 推荐档：前 72 条按豆瓣分分四档（≥7.5 / 6.5-7.5 / 有分但更低 / 没查到分），
+       * 档内用会话种子打散。所以「前排一定是好片」这件事是稳的，
+       * 但每次打开具体哪几部、什么顺序都不一样。之后的条目保持原序，滚动时不会乱跳。
+       */
+      const HEAD = 72
+      const head = items.slice(0, HEAD)
+      const tail = items.slice(HEAD)
+      const arr = head.map((v, i) => {
+        const s = scoreOf(v, ratings)
+        const tier = s < 0 ? 3 : s >= 7.5 ? 0 : s >= 6.5 ? 1 : 2
+        return { v, tier, k: hashKey(`${v.siteId}-${v.vodId}`, seed + i) }
+      })
+      arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.k - b.k))
+      return [...arr.map((x) => x.v), ...tail]
+    }
     const arr = [...items]
     if (sort === 'rating') {
       arr.sort((a, b) => scoreOf(b, ratings) - scoreOf(a, ratings))
@@ -261,7 +320,7 @@ export function Categories(): JSX.Element {
       arr.sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999))
     }
     return arr
-  }, [items, sort, ratings])
+  }, [items, sort, ratings, seed])
 
   /* 评分这一档里有多少已经查到分了，让「评分」排序的进度看得见 */
   const ratedCount = useMemo(() => {
@@ -310,8 +369,7 @@ export function Categories(): JSX.Element {
           {isIp(cat) ? null : (
             <>
               <span className="cat-sort-label">排序</span>
-              <div className="seg seg-sm" role="group" aria-label="排序方式">
-                {SORTS.map((s) => (
+              <div className="seg seg-sm" role="group" aria-label="排序方式">                {SORTS.map((s) => (
                   <button
                     key={s.key}
                     type="button"
@@ -326,6 +384,15 @@ export function Categories(): JSX.Element {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                className="btn btn-sm cat-shuffle"
+                title="换一批：重新抽一屏，评分高的照样排在前面"
+                disabled={busyShuffle}
+                onClick={() => void reshuffle()}
+              >
+                {busyShuffle ? <span className="spin" /> : <Icon name="refresh" size={12} />} 换一批
+              </button>
               {items.length ? (
                 <span className="cat-count">
                   {sort === 'rating' ? `${items.length} 部 · 已评分 ${ratedCount}` : `${items.length} 部`}

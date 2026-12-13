@@ -339,6 +339,15 @@ export interface UpdateProgress {
   downloaded: number
   total: number
   percent: number
+  /** 当前线路名，界面显示「GitHub 直连 / 镜像 1」这种 */
+  line?: string
+  /** 线路序号（1 起）与总数，用来说明正在试第几条 */
+  lineIndex?: number
+  lineCount?: number
+  /** 实时速度，字节/秒 */
+  speed?: number
+  /** 这次是从断点续传接上的 */
+  resumed?: boolean
 }
 
 /** 安卓端（手机 / 平板）最新 APK 的信息 */
@@ -384,6 +393,7 @@ export const IPC = {
   home: 'home:load',
   homeCached: 'home:cached',
   categoryFeed: 'cat:feed',
+  categoryReseed: 'cat:reseed',
   search: 'search:query',
   searchChunk: 'search:chunk',
   detail: 'detail:get',

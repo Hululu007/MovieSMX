@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { UpdateInfo } from '@shared/types'
+import type { UpdateInfo, UpdateProgress } from '@shared/types'
 import { Icon } from './Icon'
 
 type Phase = 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error'
+
+function fmtSpeed(bps?: number): string {
+  if (!bps || bps <= 0) return ''
+  if (bps >= 1048576) return `${(bps / 1048576).toFixed(1)} MB/s`
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`
+}
 
 export function UpdateDialog({
   onClose,
@@ -16,6 +22,7 @@ export function UpdateDialog({
   const [phase, setPhase] = useState<Phase>('checking')
   const [info, setInfo] = useState<UpdateInfo | null>(null)
   const [percent, setPercent] = useState(0)
+  const [prog, setProg] = useState<UpdateProgress | null>(null)
   const [msg, setMsg] = useState('')
   const fileRef = useRef<string>('')
   const resultRef = useRef(onResult)
@@ -36,7 +43,10 @@ export function UpdateDialog({
 
   useEffect(() => {
     void check()
-    const off = window.api.update.onProgress((p) => setPercent(p.percent))
+    const off = window.api.update.onProgress((p) => {
+      setProg(p)
+      setPercent(p.percent)
+    })
     return off
   }, [])
 
@@ -44,6 +54,7 @@ export function UpdateDialog({
     if (!info) return
     setPhase('downloading')
     setPercent(0)
+    setProg(null)
     const res = await window.api.update.download(info)
     if (!res.ok || !res.path) {
       setMsg(res.error ?? '下载失败')
@@ -101,9 +112,17 @@ export function UpdateDialog({
             </div>
             {info.notes ? <pre className="upd-notes">{info.notes}</pre> : null}
             {phase === 'downloading' ? (
-              <div className="upd-progress">
-                <span style={{ width: `${Math.max(2, percent)}%` }} />
-              </div>
+              <>
+                <div className="upd-progress">
+                  <span style={{ width: `${Math.max(2, percent)}%` }} />
+                </div>
+                <div className="upd-line muted">
+                  {prog?.resumed ? '已从已下载的部分续上 · ' : ''}
+                  {fmtSpeed(prog?.speed) ? `${fmtSpeed(prog?.speed)} · ` : ''}
+                  {prog?.line ?? '正在连接'}
+                  {prog?.lineIndex && prog?.lineCount ? `（第 ${prog.lineIndex}/${prog.lineCount} 条线路）` : ''}
+                </div>
+              </>
             ) : null}
             {msg ? <p className="upd-msg muted">{msg}</p> : null}
           </div>
@@ -148,6 +167,18 @@ export function UpdateDialog({
               <button type="button" className="btn" onClick={onClose}>
                 关闭
               </button>
+              {info?.assetUrl ? (
+                <button
+                  type="button"
+                  className="btn"
+                  title="走浏览器 + 镜像线路下载，可以用迅雷 / IDM 接力"
+                  onClick={() =>
+                    void window.api.openExternal(`https://gh-proxy.com/${info.assetUrl}`)
+                  }
+                >
+                  用浏览器下载
+                </button>
+              ) : null}
               <button type="button" className="btn btn-primary" onClick={() => void check()}>
                 重试
               </button>

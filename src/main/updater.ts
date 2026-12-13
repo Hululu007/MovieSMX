@@ -6,7 +6,7 @@
 import { app, net, session } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { UpdateInfo, UpdateProgress, ApkInfo, ApkBundle } from '@shared/types'
 
@@ -90,26 +90,6 @@ async function fetchWithFallback(url: string, init: RequestInit): Promise<Respon
   } catch (err) {
     if (first) return first
     throw err
-  }
-}
-
-/** 只取响应头，用来判断代理线路能不能真的下到安装包 */
-async function probeAsset(url: string): Promise<boolean> {
-  const sess = await getProxySession()
-  if (!sess) return false
-  const ctl = new AbortController()
-  const t = setTimeout(() => ctl.abort(), 8000)
-  try {
-    const res = await sess.fetch(url, {
-      signal: ctl.signal,
-      headers: { 'User-Agent': UA, Range: 'bytes=0-1' }
-    })
-    await res.body?.cancel()
-    return res.ok || res.status === 206
-  } catch {
-    return false
-  } finally {
-    clearTimeout(t)
   }
 }
 
@@ -201,70 +181,166 @@ function updateDir(): string {
   return dir
 }
 
-/** 下载安装包，边下边给渲染进程报进度；返回本地路径 */
+/**
+ * 下载线路。GitHub 的 release 域名在国内直连经常只有几十 KB/s，
+ * 不挂代理的人下 100 MB 会等到怀疑人生，所以内置几个反向代理镜像，
+ * 哪条快用哪条；都失败再退回本机代理。
+ */
+const MIRRORS: { name: string; prefix: string }[] = [
+  { name: '镜像 gh-proxy', prefix: 'https://gh-proxy.com/' },
+  { name: '镜像 ghproxy.net', prefix: 'https://ghproxy.net/' },
+  { name: '镜像 ghfast.top', prefix: 'https://ghfast.top/' },
+  { name: '镜像 moeyy', prefix: 'https://github.moeyy.xyz/' }
+]
+
+interface Line {
+  name: string
+  url: string
+  /** 走本地代理会话 */
+  viaProxy: boolean
+}
+
+function downloadLines(assetUrl: string): Line[] {
+  const lines: Line[] = [{ name: 'GitHub 直连', url: assetUrl, viaProxy: false }]
+  for (const m of MIRRORS) lines.push({ name: m.name, url: `${m.prefix}${assetUrl}`, viaProxy: false })
+  lines.push({ name: '本地代理', url: assetUrl, viaProxy: true })
+  return lines
+}
+
+/** 取一次，直连不通才用代理会话 */
+async function lineFetch(line: Line, init: RequestInit): Promise<Response> {
+  if (!line.viaProxy) return net.fetch(line.url, init)
+  const sess = await getProxySession()
+  if (!sess) throw new Error('没有可用的本地代理')
+  return sess.fetch(line.url, init)
+}
+
+function partPathOf(file: string): string {
+  return `${file}.part`
+}
+
+/** 边下边报进度：带线路名、速度和续传标记 */
 export async function downloadUpdate(
   win: BrowserWindow | null,
   info: UpdateInfo
 ): Promise<{ ok: boolean; path?: string; error?: string }> {
   if (!info.assetUrl || !info.assetName) return { ok: false, error: '这个版本没有可下载的安装包' }
   const dir = updateDir()
-  // 老版本残留的安装包先清掉
+  // 老版本残留的安装包先清掉，但保留正在下的 .part
   try {
     for (const f of readdirSync(dir)) {
-      if (f.toLowerCase().endsWith('.exe')) rmSync(join(dir, f), { force: true })
+      if (f.toLowerCase().endsWith('.exe') && f !== info.assetName) rmSync(join(dir, f), { force: true })
     }
   } catch {
     /* 清不掉就算了 */
   }
   const file = join(dir, info.assetName)
+  const part = partPathOf(file)
   const send = (p: UpdateProgress): void => {
     win?.webContents.send('update:progress', p)
   }
 
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 10 * 60_000)
-  try {
-    const init: RequestInit = { signal: ctl.signal, headers: { 'User-Agent': UA } }
-    let res: Response
+  const lines = downloadLines(info.assetUrl)
+  const errors: string[] = []
+  const startedAt = Date.now()
+  const HARD_LIMIT = 40 * 60_000
+
+  for (let i = 0; i < lines.length; i++) {
+    if (Date.now() - startedAt > HARD_LIMIT) break
+    const line = lines[i]
+    let offset = 0
     try {
-      res = await net.fetch(info.assetUrl, init)
-      if (!res.ok) return { ok: false, error: `下载失败 ${res.status}` }
-    } catch (err) {
-      // 直连不通（国内常见），换本地代理再试
-      if (!(await probeAsset(info.assetUrl)) || !proxiedSession) {
-        return {
-          ok: false,
-          error: `${(err as Error).message}：直连和本地代理都连不上 GitHub，开一下代理再点重试`
+      if (existsSync(part)) offset = statSync(part).size
+    } catch {
+      offset = 0
+    }
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 20 * 60_000)
+    try {
+      /* 先探一下这条线路通不通、支不支持续传，通不过就立刻换下一条，别卡在这里 */
+      const probe = await lineFetch(line, {
+        signal: ctl.signal,
+        headers: { 'User-Agent': UA, Range: `bytes=${offset}-` }
+      })
+      if (!probe.ok && probe.status !== 206) {
+        await probe.body?.cancel()
+        errors.push(`${line.name}: HTTP ${probe.status}`)
+        continue
+      }
+      const crTotal = Number(probe.headers.get('content-range')?.split('/')[1] || 0)
+      const cl = Number(probe.headers.get('content-length') || 0)
+      const total = crTotal || (probe.status === 206 ? offset + cl : cl) || info.size || 0
+      /* 服务器不认 Range（返回 200 整包）就只能从 0 重来 */
+      const append = probe.status === 206 && offset > 0
+      if (!append && offset > 0) {
+        rmSync(part, { force: true })
+        offset = 0
+      }
+      const res: Response = probe
+      if (!res.body) {
+        errors.push(`${line.name}: 没有响应体`)
+        continue
+      }
+
+      const out = createWriteStream(part, { flags: append ? 'a' : 'w' })
+      let done = offset
+      let last = Date.now()
+      let lastBytes = done
+      let speed = 0
+      send({
+        downloaded: done,
+        total,
+        percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
+        line: line.name,
+        lineIndex: i + 1,
+        lineCount: lines.length,
+        speed,
+        resumed: done > 0
+      })
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        out.write(Buffer.from(chunk))
+        done += chunk.byteLength
+        const now = Date.now()
+        if (now - last > 300) {
+          speed = Math.round(((done - lastBytes) * 1000) / (now - last))
+          last = now
+          lastBytes = done
+          send({
+            downloaded: done,
+            total,
+            percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
+            line: line.name,
+            lineIndex: i + 1,
+            lineCount: lines.length,
+            speed
+          })
         }
       }
-      res = await proxiedSession.fetch(info.assetUrl, init)
-      if (!res.ok || !res.body) return { ok: false, error: `下载失败 ${res.status}` }
-    }
-    if (!res.body) return { ok: false, error: '下载失败：没有响应体' }
-    const total = Number(res.headers.get('content-length')) || info.size || 0
-    const out = createWriteStream(file)
-    let done = 0
-    let last = 0
-    send({ downloaded: 0, total, percent: 0 })
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      out.write(Buffer.from(chunk))
-      done += chunk.byteLength
-      const now = Date.now()
-      if (now - last > 200) {
-        last = now
-        send({ downloaded: done, total, percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0 })
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve())
+        out.on('error', reject)
+      })
+      /* 下完校验长度，短了就是断了，留着 .part 让下一条线路续上 */
+      const got = statSync(part).size
+      if (total && got < total) {
+        errors.push(`${line.name}: 只下到 ${(got / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB`)
+        continue
       }
+      renameSync(part, file)
+      send({ downloaded: got, total: total || got, percent: 100, line: line.name })
+      return { ok: true, path: file }
+    } catch (err) {
+      const msg = (err as Error).name === 'AbortError' ? '超时' : (err as Error).message
+      errors.push(`${line.name}: ${msg}`)
+    } finally {
+      clearTimeout(timer)
     }
-    await new Promise<void>((resolve, reject) => {
-      out.end(() => resolve())
-      out.on('error', reject)
-    })
-    send({ downloaded: done, total: total || done, percent: 100 })
-    return { ok: true, path: file }
-  } catch (err) {
-    return { ok: false, error: (err as Error).message }
-  } finally {
-    clearTimeout(timer)
+  }
+
+  const tail = errors.length ? `（${errors.slice(-2).join('；')}）` : ''
+  return {
+    ok: false,
+    error: `所有下载线路都没成功${tail}。已下载的部分会保留，等一下再点下载会接着下。`
   }
 }
 

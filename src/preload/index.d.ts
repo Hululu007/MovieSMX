@@ -54,6 +54,7 @@ declare global {
         ) => Promise<{ items: Vod[]; running: boolean; done: number; total: number; at: number }>
       }
       categoryFeed: (bucket: CatKey, page: number) => Promise<CatFeed>
+      categoryReseed: () => Promise<number>
       search: (wd: string, streamId?: string) => Promise<VodBundle[]>
       onSearchChunk: (fn: (streamId: string, bundles: VodBundle[]) => void) => () => void
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>

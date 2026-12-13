@@ -3052,6 +3052,13 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   font-size: 12px;
 }
 
+/* 下载中的线路与速度，一行小字，别抢进度条的视线 */
+.upd-line {
+  margin-top: 8px;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+}
+
 .upd-tip {
   font-size: 12px;
 }

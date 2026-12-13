@@ -373,6 +373,43 @@ const STREAMS_PER_PAGE = 8
 const SOFT_WAIT = 4200
 
 /**
+ * 片单洗牌用的种子。
+ * 以前队列顺序写死，第一次打开软件是这 8 个站点分类，一年后还是这 8 个，
+ * 首页电影那排卡片因此一成不变。现在每次启动换一个种子，
+ * 首屏就从队列的不同位置取，用户看到的是另一批片。
+ */
+let feedSeed = Math.floor(Math.random() * 2 ** 31)
+
+/** 换一批：种子里再滚一次，下次取片从别处开始 */
+export function reseedFeeds(): number {
+  feedSeed = Math.floor(Math.random() * 2 ** 31)
+  return feedSeed
+}
+
+/** 极简可复现随机，够用来打散顺序 */
+function rand32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function shuffled<T>(arr: T[], seed: number): T[] {
+  const rnd = rand32(seed)
+  const out = arr.slice()
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    const t = out[i]
+    out[i] = out[j]
+    out[j] = t
+  }
+  return out
+}
+
+/**
  * 分类流：把所有站点的（分类）组合排成一条长队，每页取 8 个组合并发拉。
  * 队列走完一轮后所有组合一起往后翻一页，所以能一直往下滚。
  */
@@ -390,12 +427,14 @@ export async function categoryFeed(
   })
   if (!all.length) return { items: [], hasMore: false }
 
-  const k = Math.min(STREAMS_PER_PAGE, all.length)
-  const start = (page * k) % all.length
-  const round = Math.floor((page * k) / all.length)
+  /* 队列本身打散：每次启动取到的组合不一样，首屏片单才会跟着变 */
+  const queue = shuffled(all, feedSeed)
+  const k = Math.min(STREAMS_PER_PAGE, queue.length)
+  const start = (page * k) % queue.length
+  const round = Math.floor((page * k) / queue.length)
   const picks: { site: Site; typeId: string; pg: number }[] = []
   for (let i = 0; i < k; i++) {
-    picks.push({ ...all[(start + i) % all.length], pg: 1 + round })
+    picks.push({ ...queue[(start + i) % queue.length], pg: 1 + round })
   }
 
   // 到点先出片：慢站不拖首屏，它的结果继续跑完并进缓存，下一页直接命中
