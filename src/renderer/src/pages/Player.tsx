@@ -987,7 +987,12 @@ export function Player(): JSX.Element {
         shiftEl.addEventListener('contextmenu', (e) => {
           e.preventDefault()
           e.stopPropagation()
-          setShiftMenu({ x: e.clientX, y: e.clientY })
+          /* 弹窗一律摆在按钮那排的上面，别压住进度条和按钮：
+             压着的话，静置收起时菜单先消失，被它盖住的那几个按钮会露一下再淡掉，
+             看着就像控制条往外弹了一下。 */
+          const rowTop = shiftEl.closest('.art-controls')?.getBoundingClientRect().top
+          const y = rowTop ? Math.min(e.clientY, Math.round(rowTop) - 6) : e.clientY
+          setShiftMenu({ x: e.clientX, y })
         })
       }
 

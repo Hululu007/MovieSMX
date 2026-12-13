@@ -1438,7 +1438,9 @@ body.mx-dockbar .art-video-player .art-bottom .art-controls {
   border-radius: 10px;
   background: rgba(23, 24, 29, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  /* 阴影只往上投：往下那 44px 会正好糊在底栏的进度条和按钮上，
+     菜单一消失那块忽然变亮，看着就像控制条「往外弹了一下」。 */
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.35);
 }
 
 .shift-item {
