@@ -25,6 +25,7 @@ interface Props {
     | 'power'
     | 'list'
     | 'grid'
+    | 'qr'
     | 'douban'
   size?: number
 }
@@ -177,6 +178,15 @@ export function Icon({ name, size = 16 }: Props): JSX.Element {
         <svg {...p}>
           <path d="m12 3 8 4.5-8 4.5-8-4.5z" />
           <path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5" />
+        </svg>
+      )
+    case 'qr':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="6" height="6" rx="1.2" />
+          <rect x="14" y="4" width="6" height="6" rx="1.2" />
+          <rect x="4" y="14" width="6" height="6" rx="1.2" />
+          <path d="M14 14h2.6v2.6H14zM18.4 18.4h1.6v1.6h-1.6zM14 18.4h1.6" />
         </svg>
       )
     case 'trash':

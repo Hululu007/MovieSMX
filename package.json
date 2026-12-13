@@ -18,7 +18,8 @@
   },
   "dependencies": {
     "artplayer": "^5.2.2",
-    "hls.js": "^1.5.17"
+    "hls.js": "^1.5.17",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

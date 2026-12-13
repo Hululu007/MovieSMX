@@ -2276,6 +2276,109 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   font-size: 11.5px;
 }
 
+/* ---- 安卓包扫码窗：左边二维码，右边线路与地址 ---- */
+.qr-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+  -webkit-app-region: no-drag;
+}
+
+.qr-panel {
+  width: min(496px, 92vw);
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-l);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.qr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.qr-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.qr-head .muted {
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-4);
+}
+
+.qr-body {
+  display: flex;
+  gap: 14px;
+  padding: 14px 13px 15px;
+}
+
+.qr-box {
+  flex: none;
+  padding: 7px;
+  border-radius: 8px;
+  background: #fff;
+  line-height: 0;
+}
+
+.qr-box svg {
+  display: block;
+  border-radius: 4px;
+}
+
+.qr-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.qr-tip {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--text-3);
+}
+
+.qr-url {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font: 11.5px/1.5 var(--mono);
+  word-break: break-all;
+  user-select: text;
+}
+
+.qr-url-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #9dc0ff;
+  font-size: 10px;
+  letter-spacing: 0.2px;
+}
+
+.qr-copy {
+  align-self: flex-start;
+}
+
 /* 整行竖排（长输入框用） */
 .kv-col {
   flex-direction: column;

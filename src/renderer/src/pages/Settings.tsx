@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '@/components/Icon'
+import { QrCode } from '@/components/QrCode'
 import type { ApkBundle, ApkInfo } from '@shared/types'
 import {
   addSub,
@@ -16,9 +18,95 @@ function fmtMb(n?: number): string {
   return n ? `${(n / 1048576).toFixed(1)} MB` : ''
 }
 
-/** 一行安卓包：查到了给下载 + 复制直链，没查到就说明为什么 */
+/** 手机直连 GitHub 的 release 域名常常打不开，镜像线路国内能直接下 */
+function mirrorOf(url: string): string {
+  return `https://gh-proxy.com/${url}`
+}
+
+/** 扫码窗：左侧二维码，右侧切线路 + 复制地址 */
+function QrDialog({
+  label,
+  item,
+  onClose
+}: {
+  label: string
+  item: ApkInfo
+  onClose: () => void
+}): JSX.Element {
+  const [via, setVia] = useState<'mirror' | 'direct'>('mirror')
+  const [copied, setCopied] = useState(false)
+  const timer = useRef(0)
+  const direct = item.assetUrl ?? ''
+  const url = via === 'mirror' ? mirrorOf(direct) : direct
+  const fileName = direct.split('/').pop() ?? ''
+
+  useEffect(() => {
+    return () => window.clearTimeout(timer.current)
+  }, [])
+
+  async function copy(): Promise<void> {
+    const ok = await window.api.copyText(url)
+    if (!ok) return
+    setCopied(true)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setCopied(false), 1600)
+  }
+
+  return createPortal(
+    <div className="qr-mask" onClick={onClose}>
+      <div className="qr-panel" onClick={(e) => e.stopPropagation()}>
+        <header className="qr-head">
+          <h3>
+            扫码下载 · {label} <span className="muted">{item.tag}</span>
+          </h3>
+          <button type="button" className="upd-x" aria-label="关闭" onClick={onClose}>
+            <Icon name="close" size={14} />
+          </button>
+        </header>
+
+        <div className="qr-body">
+          <div className="qr-box">
+            <QrCode text={url} size={200} />
+          </div>
+          <div className="qr-side">
+            <div className="seg seg-sm" role="group" aria-label="扫码线路">
+              <button
+                type="button"
+                className={via === 'mirror' ? 'on' : ''}
+                onClick={() => setVia('mirror')}
+              >
+                镜像（推荐）
+              </button>
+              <button
+                type="button"
+                className={via === 'direct' ? 'on' : ''}
+                onClick={() => setVia('direct')}
+              >
+                GitHub 直连
+              </button>
+            </div>
+            <p className="qr-tip">
+              手机相机或微信扫这个码，浏览器下完直接安装。镜像线路国内手机不用翻墙，直连常打不开。
+            </p>
+            <p className="qr-url" title={url}>
+              <span className="qr-url-tag">{via === 'mirror' ? '镜像' : '直连'}</span>
+              {via === 'mirror' ? 'gh-proxy.com' : 'github.com'} / {fileName}
+            </p>
+            <button type="button" className="btn btn-sm qr-copy" onClick={() => void copy()}>
+              {copied ? '已复制' : '复制这个地址'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+/** 一行安卓包：查到了给下载 + 复制直链 + 扫码，没查到就说明为什么 */
 function ApkRow({ label, item, all }: { label: string; item?: ApkInfo; all: ApkBundle | null }): JSX.Element {
   const [copied, setCopied] = useState(false)
+  const [qr, setQr] = useState(false)
   const timer = useRef(0)
 
   useEffect(() => {
@@ -59,6 +147,14 @@ function ApkRow({ label, item, all }: { label: string; item?: ApkInfo; all: ApkB
             >
               {copied ? '已复制' : '复制直链'}
             </button>
+            <button
+              type="button"
+              className="btn btn-sm apk-qr"
+              title="手机扫码直接下载"
+              onClick={() => setQr(true)}
+            >
+              <Icon name="qr" size={13} /> 扫码
+            </button>
           </>
         ) : (
           <>
@@ -75,6 +171,7 @@ function ApkRow({ label, item, all }: { label: string; item?: ApkInfo; all: ApkB
           </>
         )}
       </div>
+      {qr && item?.ok ? <QrDialog label={label} item={item} onClose={() => setQr(false)} /> : null}
     </div>
   )
 }
@@ -388,7 +485,7 @@ export function Settings(): JSX.Element {
           <div className="kv">
             <div className="kv-key">安装方法</div>
             <div className="kv-value muted">
-              点「下载 APK」会用浏览器打开下载直链，把安装包传到手机点安装即可；安卓会提示「未知来源」，允许一次就行。
+              本机点「下载 APK」用浏览器打开下载直链；要给手机装就点「扫码」，手机相机扫一下直接下，走镜像线路不用翻墙。安卓会提示「未知来源」，允许一次就行。
             </div>
           </div>
         </div>
@@ -431,3 +528,4 @@ export function Settings(): JSX.Element {
     </div>
   )
 }
+
