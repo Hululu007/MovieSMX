@@ -1387,27 +1387,21 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   }
 }
 
-/* Artplayer 皮肤：底部一层淡渐变，进度条细圆角，图标别太小 */
+/*
+ * 底栏默认就是一层透明控件条：不要渐变、不要压暗，画面下部一像素都不吃。
+ * 想要那条实心黑条，得去右键「下移」菜单里勾「在画面下方留一条独立黑条」。
+ */
 .art-video-player .art-bottom {
   padding: 0 16px 8px;
-  background: linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+  /* Artplayer 自己的皮肤表是运行时插进来的，排在我们后面，只能上 important 才压得住 */
+  background: none !important;
 }
 
 /*
- * 遮挡模式（画面下移开着、勾着「遮挡播放条和按钮」）：
- * 控制条底下那条改成不透明纯黑，不再用半透明渐变 —— 渐变叠在画面上会吃画面的颜色，
- * 蓝场景下整条就发蓝灰。黑带高度按控件实际高度来（进度条 15 + 按钮 44 + 下内边距 8）。
- */
-body.mx-shiftcover .art-video-player .art-bottom {
-  background: linear-gradient(to top, #000 0, #000 69px, transparent 69px);
-}
-
-/*
- * 「下移时留独立黑条」（右键「下移」按钮里取消勾选后）：
- * 底栏从「盖满全屏的透明渐变层」收成一条贴底的实心黑条，进度条和按钮住里头；
- * 画面可用区由 JS 先让出这条高度（读的就是上面量到的实际高度），
- * 于是控件永远不会压到画面。这条不跟静置一起淡掉——它不挡画面，
- * 收起来只是白丢一块随时能点的地方。
+ * 勾了「在画面下方留一条独立黑条」才出现：
+ * 底栏从「盖满全屏的透明层」收成一条贴底的实心黑条，进度条和按钮住里头；
+ * 画面可用区由 JS 让出这条高度（窗口同时往下加高这一块，画面尺寸不变）。
+ * 这条不跟静置一起淡掉——它不挡画面，收起来只是白丢一块随时能点的地方。
  * 注意顺序：这几条必须排在 body.mx-idle / body:not(.mx-idle) 之后，同特异性靠后者生效。
  */
 body.mx-dockbar .art-video-player .art-bottom {
@@ -1415,7 +1409,7 @@ body.mx-dockbar .art-video-player .art-bottom {
   height: auto;
   /* 上面留 6px 给进度条的圆点出头，不然圆点会压在画面下缘 */
   padding: 6px 10px 6px;
-  background: #000;
+  background: #000 !important;
   opacity: 1 !important;
   pointer-events: auto !important;
   transition: none !important;

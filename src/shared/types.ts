@@ -284,10 +284,11 @@ export interface AppSettings {
   /** 画面贴底：把上下黑边全搬到顶部，弹幕只在画面外的黑带里跑 */
   danmakuShift: boolean
   /**
-   * 下移时播放条压在画面上（默认 true）。
-   * 关掉：底部留一条独立黑条放进度条和按钮，画面在它上方结束，控件永不压画面。
+   * 画面下方要不要留一条独立黑条放进度条和按钮（默认 false=不留）。
+   * 不留：底栏完全透明，控件浮在画面上，静置一起淡出。
+   * 留：黑条实心黑、常驻可点，窗口往下临时加高这一条，画面尺寸不变。
    */
-  shiftBarCover: boolean
+  dockBar: boolean
   /** 弹幕字号 px（默认 25） */
   danmakuFontSize: number
   /** 弹幕行间距倍数（默认 1.6） */

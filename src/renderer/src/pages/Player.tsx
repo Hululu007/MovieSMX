@@ -258,15 +258,14 @@ export function Player(): JSX.Element {
   const next = currentLine && epIndex < currentLine.episodes.length - 1 ? epIndex + 1 : -1
 
   /** 按钮的回调要读最新状态，闭包存不住 */
-  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false, cover: true })
+  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false })
   live.current = {
     prev,
     next,
     dmOn,
     dm,
     drawer,
-    shift: Boolean(settings.danmakuShift),
-    cover: settings.shiftBarCover !== false
+    shift: Boolean(settings.danmakuShift)
   }
 
   /*
@@ -278,8 +277,8 @@ export function Player(): JSX.Element {
    * 腾出同一条带。
    *
    * 另有一个开关（右键「下移」按钮里的勾）：底部要不要留一条独立黑条放进度条和按钮。
-   * 留（默认不勾那种观感）= 画面可用区先让出一条 barH，画面在它上方结束，控件永不压画面；
-   * 不留 = 现在这样，控件浮在画面下缘，靠静置自动收起。
+   * 默认不留，底栏完全透明，控件浮在画面下缘、静置跟着一起收。
+   * 勾上才留：黑条实心黑、常驻可点，窗口往下临时加高这一条，画面尺寸不变。
    *
    * 分辨率每一集都可能不一样（16:9 剧、2.35:1 电影、4:3 老片、竖屏短剧），
    * 所以每次都从 video 的 videoWidth/videoHeight 现读，再用容器的实时宽高算 contain，
@@ -292,7 +291,7 @@ export function Player(): JSX.Element {
     const v = a.video as HTMLVideoElement | undefined
     if (!box || !v) return
     const on = Boolean(settings.danmakuShift)
-    const dock = settings.shiftBarCover === false
+    const dock = settings.dockBar === true
     padSkipRef.current = false
     manualRef.current = false
 
@@ -304,9 +303,6 @@ export function Player(): JSX.Element {
          注意顺序——先把 mx-dockbar 挂上，底栏才会从「盖满全屏」收成一条，
          量到的是收好以后的高度；反过来的话第一次量到的是整屏高，视频区就被算成负数。 */
       document.body.classList.toggle('mx-dockbar', dock)
-      /* 遮挡模式（下移开着、勾着「遮挡播放条」）：控制条底下那条要变成纯黑，
-         半透明黑渐变叠在画面上会跟着画面偏色（蓝画面就发蓝灰）。 */
-      document.body.classList.toggle('mx-shiftcover', on && !dock)
       const barEl = box.querySelector<HTMLElement>('.art-bottom')
       const barH = dock ? Math.round(barEl?.getBoundingClientRect().height ?? 0) : 0
       /* 独立黑条这条高度不从画面里抠，而是把窗口往下长同样一块（最大化/全屏长不了，
@@ -383,7 +379,7 @@ export function Player(): JSX.Element {
       a.off('webFullscreen', apply)
       vv?.removeEventListener('loadedmetadata', apply)
     }
-  }, [art, settings.danmakuShift, settings.shiftBarCover])
+  }, [art, settings.danmakuShift, settings.dockBar])
 
   /* 退出播放页把加高的那块还回去，不然窗口就永久高了一截 */
   useEffect(
@@ -1502,7 +1498,7 @@ export function Player(): JSX.Element {
       ) : null}
 
       /*
-       * 右键「下移」按钮弹出的小菜单：只有一项——下移时要不要留底栏。
+       * 右键「下移」按钮弹出的小菜单：只有一项——画面下方要不要留一条独立黑条。
        * 外面盖一层全屏透明遮罩收点击，点别处就关。
        */
       {shiftMenu ? (
@@ -1517,18 +1513,18 @@ export function Player(): JSX.Element {
           >
             <button
               type="button"
-              className={`shift-item${settings.shiftBarCover !== false ? ' on' : ''}`}
-              onClick={() => updateSettings({ shiftBarCover: settings.shiftBarCover === false })}
+              className={`shift-item${settings.dockBar === true ? ' on' : ''}`}
+              onClick={() => updateSettings({ dockBar: settings.dockBar !== true })}
             >
               <span className="shift-box">
-                {settings.shiftBarCover !== false ? <Icon name="check" size={11} /> : null}
+                {settings.dockBar === true ? <Icon name="check" size={11} /> : null}
               </span>
-              <span className="shift-txt">画面下移时遮挡播放条和按钮</span>
+              <span className="shift-txt">在画面下方留一条独立黑条</span>
             </button>
             <div className="shift-tip">
-              {settings.shiftBarCover !== false
-                ? '取消勾选：底部留一条独立黑条放进度条和按钮，画面不再被控件压住'
-                : '已留独立黑条：画面停在这条底栏上方，按钮不会再压画面'}
+              {settings.dockBar === true
+                ? '已留黑条：进度条和按钮住在里面，窗口往下多出一块，画面尺寸不变'
+                : '默认不留：底栏完全透明，进度条和按钮浮在画面上，静置一起淡出'}
             </div>
           </div>
         </>
