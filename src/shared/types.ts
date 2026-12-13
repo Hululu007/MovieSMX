@@ -283,6 +283,11 @@ export interface AppSettings {
   danmakuArea: number
   /** 画面贴底：把上下黑边全搬到顶部，弹幕只在画面外的黑带里跑 */
   danmakuShift: boolean
+  /**
+   * 下移时播放条压在画面上（默认 true）。
+   * 关掉：底部留一条独立黑条放进度条和按钮，画面在它上方结束，控件永不压画面。
+   */
+  shiftBarCover: boolean
   /** 弹幕字号 px（默认 25） */
   danmakuFontSize: number
   /** 弹幕行间距倍数（默认 1.6） */

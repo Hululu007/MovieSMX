@@ -91,11 +91,11 @@ const ICON_PATH = {
   skipNext: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
   layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
   /**
-   * 画面下移：一个窗口框，画面（实心块）压在框的下半——
-   * 一眼就是「画面沉到下面、上面空出来」，配上下移两个字不会有歧义
+   * 画面下移：顶上一条实线是画面让出来的那片黑带，底下压一块实心方片是画面。
+   * 「横条 + 方块」这个组合读起来就是画面沉到底，比画个框加箭头少歧义。
    */
   shift:
-    '<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="2.6"/><rect x="5.7" y="10.6" width="12.6" height="7" rx="1.4" fill="currentColor" stroke="none"/>'
+    '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="7.1" y="10.1" width="9.8" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>'
 } as const
 
 function ctlHtml(icon: keyof typeof ICON_PATH, label: string, size = 15): string {
@@ -228,6 +228,8 @@ export function Player(): JSX.Element {
   const [waited, setWaited] = useState(0)
   /** 画面贴底后顶部黑带的高度（px）；null = 没开或算不出来 */
   const [dmBand, setDmBand] = useState<number | null>(null)
+  /** 右键「下移」按钮弹出的那个小菜单（屏幕坐标），null = 收着 */
+  const [shiftMenu, setShiftMenu] = useState<{ x: number; y: number } | null>(null)
 
   /** 起播看门狗：12 秒没画面就换源 */
   const watchdogRef = useRef(0)
@@ -245,8 +247,16 @@ export function Player(): JSX.Element {
   const next = currentLine && epIndex < currentLine.episodes.length - 1 ? epIndex + 1 : -1
 
   /** 按钮的回调要读最新状态，闭包存不住 */
-  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false })
-  live.current = { prev, next, dmOn, dm, drawer, shift: Boolean(settings.danmakuShift) }
+  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false, cover: true })
+  live.current = {
+    prev,
+    next,
+    dmOn,
+    dm,
+    drawer,
+    shift: Boolean(settings.danmakuShift),
+    cover: settings.shiftBarCover !== false
+  }
 
   /*
    * 画面贴底（给弹幕让位）。
@@ -256,7 +266,13 @@ export function Player(): JSX.Element {
    * 画面一帧都不裁。窗口本身就比片子还扁（本来没有黑边）时，才把画面等比缩一点，
    * 腾出同一条带。
    *
-   * 分辨率还没读到的时候先不动，等 loadedmetadata；窗口变化、进出全屏都重算一次。
+   * 另有一个开关（右键「下移」按钮里的勾）：底部要不要留一条独立黑条放进度条和按钮。
+   * 留（默认不勾那种观感）= 画面可用区先让出一条 barH，画面在它上方结束，控件永不压画面；
+   * 不留 = 现在这样，控件浮在画面下缘，靠静置自动收起。
+   *
+   * 分辨率每一集都可能不一样（16:9 剧、2.35:1 电影、4:3 老片、竖屏短剧），
+   * 所以每次都从 video 的 videoWidth/videoHeight 现读，再用容器的实时宽高算 contain，
+   * 不在任何地方缓存比例；loadedmetadata / resize / 进出全屏都重算一遍。
    */
   useEffect(() => {
     const a = art
@@ -265,29 +281,41 @@ export function Player(): JSX.Element {
     const v = a.video as HTMLVideoElement | undefined
     if (!box || !v) return
     const on = Boolean(settings.danmakuShift)
+    const dock = settings.shiftBarCover === false
 
     const apply = (): void => {
       stageRef.current
         ?.querySelector<HTMLElement>('.art-control-mxShift .mx-ctl')
         ?.classList.toggle('on', on)
+      /* 独立黑条模式下先量出底栏实际高度：它的高度跟着字号和窗口宽度变，写死会差几像素。
+         注意顺序——先把 mx-dockbar 挂上，底栏才会从「盖满全屏」收成一条，
+         量到的是收好以后的高度；反过来的话第一次量到的是整屏高，视频区就被算成负数。 */
+      document.body.classList.toggle('mx-dockbar', dock)
+      const barEl = box.querySelector<HTMLElement>('.art-bottom')
+      const barH = dock ? Math.round(barEl?.getBoundingClientRect().height ?? 0) : 0
+      const W = box.clientWidth
+      const H = box.clientHeight - barH
+      const vw = v.videoWidth
+      const vh = v.videoHeight
+
       if (!on) {
-        v.style.height = ''
+        v.style.height = H > 0 ? `${H}px` : ''
         v.style.transform = ''
         setDmBand(null)
         return
       }
-      const W = box.clientWidth
-      const H = box.clientHeight
-      const vw = v.videoWidth
-      const vh = v.videoHeight
       if (!vw || !vh) {
         setDmBand(null)
         return
       }
-      /** contain 之后画面在容器里实际占的高度 */
+      if (H <= 0) {
+        setDmBand(null)
+        return
+      }
+      /** contain 之后画面在可用区里实际占的高度 */
       const nat = Math.round(vh * Math.min(W / vw, H / vh))
       const free = Math.max(0, H - nat)
-      /** 弹幕带至少放得下三四行；最多不超过窗口两成，别把画面压太小 */
+      /** 弹幕带至少放得下三四行；最多不超过可用高两成，别把画面压太小 */
       const want = Math.max(96, Math.min(240, Math.round(H * 0.18)))
       const band = free >= want ? free : Math.min(want, Math.round(H * 0.32))
       v.style.height = `${H - band}px`
@@ -298,11 +326,19 @@ export function Player(): JSX.Element {
     apply()
     a.on('video:loadedmetadata', apply)
     a.on('resize', apply)
+    /* 同一个 Artplayer 实例切集时，元数据要重新读一次；全屏进出容器尺寸也会跳 */
+    const vv = a.video as HTMLVideoElement | undefined
+    vv?.addEventListener('loadedmetadata', apply)
+    a.on('fullscreen', apply)
+    a.on('webFullscreen', apply)
     return () => {
       a.off('video:loadedmetadata', apply)
       a.off('resize', apply)
+      a.off('fullscreen', apply)
+      a.off('webFullscreen', apply)
+      vv?.removeEventListener('loadedmetadata', apply)
     }
-  }, [art, settings.danmakuShift])
+  }, [art, settings.danmakuShift, settings.shiftBarCover])
 
   /*
    * 鼠标停一会儿就只留画面：上边（返回键、剧集名、置顶/最小化/最大化/关闭）和下边
@@ -847,7 +883,7 @@ export function Player(): JSX.Element {
         setDmPanel((v) => !v)
       })
       // 画面贴底：把画面落到容器底部，上方黑边全给弹幕，弹幕不再压画面
-      mountCtl('mxShift', 12, 'right', ctlHtml('shift', '下移', 18), '画面下移（给弹幕让位）', () => {
+      mountCtl('mxShift', 12, 'right', ctlIcon('shift'), '画面下移（给弹幕让位，右键选底栏）', () => {
         updateSettings({ danmakuShift: !live.current.shift })
       })
       // 选集挪到设置右边（Artplayer 内置设置键在 20 附近，放 25 刚好排在它后面、全屏之前）
@@ -868,6 +904,20 @@ export function Player(): JSX.Element {
       }
       bindCtx('mxDmSet', () => setDmPanel((v) => !v))
       bindCtx('mxDm', () => setDmPanel(true))
+      /*
+       * 下移按钮的右键：一个勾选中放不放底栏。
+       * 勾着（默认）= 画面一路铺到底，进度条和按钮浮在画面下缘，靠静置自动收起；
+       * 不勾 = 底部先让出一条独立黑条，进度条和按钮住里头，画面在它上面结束，永不压画面。
+       */
+      const shiftEl =
+        ctlRef.current.mxShift ?? ctlEl('mxShift')?.querySelector<HTMLElement>('.mx-ctl')
+      if (shiftEl) {
+        shiftEl.addEventListener('contextmenu', (e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setShiftMenu({ x: e.clientX, y: e.clientY })
+        })
+      }
 
       art.on('video:timeupdate', () => save())
       art.on('video:pause', () => save(true))
@@ -1376,6 +1426,39 @@ export function Player(): JSX.Element {
             </>
           )}
         </div>
+      ) : null}
+
+      /*
+       * 右键「下移」按钮弹出的小菜单：只有一项——下移时要不要留底栏。
+       * 外面盖一层全屏透明遮罩收点击，点别处就关。
+       */
+      {shiftMenu ? (
+        <>
+          <div className="shift-mask" onMouseDown={() => setShiftMenu(null)} />
+          <div
+            className="shift-menu"
+            style={{
+              left: Math.max(138, Math.min(shiftMenu.x, window.innerWidth - 138)),
+              top: shiftMenu.y
+            }}
+          >
+            <button
+              type="button"
+              className={`shift-item${settings.shiftBarCover !== false ? ' on' : ''}`}
+              onClick={() => updateSettings({ shiftBarCover: settings.shiftBarCover === false })}
+            >
+              <span className="shift-box">
+                {settings.shiftBarCover !== false ? <Icon name="check" size={11} /> : null}
+              </span>
+              <span className="shift-txt">画面下移时遮挡播放条和按钮</span>
+            </button>
+            <div className="shift-tip">
+              {settings.shiftBarCover !== false
+                ? '取消勾选：底部留一条独立黑条放进度条和按钮，画面不再被控件压住'
+                : '已留独立黑条：画面停在这条底栏上方，按钮不会再压画面'}
+            </div>
+          </div>
+        </>
       ) : null}
 
       {hint ? <div className="player-hint">{hint}</div> : null}

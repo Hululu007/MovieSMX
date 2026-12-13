@@ -1381,6 +1381,91 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 }
 
 /*
+ * 「下移时留独立黑条」（右键「下移」按钮里取消勾选后）：
+ * 底栏从「盖满全屏的透明渐变层」收成一条贴底的实心黑条，进度条和按钮住里头；
+ * 画面可用区由 JS 先让出这条高度（读的就是上面量到的实际高度），
+ * 于是控件永远不会压到画面。这条不跟静置一起淡掉——它不挡画面，
+ * 收起来只是白丢一块随时能点的地方。
+ * 注意顺序：这几条必须排在 body.mx-idle / body:not(.mx-idle) 之后，同特异性靠后者生效。
+ */
+body.mx-dockbar .art-video-player .art-bottom {
+  inset: auto 0 0 0;
+  height: auto;
+  /* 上面留 6px 给进度条的圆点出头，不然圆点会压在画面下缘 */
+  padding: 6px 10px 6px;
+  background: #121317;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: none !important;
+}
+
+body.mx-dockbar .art-video-player .art-bottom .art-controls {
+  height: 42px;
+}
+
+/* 右键下移按钮的勾选菜单 */
+.shift-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 78;
+}
+
+.shift-menu {
+  position: fixed;
+  z-index: 80;
+  transform: translate(-50%, calc(-100% - 14px));
+  width: 274px;
+  padding: 7px;
+  border-radius: 10px;
+  background: rgba(23, 24, 29, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+}
+
+.shift-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e7ebf3;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shift-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.shift-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+.shift-item.on .shift-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.shift-tip {
+  padding: 2px 8px 4px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #8b93a3;
+}
+
+/*
  * 进度条：轨道细一点，但容器千万别裁——
  * Artplayer 的小圆点是 --art-indicator-size 的大圆，压在 4px 轨道上必然上下出头，
  * 之前这里 overflow:hidden，圆点底部就被切掉一块，看着像残的。

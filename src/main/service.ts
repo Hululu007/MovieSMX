@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuOpacity: 0.85,
   danmakuArea: 0.5,
   danmakuShift: false,
+  shiftBarCover: true,
   danmakuFontSize: 25,
   danmakuLineGap: 1.6,
   danmakuSpeed: 150,
