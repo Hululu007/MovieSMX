@@ -89,7 +89,9 @@ const ICON_PATH = {
   skipPrev: '<path d="M6 5v14"/><path d="M18 6.5 9.5 12l8.5 5.5z"/>',
   /** 下一集：右三角 + 竖线（skip next） */
   skipNext: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
-  layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>'
+  layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
+  /** 画面下移：顶上一条边（弹幕带分界），下面是往下走的箭头 */
+  shift: '<path d="M4 4h16"/><path d="M12 8.5v9"/><path d="m8.2 14.5 3.8 3.5 3.8-3.5"/>'
 } as const
 
 function ctlHtml(icon: keyof typeof ICON_PATH, label: string): string {
@@ -220,6 +222,8 @@ export function Player(): JSX.Element {
   const [started, setStarted] = useState(false)
   /** 起播等了多久（秒），超过几秒才显示出来让人有底 */
   const [waited, setWaited] = useState(0)
+  /** 画面贴底后顶部黑带的高度（px）；null = 没开或算不出来 */
+  const [dmBand, setDmBand] = useState<number | null>(null)
 
   /** 起播看门狗：12 秒没画面就换源 */
   const watchdogRef = useRef(0)
@@ -237,8 +241,64 @@ export function Player(): JSX.Element {
   const next = currentLine && epIndex < currentLine.episodes.length - 1 ? epIndex + 1 : -1
 
   /** 按钮的回调要读最新状态，闭包存不住 */
-  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer })
-  live.current = { prev, next, dmOn, dm, drawer }
+  const live = useRef({ prev: -1, next: -1, dmOn, dm, drawer, shift: false })
+  live.current = { prev, next, dmOn, dm, drawer, shift: Boolean(settings.danmakuShift) }
+
+  /*
+   * 画面贴底（给弹幕让位）。
+   *
+   * 16:9 的片子塞进方形或竖一点的窗口，本来上下各留一条黑边；开这个开关不动画面尺寸，
+   * 只把它整体落到容器底部 —— 上下两条黑边合并成顶上一条带，弹幕只在这条带里跑，
+   * 画面一帧都不裁。窗口本身就比片子还扁（本来没有黑边）时，才把画面等比缩一点，
+   * 腾出同一条带。
+   *
+   * 分辨率还没读到的时候先不动，等 loadedmetadata；窗口变化、进出全屏都重算一次。
+   */
+  useEffect(() => {
+    const a = art
+    if (!a) return
+    const box = stageRef.current?.querySelector<HTMLElement>('.art-video-player')
+    const v = a.video as HTMLVideoElement | undefined
+    if (!box || !v) return
+    const on = Boolean(settings.danmakuShift)
+
+    const apply = (): void => {
+      stageRef.current
+        ?.querySelector<HTMLElement>('.art-control-mxShift .mx-ctl')
+        ?.classList.toggle('on', on)
+      if (!on) {
+        v.style.height = ''
+        v.style.transform = ''
+        setDmBand(null)
+        return
+      }
+      const W = box.clientWidth
+      const H = box.clientHeight
+      const vw = v.videoWidth
+      const vh = v.videoHeight
+      if (!vw || !vh) {
+        setDmBand(null)
+        return
+      }
+      /** contain 之后画面在容器里实际占的高度 */
+      const nat = Math.round(vh * Math.min(W / vw, H / vh))
+      const free = Math.max(0, H - nat)
+      /** 弹幕带至少放得下三四行；最多不超过窗口两成，别把画面压太小 */
+      const want = Math.max(96, Math.min(240, Math.round(H * 0.18)))
+      const band = free >= want ? free : Math.min(want, Math.round(H * 0.32))
+      v.style.height = `${H - band}px`
+      v.style.transform = `translateY(${band}px)`
+      setDmBand(band)
+    }
+
+    apply()
+    a.on('video:loadedmetadata', apply)
+    a.on('resize', apply)
+    return () => {
+      a.off('video:loadedmetadata', apply)
+      a.off('resize', apply)
+    }
+  }, [art, settings.danmakuShift])
 
   /*
    * 鼠标停一会儿就只留画面：上边（返回键、剧集名、置顶/最小化/最大化/关闭）和下边
@@ -773,6 +833,10 @@ export function Player(): JSX.Element {
       mountCtl('mxDmSet', 11, 'right', dmCtlHtml('gear', false), '弹幕设置', () => {
         setDmPanel((v) => !v)
       })
+      // 画面贴底：把画面落到容器底部，上方黑边全给弹幕，弹幕不再压画面
+      mountCtl('mxShift', 12, 'right', ctlIcon('shift'), '画面下移（给弹幕让位）', () => {
+        updateSettings({ danmakuShift: !live.current.shift })
+      })
       // 选集挪到设置右边（Artplayer 内置设置键在 20 附近，放 25 刚好排在它后面、全屏之前）
       mountCtl('mxEp', 25, 'right', ctlHtml('layers', '选集'), '选集', () =>
         setDrawer((v) => !v)
@@ -1043,6 +1107,7 @@ export function Player(): JSX.Element {
         lineGap={settings.danmakuLineGap ?? 1.6}
         speed={settings.danmakuSpeed ?? 150}
         noOverlap={settings.danmakuNoOverlap ?? true}
+        band={dmBand}
       />
 
       <div className="player-top">
@@ -1196,6 +1261,11 @@ export function Player(): JSX.Element {
                 unit="%"
                 onChange={(v) => updateSettings({ danmakuArea: v / 100 })}
               />
+              {settings.danmakuShift ? (
+                <div className="dmx-note">
+                  已开「画面下移」，弹幕只跑在画面上方的黑带里，这条「显示区域」暂时不起作用
+                </div>
+              ) : null}
               <DmxSlider
                 label="行间距"
                 value={Number((settings.danmakuLineGap ?? 1.6).toFixed(1))}

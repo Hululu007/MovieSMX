@@ -1484,6 +1484,11 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   padding: 0 7px;
 }
 
+/* 「画面下移」开着时，图标和提示亮成主题蓝——照旧没有底色、没有边框 */
+.art-video-player .art-control .mx-ctl.on {
+  color: #60a5fa;
+}
+
 /* 弹幕按钮：跟设置、画中画一个逻辑——没有底、没有框，只有字形和状态角标 */
 .art-video-player .art-control .mx-dm-ic {
   position: relative;
@@ -3898,6 +3903,16 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   font-size: 11px;
   letter-spacing: 0.02em;
   color: var(--text-3);
+}
+
+/* 「画面下移」开着时，显示区域那条滑杆其实不起作用，给一句说明别让人白调 */
+.dmx-note {
+  margin: -2px 0 6px;
+  padding-left: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+  opacity: 0.8;
 }
 
 .dmx-card {

@@ -18,6 +18,8 @@ interface Props {
   speed: number
   /** 防重叠：一条轨道的上一条尾巴进了画面才接新的，不去糊成一坨 */
   noOverlap: boolean
+  /** 画面贴底后顶部黑带的高度（px）；给了就整层挪进黑带，只占画面之外 */
+  band?: number | null
 }
 
 interface Live {
@@ -68,7 +70,8 @@ export function Danmaku({
   fontSize,
   lineGap,
   speed,
-  noOverlap
+  noOverlap,
+  band
 }: Props): JSX.Element {
   const layerRef = useRef<HTMLDivElement>(null)
   const ptrRef = useRef(0)
@@ -271,8 +274,12 @@ export function Danmaku({
   return (
     <div
       ref={layerRef}
-      className="dm-layer"
-      style={{ opacity, height: `${dmArea(area) * 74}%` }}
+      className={`dm-layer${band ? ' is-band' : ''}`}
+      style={
+        band
+          ? { opacity, top: 0, height: `${band}px` }
+          : { opacity, height: `${dmArea(area) * 74}%` }
+      }
       // 留个口子给排查用：on:条数 = 正在放，off:条数 = 没开或没取到
       data-dm={`${enabled ? 'on' : 'off'}:${items.length}`}
       aria-hidden

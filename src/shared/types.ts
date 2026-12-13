@@ -281,6 +281,8 @@ export interface AppSettings {
   danmakuOpacity: number
   /** 弹幕占画面高度比例 0.25~1（老存档可能是 'full'|'half'|'quarter'，读取时归一） */
   danmakuArea: number
+  /** 画面贴底：把上下黑边全搬到顶部，弹幕只在画面外的黑带里跑 */
+  danmakuShift: boolean
   /** 弹幕字号 px（默认 25） */
   danmakuFontSize: number
   /** 弹幕行间距倍数（默认 1.6） */
