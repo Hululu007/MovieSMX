@@ -62,6 +62,8 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
   })
   const [items, setItems] = useState<Vod[]>([])
   const [scan, setScan] = useState({ running: false, done: 0, total: 0, at: 0 })
+  /** 首次请求还没回来：这时既没有片也没在「扫」，界面必须自己说一声正在加载 */
+  const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
   const alive = useRef(true)
   const forceRef = useRef(false)
@@ -79,9 +81,13 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
         if (!alive.current) return
         setItems(r.items)
         setScan({ running: r.running, done: r.done, total: r.total, at: r.at })
+        setLoading(false)
         if (r.running) timer = window.setTimeout(() => void pull(), 250)
       } catch {
-        if (alive.current) setScan((s) => ({ ...s, running: false }))
+        if (alive.current) {
+          setScan((s) => ({ ...s, running: false }))
+          setLoading(false)
+        }
       }
     }
     void pull()
@@ -362,20 +368,28 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
         </div>
       ) : null}
 
-      {!pool.length && scan.running ? (
-        <div className="home-grid cat-grid">
-          {Array.from({ length: 12 }, (_, i) => (
-            <div className="vod-card" key={i}>
-              <span className="skeleton sk-poster" />
-              <div className="vod-card-body">
-                <span className="skeleton sk-line" />
+      {!pool.length && (loading || scan.running) ? (
+        <>
+          <div className="ip-loading">
+            <span className="spin" />
+            {loading && !scan.running
+              ? `正在加载${label}片单…`
+              : `正在扫片源 ${scan.done}/${scan.total || '—'}…`}
+          </div>
+          <div className="home-grid cat-grid">
+            {Array.from({ length: 12 }, (_, i) => (
+              <div className="vod-card" key={i}>
+                <span className="skeleton sk-poster" />
+                <div className="vod-card-body">
+                  <span className="skeleton sk-line" />
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       ) : null}
 
-      {!pool.length && !scan.running ? (
+      {!pool.length && !scan.running && !loading ? (
         <div className="cat-empty">
           <Icon name="folder" size={24} />
           <p>
