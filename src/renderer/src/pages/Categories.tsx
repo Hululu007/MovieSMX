@@ -196,6 +196,7 @@ export function Categories(): JSX.Element {
   const hasMoreRef = useRef(true)
   const catRef = useRef<CatKey>(cat)
   const sentinel = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
 
   /**
    * 换一批：主进程换个种子重新选组合，本地的片单缓存和交付顺序一起作废，
@@ -346,9 +347,28 @@ export function Categories(): JSX.Element {
     return () => io.disconnect()
   }, [load])
 
+  /*
+   * 分类栏吸顶的高度要喂给下面的漫威/DC 筛选行，
+   * 让它俩接在一起而不是叠在一起，窄窗口下分类换行也不会错位。
+   */
+  useEffect(() => {
+    const el = barRef.current
+    if (!el) return
+    const sync = (): void => {
+      document.documentElement.style.setProperty('--catbar-h', `${Math.round(el.offsetHeight)}px`)
+    }
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      document.documentElement.style.removeProperty('--catbar-h')
+    }
+  }, [])
+
   return (
     <div className="page">
-      <div className="cat-bar">
+      <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
           {CHIPS.map((c) => (
             <button

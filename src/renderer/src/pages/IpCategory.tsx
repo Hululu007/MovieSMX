@@ -204,75 +204,77 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
 
   return (
     <div className="ip-wrap">
-      <div className="cat-tools ip-tools">
-        <div className="seg seg-sm" role="group" aria-label="子分类">
-          <button
-            type="button"
-            className={kind === 'movie' ? 'on' : ''}
-            onClick={() => {
-              setKind('movie')
-              localStorage.setItem(KIND_KEY, 'movie')
-              window.dispatchEvent(new Event('moviesmx:ipsync'))
-            }}
-          >
-            电影
-          </button>
-          <button
-            type="button"
-            className={kind === 'tv' ? 'on' : ''}
-            onClick={() => {
-              setKind('tv')
-              localStorage.setItem(KIND_KEY, 'tv')
-              window.dispatchEvent(new Event('moviesmx:ipsync'))
-            }}
-          >
-            剧集
-          </button>
-        </div>
-
-        <span className="cat-sort-label">排序</span>
-        <div className="seg seg-sm" role="group" aria-label="排序方式">
-          {SORTS.map((s) => (
+      {/* 子分类 + 排序 + 系列筛选：跟着分类栏一起吸顶，往下翻片时也能随时换 */}
+      <div className="ip-sticky">
+        <div className="cat-tools ip-tools">
+          <div className="seg seg-sm" role="group" aria-label="子分类">
             <button
-              key={s.key}
               type="button"
-              title={s.tip}
-              className={sort === s.key ? 'on' : ''}
+              className={kind === 'movie' ? 'on' : ''}
               onClick={() => {
-                setSort(s.key)
-                localStorage.setItem(SORT_KEY, s.key)
+                setKind('movie')
+                localStorage.setItem(KIND_KEY, 'movie')
                 window.dispatchEvent(new Event('moviesmx:ipsync'))
               }}
             >
-              {s.label}
+              电影
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              className={kind === 'tv' ? 'on' : ''}
+              onClick={() => {
+                setKind('tv')
+                localStorage.setItem(KIND_KEY, 'tv')
+                window.dispatchEvent(new Event('moviesmx:ipsync'))
+              }}
+            >
+              剧集
+            </button>
+          </div>
 
-        {scan.running ? (
-          <span className="cat-count">
-            <span className="spin" /> 正在扫片源 {scan.done}/{scan.total}
-          </span>
-        ) : pool.length ? (
-          <span className="cat-count">
-            {pool.length} 部{sort === 'rating' ? ` · 已评分 ${ratedCount}` : ''}
-          </span>
-        ) : null}
+          <span className="cat-sort-label">排序</span>
+          <div className="seg seg-sm" role="group" aria-label="排序方式">
+            {SORTS.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                title={s.tip}
+                className={sort === s.key ? 'on' : ''}
+                onClick={() => {
+                  setSort(s.key)
+                  localStorage.setItem(SORT_KEY, s.key)
+                  window.dispatchEvent(new Event('moviesmx:ipsync'))
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
 
-        {!scan.running ? (
-          <button
-            type="button"
-            className="btn btn-sm ip-rescan"
-            title="重新扫一遍片源"
-            onClick={() => {
-              forceRef.current = true
-              setScan({ running: true, done: 0, total: 0, at: 0 })
-              setTick((n) => n + 1)
-            }}
-          >
-            <Icon name="refresh" size={12} /> 重扫
-          </button>
-        ) : null}
+          {scan.running ? (
+            <span className="cat-count">
+              <span className="spin" /> 正在扫片源 {scan.done}/{scan.total}
+            </span>
+          ) : pool.length ? (
+            <span className="cat-count">
+              {pool.length} 部{sort === 'rating' ? ` · 已评分 ${ratedCount}` : ''}
+            </span>
+          ) : null}
+
+          {!scan.running ? (
+            <button
+              type="button"
+              className="btn btn-sm ip-rescan"
+              title="重新扫一遍片源"
+              onClick={() => {
+                forceRef.current = true
+                setScan({ running: true, done: 0, total: 0, at: 0 })
+                setTick((n) => n + 1)
+              }}
+            >
+              <Icon name="refresh" size={12} /> 重扫
+            </button>
+          ) : null}
       </div>
 
       {/* 系列筛选：点一个只看那一族，长列表就不用一路往下翻了 */}
@@ -297,6 +299,7 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
           ))}
         </div>
       ) : null}
+      </div>
 
       {/* 只看一个系列：铺成网格，一屏看全 */}
       {focused ? (

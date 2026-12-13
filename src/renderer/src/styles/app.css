@@ -2424,7 +2424,24 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 .ip-wrap {
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 14px;
+}
+
+/*
+ * 漫威 / DC 的子分类 + 排序 + 系列筛选一起吸顶：
+ * top 用分类栏实测高度，两行首尾相接，滚动时不会互相压住。
+ */
+.ip-sticky {
+  position: sticky;
+  top: var(--catbar-h, 43px);
+  z-index: 39;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0 -28px;
+  padding: 0 28px 7px;
+  background: var(--bg);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
 .ip-tools {
@@ -3163,8 +3180,8 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 2px -28px 18px;
-  padding: 12px 28px 14px;
+  margin: 0 -28px 12px;
+  padding: 7px 28px 8px;
   /* 底板做实：滚上去的内容一律被挡住，不留半截残影 */
   background: var(--bg);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
@@ -3200,7 +3217,9 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 2px;
+  padding-bottom: 0;
+  /* 通用 .chip-row 带 14px 下边距，分类栏里由 padding 兜，这里要清掉 */
+  margin-bottom: 0;
 }
 
 .chip-row::-webkit-scrollbar {
@@ -3209,13 +3228,13 @@ body:not(.mx-idle) .art-video-player .art-bottom {
 
 .chip {
   flex: none;
-  height: 32px;
-  padding: 0 15px;
+  height: 28px;
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--line-2);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 12.5px;
   letter-spacing: 0.2px;
   cursor: pointer;
   transition: background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
