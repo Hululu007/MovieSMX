@@ -261,14 +261,6 @@ a {
   font-size: 11px;
 }
 
-.sidebar-foot {
-  margin-top: auto;
-  padding: 10px 8px 2px;
-  font-size: 11px;
-  color: var(--text-4);
-  line-height: 1.5;
-}
-
 .app-main {
   flex: 1;
   min-width: 0;
@@ -2864,7 +2856,6 @@ body:not(.mx-idle) .art-video-player .art-bottom {
   }
 
   .brand-text,
-  .sidebar-foot,
   .nav-item > span:not(.nav-count) {
     display: none;
   }

@@ -61,8 +61,6 @@ export function Sidebar(): JSX.Element {
           </NavLink>
         ))}
       </nav>
-
-      <div className="sidebar-foot">自研版 · 只做搜片 / 播片 / 续播</div>
     </aside>
   )
 }
