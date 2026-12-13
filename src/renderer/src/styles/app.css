@@ -1413,6 +1413,9 @@ body.mx-dockbar .art-video-player .art-bottom {
   opacity: 1 !important;
   pointer-events: auto !important;
   transition: none !important;
+  /* 按钮的提示气泡是从控件往上撑出来的，这条只有 69px 高且原来 overflow:hidden，
+     气泡冲出黑条的部分会被整块裁掉。放开裁剪，气泡才能完整露出来。 */
+  overflow: visible;
 }
 
 body.mx-dockbar .art-video-player .art-bottom .art-controls {
