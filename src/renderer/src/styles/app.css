@@ -1627,6 +1627,12 @@ body.mx-dockbar .player-bar {
   transform: translate(-50%, 0);
 }
 
+/* 右键菜单开着时不要悬停气泡：菜单就贴在按钮上方，气泡会从菜单底下探出来 */
+body.mx-menu .pb-btn[data-tip]::after {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
 /* 时间：12:34 / 1:52:10 */
 .pb-time {
   padding: 0 8px;

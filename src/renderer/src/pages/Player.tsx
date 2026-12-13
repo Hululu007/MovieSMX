@@ -620,6 +620,13 @@ export function Player(): JSX.Element {
     }
   }, [])
 
+  /* 下移右键菜单开着的时候把按钮的悬停气泡摁掉：
+     菜单就在按钮上方，气泡会从菜单底下探出来半截，看着像两坨东西叠着。 */
+  useEffect(() => {
+    document.body.classList.toggle('mx-menu', shiftMenu !== null)
+    return () => document.body.classList.remove('mx-menu')
+  }, [shiftMenu])
+
   /* Esc：先收弹幕设置，再收抽屉，最后退回上一页 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
