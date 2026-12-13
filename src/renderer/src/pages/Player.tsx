@@ -8,6 +8,7 @@ import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
 import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
+import { computeStage, dockPad } from '@/lib/stageLayout'
 import { recordHistory, updateSettings, useStore } from '@/store'
 
 /** m3u8 走 hls.js，并带上 Referer（不少 CDN 会校验来源） */
@@ -309,7 +310,7 @@ export function Player(): JSX.Element {
          那就退回老做法：画面可用区让一条，反正画面也不会被控件压住）。
          量完 barH 先补窗口高度，等 resize 回来再落画面尺寸，这一帧先不动，
          免得先缩一下再弹回去。 */
-      const wantPad = dock ? barH : 0
+      const wantPad = dockPad(dock, barH)
       /* 人把窗口拖矮了（比垫高落地时矮），说明垫的那 69px 已经不在：账本归零，别跟他抢尺寸。
          往大变（最大化、拖高）不算——最大化回来还是原来那个高度，账本得留着，不然关黑条时就缩不回去。 */
       if (padRef.current && padStampRef.current && window.innerHeight < padStampRef.current - 3) {
@@ -333,34 +334,23 @@ export function Player(): JSX.Element {
         })
         return
       }
-      const W = box.clientWidth
-      const H = box.clientHeight - barH
-      const vw = v.videoWidth
-      const vh = v.videoHeight
-
-      if (!on) {
-        v.style.height = H > 0 ? `${H}px` : ''
-        v.style.transform = ''
+      /* 几何全交给 stageLayout 的纯函数算，这儿只负责把结果落到 DOM 上。
+         用例在 scripts/test-stage.mjs 里钉着（npm run test:layout）。 */
+      const stage = computeStage({
+        w: box.clientWidth,
+        h: box.clientHeight - barH,
+        vw: v.videoWidth,
+        vh: v.videoHeight,
+        shift: on
+      })
+      if (!stage.sync) {
+        // 元数据还没到 / 可用区是负的：这一帧先别动视频，等下一次 apply
         setDmBand(null)
         return
       }
-      if (!vw || !vh) {
-        setDmBand(null)
-        return
-      }
-      if (H <= 0) {
-        setDmBand(null)
-        return
-      }
-      /** contain 之后画面在可用区里实际占的高度 */
-      const nat = Math.round(vh * Math.min(W / vw, H / vh))
-      const free = Math.max(0, H - nat)
-      /** 弹幕带至少放得下三四行；最多不超过可用高两成，别把画面压太小 */
-      const want = Math.max(96, Math.min(240, Math.round(H * 0.18)))
-      const band = free >= want ? free : Math.min(want, Math.round(H * 0.32))
-      v.style.height = `${H - band}px`
-      v.style.transform = `translateY(${band}px)`
-      setDmBand(band)
+      v.style.height = stage.videoH > 0 ? `${stage.videoH}px` : ''
+      v.style.transform = stage.videoY ? `translateY(${stage.videoY}px)` : ''
+      setDmBand(stage.band)
     }
 
     apply()

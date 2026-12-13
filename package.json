@@ -14,6 +14,8 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "build:win": "electron-vite build && electron-builder --win",
+    "test:layout": "node scripts/test-stage.mjs",
+    "smoke": "node scripts/smoke.cjs",
     "prebuild": "node scripts/patch-danmu-host.cjs"
   },
   "dependencies": {
