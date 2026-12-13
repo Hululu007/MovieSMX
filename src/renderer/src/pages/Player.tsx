@@ -317,17 +317,16 @@ export function Player(): JSX.Element {
     const overUi = (): boolean => {
       if (lastX < 0) return false
       const el = document.elementFromPoint(lastX, lastY)
+      /* 只有真的压在能点的东西上才不收：按钮、进度条、顶栏、各种弹窗。
+         以前写的是整个 .art-bottom（连它上面那层渐变空白也算），画面贴底之后
+         控制条正好盖在画面下缘，鼠标停在画面下部就会被当成「还在操作」而不收。 */
       return Boolean(
-        el?.closest('.art-bottom, .player-top, .win-bar, .art-settings, .art-contextmenus, .dmx-panel, .drawer')
+        el?.closest(
+          '.art-control, .art-progress, .player-top, .win-bar, .art-settings, .art-contextmenus, .dmx-panel, .drawer'
+        )
       )
     }
     const hide = (): void => {
-      const v = document.querySelector('video')
-      // 暂停着就先不收，让人看得见进度
-      if (v && v.paused) {
-        timer = window.setTimeout(hide, 800)
-        return
-      }
       if (overUi()) {
         timer = window.setTimeout(hide, 800)
         return
@@ -343,6 +342,14 @@ export function Player(): JSX.Element {
       window.clearTimeout(timer)
       timer = window.setTimeout(hide, IDLE)
     }
+    /* 指针离开窗口以后收不到 mousemove，最后一次的位置会一直留在 lastX/lastY 上；
+       要是那一下正好压在控制条上，就会判成「鼠标还在 UI 上」，控制条永远不收。
+       离开时把位置清掉，按「不在 UI 上」处理。 */
+    const leave = (): void => {
+      lastX = -1
+      lastY = -1
+      wake()
+    }
     wake()
     const onMove = (e: Event): void => wake(e as MouseEvent)
     const onAny = (): void => wake()
@@ -350,7 +357,8 @@ export function Player(): JSX.Element {
     window.addEventListener('pointerdown', onAny)
     window.addEventListener('wheel', onAny, { passive: true })
     window.addEventListener('keydown', onAny)
-    // 暂停/继续要立刻反映到界面：暂停就亮出来，继续再重新计时
+    document.addEventListener('mouseleave', leave)
+    // 暂停/继续都会重新计时：暂停时先亮 2.8 秒，之后照样收，别一直压在画面上
     document.addEventListener('play', onAny, true)
     document.addEventListener('pause', onAny, true)
     return () => {
@@ -360,6 +368,7 @@ export function Player(): JSX.Element {
       window.removeEventListener('pointerdown', onAny)
       window.removeEventListener('wheel', onAny)
       window.removeEventListener('keydown', onAny)
+      document.removeEventListener('mouseleave', leave)
       document.removeEventListener('play', onAny, true)
       document.removeEventListener('pause', onAny, true)
     }
