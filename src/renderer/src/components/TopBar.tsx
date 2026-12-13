@@ -131,7 +131,7 @@ export function TopBar(): JSX.Element {
 
       <button
         type="button"
-        className={`upd-ver${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
+        className={`ver-link${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
         title={
           upd === 'new'
             ? `发现新版本${latest ? ` v${latest}` : ''}，点开看更新内容`
