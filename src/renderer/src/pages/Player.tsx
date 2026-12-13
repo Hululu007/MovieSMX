@@ -1322,7 +1322,7 @@ export function Player(): JSX.Element {
               <DmxSlider
                 label="显示区域"
                 value={dmAreaPct(settings.danmakuArea)}
-                min={25}
+                min={10}
                 max={100}
                 step={5}
                 unit="%"

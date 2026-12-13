@@ -1415,7 +1415,7 @@ body.mx-dockbar .art-video-player .art-bottom {
   height: auto;
   /* 上面留 6px 给进度条的圆点出头，不然圆点会压在画面下缘 */
   padding: 6px 10px 6px;
-  background: #121317;
+  background: #000;
   opacity: 1 !important;
   pointer-events: auto !important;
   transition: none !important;

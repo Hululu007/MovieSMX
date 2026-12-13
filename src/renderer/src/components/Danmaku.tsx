@@ -92,7 +92,23 @@ export function Danmaku({
     ptrRef.current = 0
     if (!art || !enabled || items.length === 0) return
 
-    const laneH = Math.max(14, Math.round(fontSize * lineGap))
+    const wantLaneH = Math.max(14, Math.round(fontSize * lineGap))
+    /*
+     * 贴底模式下弹幕区就是画面上方那条黑带，行距要看黑带高度自己定：
+     * 先按期望行距算能放几行，再把黑带均分下去，最后一行刚好贴到黑带底边 ——
+     * 窗口拉方、拉扁、拉宽，弹幕都能把这块塞满，不受「显示区域」那个百分比影响。
+     * 均分后如果比「字不叠在一起」的下限还窄，就把行数减一档再均分，
+     * 保证既不重叠、也不在底边留一条空。
+     */
+    const bandH = band && band > 0 ? band : 0
+    let bandLanes = 0
+    let laneH = wantLaneH
+    if (bandH > 0) {
+      bandLanes = Math.max(3, Math.floor(bandH / Math.min(wantLaneH, 44)))
+      const minLane = Math.max(14, Math.round(fontSize * 1.15))
+      if (bandH / bandLanes < minLane) bandLanes = Math.max(1, Math.floor(bandH / minLane))
+      laneH = Math.max(14, Math.round(bandH / bandLanes))
+    }
     const spd = Math.max(40, speed)
     /** 每条轨道上一次被用到的时刻，挑轨道时优先最久没用过的 */
     const laneUse: number[] = []
@@ -121,8 +137,8 @@ export function Danmaku({
     const laneCount = (): number => {
       const h = availH()
       const n = Math.floor(h / laneH)
-      // 至少留 3 条，别让区域小的时候一屏只剩一条弹幕
-      return Math.max(3, n)
+      // 显示区域调到最小（10%）时就那么点高，硬塞三行会被自己的 overflow 裁掉，留一行就够
+      return Math.max(1, n)
     }
 
     /** 某条轨道上最靠右的那条弹幕的尾巴位置；空轨道返回 -Infinity */
@@ -293,7 +309,7 @@ export function Danmaku({
       cancelAnimationFrame(raf)
       clearAll()
     }
-  }, [art, items, enabled, fontSize, lineGap, speed, noOverlap, area])
+  }, [art, items, enabled, fontSize, lineGap, speed, noOverlap, area, band])
 
   return (
     <div
