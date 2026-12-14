@@ -136,6 +136,14 @@ const api = {
       return () => ipcRenderer.off(IPC.ffEvent, handler)
     }
   },
+  /** AI 搜剧：key 在主进程，这里只负责转发 */
+  ai: {
+    config: () => ipcRenderer.invoke(IPC.aiConfig),
+    setConfig: (patch: { baseUrl?: string; model?: string; apiKey?: string }) =>
+      ipcRenderer.invoke(IPC.aiConfigSet, patch),
+    models: () => ipcRenderer.invoke(IPC.aiModels),
+    chat: (payload: unknown) => ipcRenderer.invoke(IPC.aiChat, payload)
+  },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),

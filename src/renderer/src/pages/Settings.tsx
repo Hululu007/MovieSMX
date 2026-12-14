@@ -669,6 +669,14 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
+          <h3 className="section-title">AI 搜剧</h3>
+          <span className="section-more muted">用你自己的大模型接口，说一句片名就去找、去播、去下</span>
+        </div>
+        <AiPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
           <h3 className="section-title">备份</h3>
           <span className="section-more muted">订阅、收藏、历史、设置、CMS 预设打成一个文件</span>
         </div>
@@ -738,6 +746,184 @@ export function Settings(): JSX.Element {
           </div>
         </div>
       </section>
+    </div>
+  )
+}
+
+/** AI 搜剧的配置面板：key 存主进程，这里只管填和测 */
+function AiPanel(): JSX.Element {
+  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com')
+  const [model, setModel] = useState('deepseek-chat')
+  const [apiKey, setApiKey] = useState('')
+  const [hasKey, setHasKey] = useState(false)
+  const [keyHint, setKeyHint] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState('')
+  const [models, setModels] = useState<string[]>([])
+
+  const load = useCallback(async () => {
+    const c = await window.api.ai.config()
+    setBaseUrl(c.baseUrl)
+    setModel(c.model)
+    setHasKey(c.hasKey)
+    setKeyHint(c.keyHint ?? '')
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function save(withKey: boolean): Promise<void> {
+    setBusy('save')
+    setNote('')
+    try {
+      const c = await window.api.ai.setConfig({
+        baseUrl,
+        model,
+        apiKey: withKey ? apiKey : undefined
+      })
+      setBaseUrl(c.baseUrl)
+      setModel(c.model)
+      setHasKey(c.hasKey)
+      setKeyHint(c.keyHint ?? '')
+      setApiKey('')
+      setNote(withKey ? '已保存，Key 加密存在本机' : '已保存')
+    } catch (err) {
+      setNote((err as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function pull(): Promise<void> {
+    setBusy('models')
+    setNote('')
+    try {
+      const r = await window.api.ai.models()
+      if (!r.ok) {
+        setNote(r.error || '拉不到模型列表')
+        return
+      }
+      setModels(r.models)
+      setNote(r.models.length ? `拉到 ${r.models.length} 个模型，点一下就能换上` : '这个接口没给模型列表')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function test(): Promise<void> {
+    setBusy('test')
+    setNote('')
+    try {
+      const r = await window.api.ai.chat({
+        messages: [
+          { role: 'system', content: '只回一个字：好' },
+          { role: 'user', content: '在吗' }
+        ]
+      })
+      setNote(r.ok ? `通了，模型回：${(r.content || '').slice(0, 20)}` : `不通：${r.error}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">接口地址</div>
+        <div className="kv-value ai-cfg-row">
+          <input
+            className="ai-cfg-input"
+            value={baseUrl}
+            spellCheck={false}
+            placeholder="https://api.deepseek.com"
+            onChange={(e) => setBaseUrl(e.target.value)}
+          />
+          <span className="muted kv-hint">填到域名就行，会自动补 /v1；中转站也能填</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">模型</div>
+        <div className="kv-value ai-cfg-row">
+          <input
+            className="ai-cfg-input"
+            value={model}
+            spellCheck={false}
+            placeholder="deepseek-chat"
+            onChange={(e) => setModel(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy !== '' || !hasKey}
+            title="按当前地址和 Key 问一次有哪些模型"
+            onClick={() => void pull()}
+          >
+            {busy === 'models' ? <span className="spin" /> : <Icon name="refresh" size={13} />} 拉取列表
+          </button>
+        </div>
+      </div>
+      {models.length ? (
+        <div className="kv">
+          <div className="kv-key">可选模型</div>
+          <div className="kv-value ai-model-chips">
+            {models.slice(0, 40).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`ai-chip sm${m === model ? ' on' : ''}`}
+                onClick={() => setModel(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <div className="kv">
+        <div className="kv-key">API Key</div>
+        <div className="kv-value ai-cfg-row">
+          <input
+            className="ai-cfg-input"
+            type="password"
+            value={apiKey}
+            spellCheck={false}
+            placeholder={hasKey ? `已保存 ${keyHint}（要换就直接覆盖）` : 'sk-...'}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={busy !== ''}
+            onClick={() => void save(true)}
+          >
+            {busy === 'save' ? <span className="spin" /> : <Icon name="check" size={13} />} 保存
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy !== ''}
+            title="用现在的配置发一句话试试能不能通"
+            onClick={() => void test()}
+          >
+            {busy === 'test' ? <span className="spin" /> : <Icon name="chat" size={13} />} 测试
+          </button>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">找片偏好</div>
+        <div className="kv-value muted">
+          默认 4K / 2160p 优先，其次 1080P 高码、蓝光、REMUX；HDR、杜比算加分。枪版、TS、TC、CAM、抢先版一律不推。
+        </div>
+      </div>
+      {note ? <div className="bk-note selectable">{note}</div> : null}
+      <div className="kv">
+        <div className="kv-key">说明</div>
+        <div className="kv-value muted">
+          Key 只在主进程里加密保存（系统密钥环），不会写进日志也不会传给页面。搜片、开播、下载都在本机完成，
+          发给模型的只有你打的那句话和片名列表。
+        </div>
+      </div>
     </div>
   )
 }

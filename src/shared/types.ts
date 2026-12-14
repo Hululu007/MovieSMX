@@ -516,6 +516,43 @@ export interface FfState {
   error?: string
 }
 
+/* --------------------------------------------------------------- AI 搜剧 */
+
+/** AI 搜剧的接口配置：key 只在主进程里，界面只知道有没有配 */
+export interface AiConfig {
+  baseUrl: string
+  model: string
+  hasKey: boolean
+  /** 已保存的 key 脱敏后的样子，方便确认没填错 */
+  keyHint?: string
+}
+
+/** 模型返回的一次工具调用 */
+export interface AiToolCall {
+  id: string
+  name: string
+  /** 原始 JSON 字符串，解析失败就当空对象 */
+  args: string
+}
+
+/** 发给模型的单条消息（OpenAI 兼容格式） */
+export interface AiTurn {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  toolCalls?: AiToolCall[]
+  toolCallId?: string
+}
+
+/** 一次补全的结果 */
+export interface AiChatResult {
+  ok: boolean
+  content?: string
+  toolCalls?: AiToolCall[]
+  error?: string
+  /** 这轮用掉多少 token，界面右下角显示 */
+  usage?: { prompt: number; completion: number }
+}
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -611,5 +648,10 @@ export const IPC = {
   ffStatus: 'ff:status',
   ffInstall: 'ff:install',
   ffRemove: 'ff:remove',
-  ffEvent: 'ff:event'
+  ffEvent: 'ff:event',
+  /** AI 搜剧：配置 / 模型列表 / 一轮对话 */
+  aiConfig: 'ai:config',
+  aiConfigSet: 'ai:config-set',
+  aiModels: 'ai:models',
+  aiChat: 'ai:chat'
 } as const

@@ -1,4 +1,7 @@
 import type {
+  AiChatResult,
+  AiConfig,
+  AiTurn,
   ApkBundle,
   AppInfo,
   AppSettings,
@@ -153,6 +156,13 @@ declare global {
         install: () => Promise<FfState>
         remove: () => Promise<FfState>
         onProgress: (fn: (s: FfState) => void) => () => void
+      }
+      /** AI 搜剧：配置 / 模型列表 / 一轮对话 */
+      ai: {
+        config: () => Promise<AiConfig>
+        setConfig: (patch: { baseUrl?: string; model?: string; apiKey?: string }) => Promise<AiConfig>
+        models: () => Promise<{ ok: boolean; models: string[]; error?: string }>
+        chat: (payload: { messages: AiTurn[]; tools?: unknown[] }) => Promise<AiChatResult>
       }
       update: {
         check: () => Promise<UpdateInfo>

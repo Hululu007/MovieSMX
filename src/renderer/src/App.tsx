@@ -6,6 +6,7 @@ import { WinBar } from '@/components/WinBar'
 import { CloseConfirm } from '@/components/CloseConfirm'
 import { DropZone } from '@/components/DropZone'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { AiChat } from '@/pages/AiChat'
 import { Detail } from '@/pages/Detail'
 import { Douban } from '@/pages/Douban'
 import { Categories, warmCategoryFeeds } from '@/pages/Categories'
@@ -76,6 +77,7 @@ function Layout(): JSX.Element {
               <Route path="/library" element={<Library />} />
               <Route path="/douban" element={<Douban />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/ai" element={<AiChat />} />
             </Routes>
           </ErrorBoundary>
         </div>

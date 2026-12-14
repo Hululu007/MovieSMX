@@ -1,6 +1,7 @@
 import { BrowserWindow, clipboard, ipcMain, screen, shell } from 'electron'
 import { IPC } from '@shared/types'
 import type {
+  AiTurn,
   AppSettings,
   CatKey,
   FavoriteItem,
@@ -35,6 +36,7 @@ import {
   setDlDir
 } from './downloads'
 import { ffInstall, ffRemove, ffState } from './ffmpeg'
+import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -310,4 +312,14 @@ export function registerIpc(win: BrowserWindow): void {
     pump()
     return true
   })
+
+  // ---- AI 搜剧：key 只在主进程，渲染层只拿到「有没有配」
+  ipcMain.handle(IPC.aiConfig, () => getAiConfig())
+  ipcMain.handle(IPC.aiConfigSet, (_e, patch: { baseUrl?: string; model?: string; apiKey?: string }) =>
+    setAiConfig(patch ?? {})
+  )
+  ipcMain.handle(IPC.aiModels, () => aiModels())
+  ipcMain.handle(IPC.aiChat, (_e, payload: { messages: AiTurn[]; tools?: unknown[] }) =>
+    aiChat(payload ?? { messages: [] })
+  )
 }
