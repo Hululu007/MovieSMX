@@ -649,7 +649,7 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise
  * 列出某个平台的全部已发布版本。
  *
  * 还是走 atom + 资源页：一个 tag 一个资源页，一次把所有版本的直链和体积都扒下来，
- * 不吃 API 额度，同事拿去复制就能开。
+ * 不吃 API 额度，直接复制就能用。
  */
 export async function listReleases(which: ReleaseRepo, force = false): Promise<ReleaseList> {
   const repo = RELEASE_REPOS[which] ?? REPO

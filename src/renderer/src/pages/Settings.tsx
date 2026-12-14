@@ -122,8 +122,8 @@ function fmtDay(iso?: string): string {
 /**
  * 一个平台的全部版本：一行一版，下载 / 复制链接 / 扫码。
  *
- * 链接复制的是镜像地址：同事电脑和手机多半打不开 github.com，
- * 走 gh-proxy 直接就能下，省得再解释一遍。
+ * 链接复制的是镜像地址：国内电脑和手机多半打不开 github.com，
+ * 走 gh-proxy 直接就能下。
  */
 function ReleaseGroup({
   label,
@@ -609,7 +609,7 @@ export function Settings(): JSX.Element {
         <div className="section-head">
           <h3 className="section-title">全部版本</h3>
           <span className="section-more muted">
-            电脑端、安卓各版本都在这儿，链接复制给同事直接能开
+            电脑端、安卓各版本都在这儿，复制链接直接能下
           </span>
           <button
             type="button"
@@ -628,7 +628,7 @@ export function Settings(): JSX.Element {
             <div className="kv-key">怎么装</div>
             <div className="kv-value muted">
               电脑端点「下载」拿安装包；手机/平板点「扫码」，相机扫一下直接下。
-              「复制链接」给的是镜像地址，国内同事不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
+              「复制链接」给的是镜像地址，国内不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
             </div>
           </div>
         </div>
