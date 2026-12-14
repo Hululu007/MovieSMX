@@ -120,6 +120,7 @@ const api = {
     reveal: (id: string) => ipcRenderer.invoke(IPC.dlReveal, id),
     dir: () => ipcRenderer.invoke(IPC.dlDir),
     setDir: (dir: string) => ipcRenderer.invoke(IPC.dlSetDir, dir),
+    pickDir: () => ipcRenderer.invoke(IPC.dlPickDir),
     pump: () => ipcRenderer.invoke(IPC.dlPump),
     onState: (fn: (s: unknown) => void) => {
       const handler = (_e: unknown, s: unknown): void => fn(s)

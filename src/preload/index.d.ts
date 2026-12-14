@@ -148,6 +148,8 @@ declare global {
         reveal: (id: string) => Promise<boolean>
         dir: () => Promise<string>
         setDir: (dir: string) => Promise<DlState>
+        /** 弹系统目录选择框，返回选中的目录（选完即存为默认下载目录） */
+        pickDir: () => Promise<string>
         pump: () => Promise<boolean>
         onState: (fn: (s: DlState) => void) => () => void
       }

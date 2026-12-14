@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, ipcMain, screen, shell } from 'electron'
+import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { IPC } from '@shared/types'
 import type {
   AiTurn,
@@ -284,6 +284,16 @@ export function registerIpc(win: BrowserWindow): void {
   })
   ipcMain.handle(IPC.dlDir, () => dlDir())
   ipcMain.handle(IPC.dlSetDir, (_e, dir: string) => setDlDir(String(dir ?? '')))
+  /* 下载弹窗左下角「选择」用：弹系统目录选择框，选完直接存成默认下载目录 */
+  ipcMain.handle(IPC.dlPickDir, async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择下载目录',
+      defaultPath: dlDir(),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (r.canceled || !r.filePaths[0]) return dlDir()
+    return setDlDir(r.filePaths[0])
+  })
   ipcMain.handle(IPC.dlReveal, (_e, id: string) => {
     const t = dlTaskById(String(id))
     if (t?.file) {

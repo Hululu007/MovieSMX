@@ -383,44 +383,54 @@ a {
   }
 }
 
-/* ---- 版本号就是更新入口：平时灰字，最新绿字，有新版转橙字，全程无底无边 ---- */
+/* ---- 版本号就是更新入口：椭圆胶囊，平时中性色，最新绿底，有新版橙底 ---- */
 .ver-link {
   display: inline-flex;
   align-items: center;
   height: 24px;
   margin: 0;
-  padding: 0 2px;
-  border: 0;
-  background: none;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
   font: 11px var(--mono);
   color: var(--text-3);
   cursor: pointer;
-  transition: color 160ms var(--ease);
+  transition: color 160ms var(--ease), background 160ms var(--ease), border-color 160ms var(--ease);
 }
 
 .ver-link:hover {
   color: var(--text-2);
+  background: rgba(255, 255, 255, 0.09);
 }
 
-/* 已经是最新版本：只把字变绿 */
+/* 已经是最新版本：半透明绿胶囊 + 绿字 */
 .ver-link.is-ok {
   color: #4ade80;
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.34);
 }
 
 .ver-link.is-ok:hover {
   color: #86efac;
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(74, 222, 128, 0.5);
 }
 
-/* 有更新版本：只把字变橙，不加任何底色和边框 */
+/* 有更新版本：同一颗胶囊，换成橙色 */
 .ver-link.is-new {
   font-family: inherit;
   font-size: 11.5px;
   letter-spacing: 0.2px;
   color: #fb923c;
+  background: rgba(251, 146, 60, 0.12);
+  border-color: rgba(251, 146, 60, 0.38);
 }
 
 .ver-link.is-new:hover {
   color: #fdba74;
+  background: rgba(251, 146, 60, 0.18);
+  border-color: rgba(251, 146, 60, 0.55);
 }
 
 .app-content {
@@ -6783,6 +6793,181 @@ body.mx-idle .local-top {
 
 .dlp-foot button:hover {
   background: rgba(255, 255, 255, 0.14);
+}
+
+/* 点「下载」先出的选集确认窗：同一套磨砂深色，别跟播放器割裂 */
+.dlpick-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 6, 9, 0.5);
+  backdrop-filter: blur(5px);
+  animation: fade-in 140ms var(--ease-out);
+}
+
+.dlpick-box {
+  width: 460px;
+  max-width: 92vw;
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 16px 14px;
+  border-radius: 16px;
+  background: rgba(15, 17, 21, 0.86);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(26px) saturate(1.15);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
+}
+
+.dlpick-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px 10px;
+}
+
+.dlpick-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.dlpick-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.dlpick-x {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.dlpick-x:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.dlpick-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* 集数列表：内部滚动，弹窗高度不跟着集数长 */
+.dlpick-list {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+  padding: 2px;
+  margin: 2px 0 10px;
+}
+
+.dlpick-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.dlpick-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dlpick-item.is-on {
+  border-color: rgba(62, 166, 255, 0.45);
+  background: rgba(62, 166, 255, 0.12);
+  color: var(--text-1);
+}
+
+.dlpick-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlpick-now {
+  flex: none;
+  font-size: 10px;
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+}
+
+.dlpick-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* 左下角：下载目录 */
+.dlpick-dir {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dlpick-dirlab {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.dlpick-dirpath {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font: 11.5px var(--mono);
+  color: var(--text-2);
+}
+
+.dlpick-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dlpick-actions .btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
 }
 
 

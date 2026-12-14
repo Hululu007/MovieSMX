@@ -16,6 +16,7 @@ import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
 import { PlayerBar } from '@/components/PlayerBar'
 import { DlDrawer } from '@/components/DlDrawer'
+import { DlPickDialog } from '@/components/DlPickDialog'
 import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
@@ -170,6 +171,8 @@ export function Player(): JSX.Element {
   const [drawer, setDrawer] = useState(false)
   /** 右侧下载抽屉：不跳页，播放器原地继续放 */
   const [dlOpen, setDlOpen] = useState(false)
+  /** 点「下载」先弹的选集确认窗 */
+  const [dlPick, setDlPick] = useState(false)
   const [tab, setTab] = useState<'ep' | 'src'>('ep')
   const [dmPanel, setDmPanel] = useState(false)
   const [dmTab, setDmTab] = useState<'look' | 'play'>('look')
@@ -1363,10 +1366,7 @@ export function Player(): JSX.Element {
           setShiftMenu({ x: e.clientX, y })
         }}
         onOpenEp={() => setDrawer((v) => !v)}
-        onDownload={() => {
-          if (!episode?.url) return
-          void startDownload([{ name: episode.name, url: episode.url }])
-        }}
+        onDownload={() => setDlPick(true)}
         dlTitle={detail?.name ?? nameFromUrl ?? ''}
         dlEp={episode?.name ?? ''}
         onOpenDl={() => setDlOpen((v) => !v)}
@@ -1719,6 +1719,24 @@ export function Player(): JSX.Element {
       ) : null}
 
       {dlOpen ? <DlDrawer onClose={() => setDlOpen(false)} onOpenPage={() => navigate('/downloads')} /> : null}
+
+      {dlPick && currentLine?.episodes.length ? (
+        <DlPickDialog
+          title={detail?.name ?? nameFromUrl ?? ''}
+          episodes={currentLine.episodes}
+          current={epIndex}
+          onClose={() => setDlPick(false)}
+          onConfirm={async (picked, dir) => {
+            setDlPick(false)
+            const cur = await window.api.dl.dir()
+            if (dir && dir !== cur) await window.api.dl.setDir(dir)
+            const all = currentLine.episodes
+            void startDownload(
+              picked.map((i) => all[i]).filter(Boolean).map((e) => ({ name: e.name, url: e.url }))
+            )
+          }}
+        />
+      ) : null}
 
       <aside className={`drawer${drawer ? ' open' : ''}`}>
         <div className="drawer-tabs">

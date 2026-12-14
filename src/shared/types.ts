@@ -643,6 +643,7 @@ export const IPC = {
   dlRemove: 'dl:remove',
   dlDir: 'dl:dir',
   dlSetDir: 'dl:set-dir',
+  dlPickDir: 'dl:pick-dir',
   dlPump: 'dl:pump',
   /** 队列变了推给界面 */
   dlEvent: 'dl:event',

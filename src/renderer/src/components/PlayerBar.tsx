@@ -36,9 +36,9 @@ const GLYPH = {
   /** 快进 80 秒：一圈顺时针箭头绕着一个「80」 */
   fwd80:
     '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">80</text>',
-  /** 跳过片头广告：同一圈箭头，中间换成「20」 */
-  fwd20:
-    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">20</text>'
+  /** 跳过片头广告：同一圈箭头，中间换成「17」（几个采集站的博彩广告大概 17 秒） */
+  fwd17:
+    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">17</text>'
 } as const
 
 type GlyphName = keyof typeof GLYPH
@@ -343,9 +343,9 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <Glyph name="fwd80" size={22} weight={1.6} />
         </button>
 
-        {/* 快进 20 秒：几个采集站会插 20 秒左右的博彩广告，点一下直接跨过去 */}
-        <button type="button" className="pb-btn pb-adskip" onClick={() => skip(20)} {...tip('快进 20 秒')}>
-          <Glyph name="fwd20" size={22} weight={1.6} />
+        {/* 快进 17 秒：几个采集站会插 17 秒左右的博彩广告，点一下直接跨过去 */}
+        <button type="button" className="pb-btn pb-adskip" onClick={() => skip(17)} {...tip('快进 17 秒')}>
+          <Glyph name="fwd17" size={22} weight={1.6} />
         </button>
 
         <div className="pb-vol">
