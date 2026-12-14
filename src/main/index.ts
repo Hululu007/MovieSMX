@@ -5,6 +5,7 @@ import { IPC } from '@shared/types'
 import { registerIpc, isPlayMode } from './ipc'
 import { installImageCache, registerImageScheme } from './covers'
 import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
+import { dlState, initDownloads, setDlPush } from './downloads'
 import { ensureDanmakuService } from './danmakuService'
 import { migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from './service'
 import * as meta from './meta'
@@ -303,6 +304,12 @@ if (!gotLock) {
     createWindow()
     createTray()
     registerIpc(win!)
+    // 下载队列：队列一变就推给界面；上次没下完的起来接着排
+    setDlPush(() => {
+      if (!win || win.isDestroyed()) return
+      win.webContents.send(IPC.dlEvent, dlState())
+    })
+    initDownloads()
     // 弹幕服务不在线就顺手拉起来，界面不用等它；
     // 刚开机那一下没起来（解压、杀毒扫描都会拖）就隔一会儿再拉，最多补 3 次
     const warmDanmaku = (tries = 0): void => {

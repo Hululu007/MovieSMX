@@ -34,6 +34,7 @@ const GLYPH = {
   shift:
     '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>',
   full: '<path d="M4 9V5.4A1.4 1.4 0 0 1 5.4 4H9"/><path d="M15 4h3.6A1.4 1.4 0 0 1 20 5.4V9"/><path d="M20 15v3.6a1.4 1.4 0 0 1-1.4 1.4H15"/><path d="M9 20H5.4A1.4 1.4 0 0 1 4 18.6V15"/>',
+  down: '<path d="M12 4v11"/><path d="m7 11.5 5 5 5-5"/><path d="M5 20h14"/>',
   fullExit:
     '<path d="M9 4v3.6A1.4 1.4 0 0 1 7.6 9H4"/><path d="M20 9h-3.6A1.4 1.4 0 0 1 15 7.6V4"/><path d="M15 20v-3.6a1.4 1.4 0 0 1 1.4-1.4H20"/><path d="M4 15h3.6A1.4 1.4 0 0 1 9 16.4V20"/>'
 } as const
@@ -85,6 +86,8 @@ export interface PlayerBarProps {
   /** 右键下移按钮：弹「要不要留一条黑条」的那个小菜单 */
   onShiftContext: (e: ReactMouseEvent<HTMLButtonElement>) => void
   onOpenEp: () => void
+  /** 下载当前这一集 */
+  onDownload: () => void
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -364,6 +367,10 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         >
           <Glyph name="layers" size={16} weight={1.7} />
           <span>选集</span>
+        </button>
+
+        <button type="button" className="pb-btn pb-dl" onClick={p.onDownload} {...tip('下载这一集')}>
+          <Glyph name="down" size={18} weight={1.8} />
         </button>
 
         <button

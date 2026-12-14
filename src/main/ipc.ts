@@ -6,7 +6,8 @@ import type {
   FavoriteItem,
   HistoryItem,
   UpdateInfo,
-  ReleaseRepo
+  ReleaseRepo,
+  DlRequest
 } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
 import { fetchDanmaku, fetchDanmakuFrom, forgetPick, searchDanmaku } from './danmaku'
@@ -19,6 +20,21 @@ import * as ipfeed from './ipfeed'
 import { getStats, hit as statsHit } from './sourceStats'
 import { exportBackup, importBackup } from './backup'
 import { pickLocal, revealLocal, scanLocal } from './local'
+import {
+  dlAdd,
+  dlCancel,
+  dlDir,
+  dlPause,
+  dlRemove,
+  dlResume,
+  dlRetry,
+  dlState,
+  dlTaskById,
+  pump,
+  save as saveDl,
+  setDlDir
+} from './downloads'
+import { ffInstall, ffRemove, ffState } from './ffmpeg'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -247,4 +263,50 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.localOpen, () => pickLocal(win))
   ipcMain.handle(IPC.localFolder, (_e, path: string) => scanLocal(String(path ?? '')))
   ipcMain.handle(IPC.localReveal, (_e, path: string) => revealLocal(String(path ?? '')))
+
+  // ---- 下载
+  ipcMain.handle(IPC.dlList, () => dlState())
+  ipcMain.handle(IPC.dlAdd, (_e, req: DlRequest) => dlAdd(req))
+  ipcMain.handle(IPC.dlPause, (_e, id: string) => dlPause(String(id)))
+  ipcMain.handle(IPC.dlResume, (_e, id: string) => dlResume(String(id)))
+  ipcMain.handle(IPC.dlCancel, (_e, id: string) => dlCancel(String(id)))
+  ipcMain.handle(IPC.dlRetry, (_e, id: string) => dlRetry(String(id)))
+  ipcMain.handle(IPC.dlRemove, (_e, id: string) => {
+    dlRemove(String(id))
+    saveDl()
+    return true
+  })
+  ipcMain.handle(IPC.dlDir, () => dlDir())
+  ipcMain.handle(IPC.dlSetDir, (_e, dir: string) => setDlDir(String(dir ?? '')))
+  ipcMain.handle(IPC.dlReveal, (_e, id: string) => {
+    const t = dlTaskById(String(id))
+    if (t?.file) {
+      try {
+        return shell.showItemInFolder(t.file)
+      } catch {
+        /* 文件没了就退回去开目录 */
+      }
+    }
+    void shell.openPath(dlDir())
+    return true
+  })
+
+  // ---- FFmpeg（分片流合成 mp4 才用得到）
+  ipcMain.handle(IPC.ffStatus, () => ffState())
+  ipcMain.handle(IPC.ffInstall, async () => {
+    try {
+      const st = await ffInstall((p) => {
+        if (!win.isDestroyed()) win.webContents.send(IPC.ffEvent, { ...ffState(), ...p })
+      })
+      return st
+    } catch (e) {
+      return { installed: false, installing: false, error: String((e as Error).message ?? e) }
+    }
+  })
+  ipcMain.handle(IPC.ffRemove, () => ffRemove())
+  // 队列卡住（比如上次异常退出）时手动踢一脚
+  ipcMain.handle(IPC.dlPump, () => {
+    pump()
+    return true
+  })
 }

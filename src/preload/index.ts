@@ -104,6 +104,36 @@ const api = {
       return () => ipcRenderer.off(IPC.localOpenPath, handler)
     }
   },
+  /** 下载：队列读写 + 事件推送 */
+  dl: {
+    list: () => ipcRenderer.invoke(IPC.dlList),
+    add: (req: unknown) => ipcRenderer.invoke(IPC.dlAdd, req),
+    pause: (id: string) => ipcRenderer.invoke(IPC.dlPause, id),
+    resume: (id: string) => ipcRenderer.invoke(IPC.dlResume, id),
+    cancel: (id: string) => ipcRenderer.invoke(IPC.dlCancel, id),
+    retry: (id: string) => ipcRenderer.invoke(IPC.dlRetry, id),
+    remove: (id: string) => ipcRenderer.invoke(IPC.dlRemove, id),
+    reveal: (id: string) => ipcRenderer.invoke(IPC.dlReveal, id),
+    dir: () => ipcRenderer.invoke(IPC.dlDir),
+    setDir: (dir: string) => ipcRenderer.invoke(IPC.dlSetDir, dir),
+    pump: () => ipcRenderer.invoke(IPC.dlPump),
+    onState: (fn: (s: unknown) => void) => {
+      const handler = (_e: unknown, s: unknown): void => fn(s)
+      ipcRenderer.on(IPC.dlEvent, handler)
+      return () => ipcRenderer.off(IPC.dlEvent, handler)
+    }
+  },
+  /** FFmpeg：分片流合成 mp4 才用得到，按需安装 */
+  ff: {
+    status: () => ipcRenderer.invoke(IPC.ffStatus),
+    install: () => ipcRenderer.invoke(IPC.ffInstall),
+    remove: () => ipcRenderer.invoke(IPC.ffRemove),
+    onProgress: (fn: (s: unknown) => void) => {
+      const handler = (_e: unknown, s: unknown): void => fn(s)
+      ipcRenderer.on(IPC.ffEvent, handler)
+      return () => ipcRenderer.off(IPC.ffEvent, handler)
+    }
+  },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),

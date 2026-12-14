@@ -5487,3 +5487,298 @@ body.mx-idle .local-top {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- 下载 ---------- */
+.dl-page {
+  padding: 26px 30px 60px;
+  max-width: 1080px;
+}
+.dl-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.dl-head-main {
+  min-width: 0;
+}
+.dl-dir {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--tx-3);
+  font-size: 12.5px;
+  max-width: 620px;
+}
+.dl-dir span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.dl-badge-run {
+  color: var(--tx-3);
+  font-size: 12.5px;
+  margin-right: 2px;
+}
+.dl-ff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(59, 130, 246, 0.09);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  margin-bottom: 14px;
+}
+.dl-ff.is-ok {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.dl-ff-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.dl-ff-text b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.dl-ff-text span {
+  font-size: 12.5px;
+  color: var(--tx-3);
+  line-height: 1.5;
+}
+.dl-ff-act {
+  flex-shrink: 0;
+}
+.dl-ff-prog {
+  font-size: 12.5px;
+  color: var(--tx-2);
+}
+.dl-err {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #f87171;
+}
+.dl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 70px 0 90px;
+  color: var(--tx-3);
+}
+.dl-empty-t {
+  font-size: 15px;
+  color: var(--tx-2);
+}
+.dl-empty-s {
+  font-size: 12.5px;
+  max-width: 420px;
+  text-align: center;
+  line-height: 1.6;
+}
+.dl-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.dl-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dl-group-name {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.dl-group-year,
+.dl-group-count {
+  font-size: 12px;
+  color: var(--tx-3);
+}
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dl-row {
+  padding: 11px 14px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+}
+.dl-row.is-done {
+  border-color: rgba(52, 211, 153, 0.24);
+}
+.dl-row.is-error {
+  border-color: rgba(248, 113, 113, 0.28);
+}
+.dl-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.dl-row-ep {
+  font-size: 13px;
+  font-weight: 500;
+}
+.dl-row-state {
+  font-size: 12px;
+  color: var(--tx-3);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-row-pct {
+  font-size: 12px;
+  color: var(--tx-2);
+  font-variant-numeric: tabular-nums;
+}
+.dl-bar {
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+.dl-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent, #3b82f6);
+  transition: width 0.35s ease;
+}
+.dl-bar i.is-err {
+  background: #f87171;
+}
+.dl-row-err {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #f87171;
+  line-height: 1.5;
+}
+.dl-row-tools {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+.dl-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--tx-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dl-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--tx-1);
+}
+.dl-btn.is-quiet {
+  color: var(--tx-3);
+}
+
+/* 选集里勾选下载 */
+.dl-pick {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.dl-mini {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--tx-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.dl-mini:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--tx-1);
+}
+.dl-mini.is-main {
+  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(59, 130, 246, 0.16);
+  color: #cfe2ff;
+}
+.dl-mini:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.episode {
+  position: relative;
+}
+.episode .ep-chk {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.2);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.episode:hover .ep-chk,
+.episode.is-picked .ep-chk {
+  opacity: 1;
+}
+.episode .ep-chk.on {
+  background: var(--accent, #3b82f6);
+  border-color: transparent;
+}
+.episode.is-picked {
+  border-color: rgba(59, 130, 246, 0.55);
+}
+.dl-tip {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(20, 22, 26, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--tx-1);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.dl-act {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--tx-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.dl-act:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--tx-1);
+}
+.dl-act:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

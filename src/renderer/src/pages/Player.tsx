@@ -248,6 +248,50 @@ export function Player(): JSX.Element {
   /** 底栏那行弹幕计数：「本集共有 1284 条弹幕（来源为 B站）」，没数据就不占位 */
   const dmText = dm?.ok ? `本集共有 ${dm.count} 条弹幕（来源为 ${dmSrcText}）` : ''
 
+  /** 下载：抽屉里勾了哪几集（下标），以及加进队列后的一句提示 */
+  const [dlSel, setDlSel] = useState<number[]>([])
+  const [dlTip, setDlTip] = useState('')
+  const dlTipTimer = useRef(0)
+
+  const refererOf = useCallback((): string | undefined => {
+    try {
+      const api = payload?.siteApi ?? ''
+      return api ? `${new URL(api).origin}/` : undefined
+    } catch {
+      return undefined
+    }
+  }, [payload?.siteApi])
+
+  const startDownload = useCallback(
+    async (eps: { name: string; url: string }[]): Promise<void> => {
+      const list = eps.filter((e) => e && e.url)
+      if (!list.length) return
+      try {
+        const r = await window.api.dl.add({
+          title: detail?.name ?? nameFromUrl ?? '未命名',
+          year: detail?.year ?? '',
+          referer: refererOf(),
+          episodes: list
+        })
+        if (r?.added) {
+          setDlTip(`已加入下载：${r.added} 集，去左边「下载」看进度`)
+          window.clearTimeout(dlTipTimer.current)
+          dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
+        }
+      } catch (e) {
+        setDlTip(`加下载失败：${String((e as Error).message ?? e)}`)
+        window.clearTimeout(dlTipTimer.current)
+        dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
+      }
+    },
+    [detail?.name, detail?.year, nameFromUrl, refererOf]
+  )
+
+  /** 换线路 / 换片就把勾选清掉，别带着上一部片的序号下错集 */
+  useEffect(() => {
+    setDlSel([])
+  }, [siteId, vodId, lineIndex])
+
   /*
    * 画面贴底（给弹幕让位）。
    *
@@ -1276,6 +1320,10 @@ export function Player(): JSX.Element {
           setShiftMenu({ x: e.clientX, y })
         }}
         onOpenEp={() => setDrawer((v) => !v)}
+        onDownload={() => {
+          if (!episode?.url) return
+          void startDownload([{ name: episode.name, url: episode.url }])
+        }}
       />
 
       <div className="player-top">
@@ -1287,6 +1335,8 @@ export function Player(): JSX.Element {
           <span className="pt-sub">{episode?.name ?? ''}</span>
         </div>
       </div>
+
+      {dlTip ? <div className="dl-tip">{dlTip}</div> : null}
 
       {dmFind ? (
         <div
@@ -1654,15 +1704,55 @@ export function Player(): JSX.Element {
                 </button>
               ))}
             </div>
-            <div className="drawer-label">共 {currentLine?.episodes.length ?? 0} 集</div>
+            <div className="drawer-label">
+              共 {currentLine?.episodes.length ?? 0} 集
+              <span className="dl-pick">
+                <button
+                  type="button"
+                  className="dl-mini"
+                  onClick={() => {
+                    const all = currentLine?.episodes ?? []
+                    setDlSel(dlSel.length === all.length ? [] : all.map((_e, i) => i))
+                  }}
+                >
+                  {dlSel.length && dlSel.length === (currentLine?.episodes.length ?? 0) ? '取消全选' : '全选'}
+                </button>
+                <button
+                  type="button"
+                  className="dl-mini is-main"
+                  disabled={!dlSel.length}
+                  onClick={() => {
+                    const all = currentLine?.episodes ?? []
+                    void startDownload(dlSel.map((i) => all[i]).filter(Boolean).map((e) => ({ name: e.name, url: e.url })))
+                    setDlSel([])
+                  }}
+                >
+                  下载选中{dlSel.length ? `(${dlSel.length})` : ''}
+                </button>
+              </span>
+            </div>
             <div className="episode-grid">
               {currentLine?.episodes.map((e, i) => (
                 <button
                   type="button"
                   key={`${e.url}-${i}`}
-                  className={`episode${i === epIndex ? ' active' : ''}`}
+                  className={`episode${i === epIndex ? ' active' : ''}${dlSel.includes(i) ? ' is-picked' : ''}`}
                   onClick={() => goTo(lineIndex, i)}
+                  onContextMenu={(ev) => {
+                    /* 右键直接勾选/取消，不下集 */
+                    ev.preventDefault()
+                    setDlSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))
+                  }}
                 >
+                  <i
+                    className={`ep-chk${dlSel.includes(i) ? ' on' : ''}`}
+                    role="checkbox"
+                    aria-checked={dlSel.includes(i)}
+                    onClick={(ev) => {
+                      ev.stopPropagation()
+                      setDlSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))
+                    }}
+                  />
                   {e.name}
                 </button>
               ))}

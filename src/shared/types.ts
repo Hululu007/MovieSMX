@@ -450,6 +450,62 @@ export interface LocalFolder {
   current: LocalVideo | null
 }
 
+export type DlStatus = 'wait' | 'run' | 'pause' | 'done' | 'error' | 'cancel'
+
+/** 一个下载任务 = 一集（或一部电影） */
+export interface DlTask {
+  id: string
+  /** 片名，用来分组和建文件夹 */
+  title: string
+  year?: string
+  /** 这一集叫什么（「第03集」），电影为空 */
+  ep?: string
+  /** 原始播放地址（重启后接着下要用） */
+  url: string
+  referer?: string
+  /** 落盘后的完整路径 */
+  file?: string
+  status: DlStatus
+  /** 已完成的字节 / 总字节（分片流拿不到总字节时 total=0，看 segDone/segTotal） */
+  done: number
+  total: number
+  /** 分片进度，分片流用这个算百分比 */
+  segDone: number
+  segTotal: number
+  /** 字节每秒 */
+  speed: number
+  /** 预计剩余秒数，-1 未知 */
+  eta: number
+  error?: string
+  /** 备注，比如「已合成 mp4」「保留为 ts」 */
+  note?: string
+  createdAt: number
+}
+
+/** 下一条要下的东西：主进程自己去解析直链 */
+export interface DlRequest {
+  title: string
+  year?: string
+  referer?: string
+  episodes: { name: string; url: string }[]
+}
+
+export interface DlState {
+  dir: string
+  tasks: DlTask[]
+}
+
+/** FFmpeg 状态：分片流要靠它合成 mp4 */
+export interface FfState {
+  installed: boolean
+  path?: string
+  size?: number
+  /** 正在装的话是 0–100 */
+  progress?: number
+  installing?: boolean
+  error?: string
+}
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -525,5 +581,24 @@ export const IPC = {
   localFolder: 'local:folder',
   localReveal: 'local:reveal',
   /** 主进程把「双击进来的文件」推给界面 */
-  localOpenPath: 'local:open-path'
+  localOpenPath: 'local:open-path',
+  /** 下载：列表 / 加任务 / 暂停 / 继续 / 取消 / 重试 / 打开 / 删任务 / 换目录 */
+  dlList: 'dl:list',
+  dlAdd: 'dl:add',
+  dlPause: 'dl:pause',
+  dlResume: 'dl:resume',
+  dlCancel: 'dl:cancel',
+  dlRetry: 'dl:retry',
+  dlReveal: 'dl:reveal',
+  dlRemove: 'dl:remove',
+  dlDir: 'dl:dir',
+  dlSetDir: 'dl:set-dir',
+  dlPump: 'dl:pump',
+  /** 队列变了推给界面 */
+  dlEvent: 'dl:event',
+  /** FFmpeg：查状态 / 装 / 卸 */
+  ffStatus: 'ff:status',
+  ffInstall: 'ff:install',
+  ffRemove: 'ff:remove',
+  ffEvent: 'ff:event'
 } as const

@@ -5,9 +5,12 @@ import type {
   BackupResult,
   DanmakuHit,
   DanmakuResult,
+  DlRequest,
+  DlState,
   DoubanComment,
   DoubanInterestPage,
   FavoriteItem,
+  FfState,
   FilmMeta,
   HistoryGroup,
   HistoryItem,
@@ -124,6 +127,29 @@ declare global {
         pathOf: (file: File) => string
         /** 双击视频文件 / 右键「用 MovieSMX 打开」 */
         onOpen: (fn: (path: string) => void) => () => void
+      }
+      /** 下载队列 */
+      dl: {
+        list: () => Promise<DlState>
+        /** 一批集数一起丢进来，主进程排队下 */
+        add: (req: DlRequest) => Promise<{ added: number; ids: string[] }>
+        pause: (id: string) => Promise<void>
+        resume: (id: string) => Promise<void>
+        cancel: (id: string) => Promise<void>
+        retry: (id: string) => Promise<void>
+        remove: (id: string) => Promise<boolean>
+        reveal: (id: string) => Promise<boolean>
+        dir: () => Promise<string>
+        setDir: (dir: string) => Promise<DlState>
+        pump: () => Promise<boolean>
+        onState: (fn: (s: DlState) => void) => () => void
+      }
+      /** FFmpeg 按需安装（分片流合成 mp4 用） */
+      ff: {
+        status: () => Promise<FfState>
+        install: () => Promise<FfState>
+        remove: () => Promise<FfState>
+        onProgress: (fn: (s: FfState) => void) => () => void
       }
       update: {
         check: () => Promise<UpdateInfo>

@@ -13,6 +13,7 @@ import { Continue } from '@/pages/Continue'
 import { Library } from '@/pages/Library'
 import { Live } from '@/pages/Live'
 import { Local } from '@/pages/Local'
+import { Downloads } from '@/pages/Downloads'
 import { Player } from '@/pages/Player'
 import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
@@ -71,6 +72,7 @@ function Layout(): JSX.Element {
               <Route path="/play/:siteId/:vodId/:line/:ep" element={<Player />} />
               <Route path="/live" element={<Live />} />
               <Route path="/local" element={<Local />} />
+              <Route path="/downloads" element={<Downloads />} />
               <Route path="/library" element={<Library />} />
               <Route path="/douban" element={<Douban />} />
               <Route path="/settings" element={<Settings />} />
