@@ -1624,10 +1624,10 @@ export function Player(): JSX.Element {
         </div>
       ) : null}
 
-      /*
+      {/*
        * 右键「下移」按钮弹出的小菜单：只有一项——画面下方要不要留一条独立黑条。
        * 外面盖一层全屏透明遮罩收点击，点别处就关。
-       */
+       */}
       {shiftMenu ? (
         <>
           <div className="shift-mask" onMouseDown={() => setShiftMenu(null)} />

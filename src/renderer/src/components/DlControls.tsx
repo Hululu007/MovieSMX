@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import type { DlTask } from '@shared/types'
-import { CtxMenu } from './CtxMenu'
-import type { CtxItem } from './CtxMenu'
 
 /*
  * 底栏「下载」那组控件。
@@ -9,7 +7,8 @@ import type { CtxItem } from './CtxMenu'
  * 左边一块进度（跑起来才出现），右边是下载按钮本身——按钮同时是开关：
  * 没下过 → 点一下加入队列；正在下 → 点一下暂停；暂停中 → 点一下继续；
  * 下完了 → 只提示一句，不再重复建任务。
- * 进度块左键不跳页（跳页会把播放器卸掉，回来得重新缓冲），要跳走只能走右键菜单。
+ * 进度块左键直接拉开右侧下载抽屉（抽屉里暂停/继续/删除/打开位置都有），
+ * 不再挂自己的小菜单；也不跳页——跳页会把播放器卸掉，回来得重新缓冲。
  */
 
 /** 队列里挑出「当前这一集」的那条：先按集名精确匹配，单片再按「正片/空」兜一下 */
@@ -39,7 +38,6 @@ export function DlControls(p: {
   onOpenList: () => void
 }): JSX.Element {
   const [task, setTask] = useState<DlTask | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     if (!p.title) {
@@ -92,7 +90,6 @@ export function DlControls(p: {
             ? '排队中'
             : `${pct}%`
   const showBar = !!task && (task.status === 'run' || task.status === 'wait' || task.status === 'pause')
-  const doneFile = task && task.status === 'done' && task.file ? task.file : ''
 
   const toggle = async (): Promise<void> => {
     if (!task) {
@@ -114,41 +111,8 @@ export function DlControls(p: {
       p.onNotice?.('重新下载')
       return
     }
-    p.onNotice?.('这一集已经下好了，右键进度可以打开文件夹')
+    p.onNotice?.('这一集已经下好了，点左边进度可以看下载列表')
   }
-
-  const items: CtxItem[] = task
-    ? [
-        {
-          label: doneFile ? '在文件夹中显示' : '打开下载文件夹',
-          onClick: () => void window.api.dl.reveal(doneFile ? task.id : '')
-        },
-        ...(doneFile
-          ? [{ label: '复制文件路径', onClick: () => void navigator.clipboard.writeText(doneFile) }]
-          : []),
-        ...(task.status === 'run' || task.status === 'wait'
-          ? [{ label: '暂停下载', onClick: () => void window.api.dl.pause(task.id) }]
-          : []),
-        ...(task.status === 'pause'
-          ? [{ label: '继续下载', onClick: () => void window.api.dl.resume(task.id) }]
-          : []),
-        ...(task.status === 'error' || task.status === 'cancel'
-          ? [{ label: '重新下载', onClick: () => void window.api.dl.retry(task.id) }]
-          : []),
-        {
-          label: '删除下载',
-          danger: true,
-          onClick: () => {
-            void window.api.dl.cancel(task.id)
-            window.setTimeout(() => {
-              void window.api.dl.remove(task.id)
-              setTask(null)
-            }, 400)
-          }
-        },
-        { label: '打开下载列表', onClick: p.onOpenList }
-      ]
-    : []
 
   const dlTip = !task
     ? '下载这一集'
@@ -167,24 +131,14 @@ export function DlControls(p: {
           type="button"
           className={`pb-btn pb-dlchip is-${task.status}`}
           aria-label={`下载进度 ${text}`}
-          // 左键单击召唤菜单、再点一下收起；右键只挡掉系统菜单
+          // 左键点一下直接拉开右侧下载抽屉；右键只挡掉系统菜单
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            if (menu) {
-              setMenu(null)
-              return
-            }
-            const rect = e.currentTarget.getBoundingClientRect()
-            // 菜单摆在进度块上方偏左，别把自己盖住（底栏就在窗口最底下，只能往上弹）
-            setMenu({
-              x: Math.round(rect.left - 110),
-              y: Math.round(rect.top - (items.length * 34 + 10) - 8)
-            })
-          }}
+          onClick={() => p.onOpenList()}
           onContextMenu={(e) => {
             e.preventDefault()
             e.stopPropagation()
           }}
+          data-tip="看下载列表"
         >
           <span>{text}</span>
           {showBar ? (
@@ -221,8 +175,6 @@ export function DlControls(p: {
           <g dangerouslySetInnerHTML={{ __html: DOWN_PATH }} />
         </svg>
       </button>
-
-      {menu ? <CtxMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} /> : null}
     </>
   )
 }

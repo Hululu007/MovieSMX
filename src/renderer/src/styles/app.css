@@ -6512,6 +6512,8 @@ body.mx-idle .local-top {
   background: transparent;
   display: flex;
   justify-content: flex-end;
+  /* 上下右各留一点，抽屉才不会贴着窗口边——四角才圆得出来 */
+  padding: 8px 10px 10px 0;
 }
 
 .dlp-panel {
@@ -6522,10 +6524,11 @@ body.mx-idle .local-top {
   flex-direction: column;
   padding: 14px 16px 16px;
   background: rgba(15, 17, 21, 0.97);
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 16px;
   backdrop-filter: blur(18px);
-  box-shadow: -18px 0 44px rgba(0, 0, 0, 0.45);
-  transform: translateX(102%);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.5);
+  transform: translateX(calc(100% + 12px));
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 

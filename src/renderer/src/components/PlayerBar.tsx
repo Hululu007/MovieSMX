@@ -39,6 +39,9 @@ const GLYPH = {
   /** 快进 80 秒：一圈顺时针箭头绕着一个「80」 */
   fwd80:
     '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">80</text>',
+  /** 跳过片头广告：同一圈箭头，中间换成「20」 */
+  fwd20:
+    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">20</text>',
   fullExit:
     '<path d="M9 4v3.6A1.4 1.4 0 0 1 7.6 9H4"/><path d="M20 9h-3.6A1.4 1.4 0 0 1 15 7.6V4"/><path d="M15 20v-3.6a1.4 1.4 0 0 1 1.4-1.4H20"/><path d="M4 15h3.6A1.4 1.4 0 0 1 9 16.4V20"/>'
 } as const
@@ -341,6 +344,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         {/* 快进 80 秒：掐片头片尾用，一次跳一段 */}
         <button type="button" className="pb-btn pb-fwd80" onClick={() => skip(80)} {...tip('快进 80 秒')}>
           <Glyph name="fwd80" size={22} weight={1.6} />
+        </button>
+
+        {/* 跳过片头广告：几个采集站开头会贴一段「澳门新葡京」的广告片，实测 19~26 秒，取 20 秒一趟 */}
+        <button type="button" className="pb-btn pb-adskip" onClick={() => skip(20)} {...tip('跳过片头广告 20 秒')}>
+          <Glyph name="fwd20" size={22} weight={1.6} />
         </button>
 
         <div className="pb-vol">
