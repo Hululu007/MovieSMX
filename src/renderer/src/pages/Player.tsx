@@ -286,7 +286,7 @@ export function Player(): JSX.Element {
         if (r?.added) {
           showDlTip(`已加入下载：${r.added} 集，去左边「下载」看进度`)
         } else {
-          showDlTip('这一集已经在下载队列里了')
+          showDlTip('这一集已经在下载列表里了，不会重复下')
         }
       } catch (e) {
         showDlTip(`加下载失败：${String((e as Error).message ?? e)}`)
@@ -1363,7 +1363,7 @@ export function Player(): JSX.Element {
         }}
         dlTitle={detail?.name ?? nameFromUrl ?? ''}
         dlEp={episode?.name ?? ''}
-        onOpenDl={() => setDlOpen(true)}
+        onOpenDl={() => setDlOpen((v) => !v)}
         onNotice={showDlTip}
       />
 
@@ -1848,3 +1848,4 @@ export function Player(): JSX.Element {
     </div>
   )
 }
+

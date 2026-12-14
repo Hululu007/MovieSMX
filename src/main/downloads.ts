@@ -177,7 +177,12 @@ export async function dlAdd(req: DlRequest): Promise<{ added: number; ids: strin
     const epName = req.episodes.length > 1 ? sanitize(ep.name) : sanitize(ep.name) === '正片' ? '' : sanitize(ep.name)
     // 同一部同一集已经有任务了就不再建——连点几下下载也只留一条
     const dup = store.tasks.find(
-      (t) => t.title === title && (t.ep ?? '') === epName && t.status !== 'done' && t.status !== 'error'
+      (t) =>
+        t.title === title &&
+        (t.ep ?? '') === epName &&
+        t.status !== 'error' &&
+        // 已下完的也算有：文件还在就别再下一遍（会重新从 0% 跑一次，看着像重复下载）
+        (t.status !== 'done' || !t.file || existsSync(t.file))
     )
     if (dup) {
       ids.push(dup.id)
