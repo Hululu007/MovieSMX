@@ -591,11 +591,20 @@ export function Local(): JSX.Element {
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    setMenu({
-                      x: Math.min(e.clientX, window.innerWidth - 196),
-                      y: Math.min(e.clientY, window.innerHeight - 214),
-                      i
-                    })
+                    /* 贴着鼠标右下弹出；右边/下边放不下就翻到左/上方，别盖住刚点的那一条 */
+                    const MW = 196
+                    const MH = 216
+                    let x = e.clientX + 2
+                    let y = e.clientY + 2
+                    if (x + MW > window.innerWidth - 8) x = Math.max(8, e.clientX - MW - 6)
+                    if (y + MH > window.innerHeight - 8) y = Math.max(8, e.clientY - MH - 6)
+                    /* 播放列表在右边贴边，菜单统一放到列表左边的画面上，不遮住列表 */
+                    const railEl = (e.currentTarget as HTMLElement).closest('.local-rail')
+                    if (railEl) {
+                      const rr = railEl.getBoundingClientRect()
+                      x = Math.max(8, rr.left - MW - 8)
+                    }
+                    setMenu({ x, y, i })
                   }}
                 >
                   <span className="lp-idx">{String(i + 1).padStart(2, '0')}</span>
