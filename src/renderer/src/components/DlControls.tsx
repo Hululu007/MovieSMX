@@ -167,15 +167,23 @@ export function DlControls(p: {
           type="button"
           className={`pb-btn pb-dlchip is-${task.status}`}
           aria-label={`下载进度 ${text}`}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            // 菜单摆在进度块上方偏左，别把自己盖住（底栏就在窗口最底下，只能往上弹）
+          // 左键单击召唤菜单、再点一下收起；右键只挡掉系统菜单
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            if (menu) {
+              setMenu(null)
+              return
+            }
             const rect = e.currentTarget.getBoundingClientRect()
+            // 菜单摆在进度块上方偏左，别把自己盖住（底栏就在窗口最底下，只能往上弹）
             setMenu({
               x: Math.round(rect.left - 110),
               y: Math.round(rect.top - (items.length * 34 + 10) - 8)
             })
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
           }}
         >
           <span>{text}</span>
@@ -191,6 +199,12 @@ export function DlControls(p: {
         type="button"
         className={`pb-btn pb-dl${task && (task.status === 'run' || task.status === 'wait') ? ' is-on' : ''}`}
         onClick={() => void toggle()}
+        // 右键下载按钮：直接划出下载抽屉，播放不中断
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          p.onOpenList()
+        }}
         data-tip={dlTip}
       >
         <svg

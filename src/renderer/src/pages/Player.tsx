@@ -15,6 +15,7 @@ import { healthLabel, rankByHealth } from '@shared/health'
 import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
 import { PlayerBar } from '@/components/PlayerBar'
+import { DlDrawer } from '@/components/DlDrawer'
 import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
@@ -167,6 +168,8 @@ export function Player(): JSX.Element {
   /** 自动换源时给 loading 页一句人话，别让人对着黑屏猜 */
   const [swapNote, setSwapNote] = useState('')
   const [drawer, setDrawer] = useState(false)
+  /** 右侧下载抽屉：不跳页，播放器原地继续放 */
+  const [dlOpen, setDlOpen] = useState(false)
   const [tab, setTab] = useState<'ep' | 'src'>('ep')
   const [dmPanel, setDmPanel] = useState(false)
   const [dmTab, setDmTab] = useState<'look' | 'play'>('look')
@@ -1360,7 +1363,7 @@ export function Player(): JSX.Element {
         }}
         dlTitle={detail?.name ?? nameFromUrl ?? ''}
         dlEp={episode?.name ?? ''}
-        onOpenDl={() => navigate('/downloads')}
+        onOpenDl={() => setDlOpen(true)}
         onNotice={showDlTip}
       />
 
@@ -1708,6 +1711,8 @@ export function Player(): JSX.Element {
           ) : null}
         </div>
       ) : null}
+
+      {dlOpen ? <DlDrawer onClose={() => setDlOpen(false)} onOpenPage={() => navigate('/downloads')} /> : null}
 
       <aside className={`drawer${drawer ? ' open' : ''}`}>
         <div className="drawer-tabs">
