@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DlTask } from '@shared/types'
+import { Icon } from './Icon'
 
 /*
  * 底栏「下载」那组控件。
@@ -26,8 +27,6 @@ function pickTask(tasks: DlTask[], title?: string, ep?: string): DlTask | null {
     t.status === 'run' ? 0 : t.status === 'wait' ? 1 : t.status === 'pause' ? 2 : t.status === 'done' ? 3 : 4
   return same.length ? [...same].sort((a, b) => rank(a) - rank(b))[0] : null
 }
-
-const DOWN_PATH = '<path d="M12 4v11"/><path d="m7 11.5 5 5 5-5"/><path d="M5 20h14"/>'
 
 export function DlControls(p: {
   title?: string
@@ -160,19 +159,7 @@ export function DlControls(p: {
         }}
         data-tip={dlTip}
       >
-        <svg
-          viewBox="0 0 24 24"
-          width={18}
-          height={18}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <g dangerouslySetInnerHTML={{ __html: DOWN_PATH }} />
-        </svg>
+        <Icon name="download" size={18} strokeWidth={1.8} />
       </button>
     </>
   )

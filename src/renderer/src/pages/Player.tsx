@@ -470,6 +470,12 @@ export function Player(): JSX.Element {
         timer = window.setTimeout(hide, 800)
         return
       }
+      /* 下载抽屉开着也别收底栏：收下去之后下载进度块就点不到了，
+         想再点一下把抽屉收回会像「点了没反应」。 */
+      if (document.querySelector('.dlp-panel')) {
+        timer = window.setTimeout(hide, 800)
+        return
+      }
       if (overUi()) {
         timer = window.setTimeout(hide, 800)
         return

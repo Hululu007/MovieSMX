@@ -28,7 +28,7 @@ export function WinBar(): JSX.Element {
         <Icon name="pin" size={14} />
       </button>
       <button type="button" className="win-btn" title="最小化" onClick={() => void window.api.win.min()}>
-        <Icon name="min" size={14} />
+        <Icon name="window-min" size={14} />
       </button>
       <button
         type="button"
@@ -39,7 +39,7 @@ export function WinBar(): JSX.Element {
         <Icon name={maxed ? 'restore' : 'max'} size={13} />
       </button>
       <button type="button" className="win-btn close" title="关闭" onClick={() => void window.api.win.close()}>
-        <Icon name="close" size={14} />
+        <Icon name="window-close" size={14} />
       </button>
     </div>
   )

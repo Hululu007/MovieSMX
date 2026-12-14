@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
 import { fmtTime } from '@/lib/format'
 import { DlControls } from './DlControls'
+import { Icon } from './Icon'
 
 /*
  * 底部控制条：整条自己画，不再往 Artplayer 的控制条里塞按钮。
@@ -15,35 +16,29 @@ import { DlControls } from './DlControls'
  * 只留 .art-settings（「显示设置」那张面板）继续由它来画。
  */
 
-/** 和 Icon 组件同一套 24 网格线性风格 */
+/** 和 Icon 组件同一套 24 网格线性风格。通用图标库里有槽位的都走 <Icon>，
+ *  这里只剩「没有对应槽位」和「带数字徽标」的几个自绘字形。 */
 const GLYPH = {
-  prev: '<path d="M6 5v14"/><path d="M18 6.5 9.5 12l8.5 5.5z"/>',
-  next: '<path d="M18 5v14"/><path d="M6 6.5 14.5 12 6 17.5z"/>',
-  play: '<path d="M8 5.6v12.8L19 12z" fill="currentColor" stroke="none"/>',
-  pause: '<rect x="7.2" y="5.6" width="3.6" height="12.8" rx="1.1" fill="currentColor" stroke="none"/><rect x="13.2" y="5.6" width="3.6" height="12.8" rx="1.1" fill="currentColor" stroke="none"/>',
-  volHigh:
-    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="M15.2 9.4a3.6 3.6 0 0 1 0 5.2"/><path d="M17.6 7a7 7 0 0 1 0 10"/>',
-  volLow:
-    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="M15.2 9.4a3.6 3.6 0 0 1 0 5.2"/>',
-  volMute:
-    '<path d="M4 9.6h3.4L12 5.8v12.4L7.4 14.4H4z" fill="currentColor" stroke="none"/><path d="m15.6 9.6 4.8 4.8M20.4 9.6l-4.8 4.8"/>',
-  layers: '<path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>',
   /**
    * 画面下移：顶上一条实线是画面让出来的那片黑带，底下压一块实心方片是画面。
    * 方块和横条同宽，上下对齐成一条竖直的「画面」。
    */
   shift:
     '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>',
-  full: '<path d="M4 9V5.4A1.4 1.4 0 0 1 5.4 4H9"/><path d="M15 4h3.6A1.4 1.4 0 0 1 20 5.4V9"/><path d="M20 15v3.6a1.4 1.4 0 0 1-1.4 1.4H15"/><path d="M9 20H5.4A1.4 1.4 0 0 1 4 18.6V15"/>',
-  down: '<path d="M12 4v11"/><path d="m7 11.5 5 5 5-5"/><path d="M5 20h14"/>',
+  /** 音量小 / 静音：直接用 lucide volume-1、volume-x 的路径（同族，不新增槽位） */
+  volLow:
+    '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/>',
+  volMute:
+    '<path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/>',
+  /** 退出全屏：lucide minimize */
+  fullExit:
+    '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
   /** 快进 80 秒：一圈顺时针箭头绕着一个「80」 */
   fwd80:
     '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">80</text>',
   /** 跳过片头广告：同一圈箭头，中间换成「20」 */
   fwd20:
-    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">20</text>',
-  fullExit:
-    '<path d="M9 4v3.6A1.4 1.4 0 0 1 7.6 9H4"/><path d="M20 9h-3.6A1.4 1.4 0 0 1 15 7.6V4"/><path d="M15 20v-3.6a1.4 1.4 0 0 1 1.4-1.4H20"/><path d="M4 15h3.6A1.4 1.4 0 0 1 9 16.4V20"/>'
+    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">20</text>'
 } as const
 
 type GlyphName = keyof typeof GLYPH
@@ -264,7 +259,9 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     }
   }
 
-  const volIcon: GlyphName = muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
+  /* volHigh 走图标库的 volume，volLow / volMute 仍用自绘（lucide 同族路径） */
+  const volIcon: 'volHigh' | 'volLow' | 'volMute' =
+    muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
   const hintPct = hintT !== null && dur > 0 ? Math.min(100, Math.max(0, (hintT / dur) * 100)) : 0
 
   /* 底栏里点一下不该顺带把视频暂停：Artplayer 的「点画面播放/暂停」「双击全屏」都绑在容器上，
@@ -319,7 +316,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           onClick={() => p.prev >= 0 && p.onPrev()}
           {...tip('上一集')}
         >
-          <Glyph name="prev" size={19} weight={1.9} />
+          <Icon name="prev" size={19} strokeWidth={1.9} />
         </button>
 
         <button
@@ -328,7 +325,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           onClick={() => art?.toggle()}
           {...tip(playing ? '暂停' : '播放')}
         >
-          <Glyph name={playing ? 'pause' : 'play'} size={20} weight={1.9} />
+          <Icon name={playing ? 'pause' : 'play'} size={20} strokeWidth={1.9} />
         </button>
 
         <button
@@ -338,7 +335,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           onClick={() => p.next >= 0 && p.onNext()}
           {...tip('下一集')}
         >
-          <Glyph name="next" size={19} weight={1.9} />
+          <Icon name="next" size={19} strokeWidth={1.9} />
         </button>
 
         {/* 快进 80 秒：掐片头片尾用，一次跳一段 */}
@@ -368,7 +365,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             }}
             {...tip(muted ? '取消静音' : '静音')}
           >
-            <Glyph name={volIcon} size={19} weight={1.8} />
+            {volIcon === 'volHigh' ? (
+              <Icon name="volume" size={19} strokeWidth={1.8} />
+            ) : (
+              <Glyph name={volIcon} size={19} weight={1.8} />
+            )}
           </button>
           <div className="pb-vol-slide">
             {/* 自己画底色和已填充段：原生 input 的轨道左右各留半个滑块的死区，
@@ -427,11 +428,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             <span className="mx-dm-ic">
               <i>弹</i>
               <em className={`mx-dm-flag switch${p.dmOn ? '' : ' is-hidden'}`}>
-                {p.dmOn ? (
-                  <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="currentColor" strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m5 12.5 4.5 4.5L19 7" />
-                  </svg>
-                ) : null}
+                {p.dmOn ? <Icon name="check" size={10} strokeWidth={3.8} /> : null}
               </em>
             </span>
           </button>
@@ -452,7 +449,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             <span className="mx-dm-ic gear">
               <i>弹</i>
               <em className="mx-dm-flag gear">
-                <svg viewBox="0 0 24 24" width={12.5} height={12.5} fill="currentColor">
+                <svg viewBox="0 0 24 24" width={12.5} height={12.5} style={{ fill: 'currentColor' }}>
                   <path d={GEAR_PATH} />
                 </svg>
               </em>
@@ -493,7 +490,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             onClick={p.onOpenEp}
             {...tip('选集')}
           >
-            <Glyph name="layers" size={16} weight={1.7} />
+            <Icon name="layers" size={16} strokeWidth={1.7} />
             <span>选集</span>
           </button>
         ) : null}
@@ -506,7 +503,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           }}
           {...tip(full ? '退出全屏' : '全屏')}
         >
-          <Glyph name={full ? 'fullExit' : 'full'} size={18} weight={1.8} />
+          {full ? (
+            <Glyph name="fullExit" size={18} weight={1.8} />
+          ) : (
+            <Icon name="fullscreen" size={18} strokeWidth={1.8} />
+          )}
         </button>
       </div>
 

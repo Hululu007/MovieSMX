@@ -62,7 +62,7 @@ export function CloseConfirm(): JSX.Element | null {
             取消
           </button>
           <button type="button" className="btn" onClick={() => void answer('tray')}>
-            <Icon name="min" size={13} /> 缩到托盘
+            <Icon name="window-min" size={13} /> 缩到托盘
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void answer('exit')}>
             退出程序

@@ -1481,6 +1481,14 @@ body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
   transition: opacity 200ms var(--ease);
 }
 
+/* Artplayer 自带 `.art-video-player svg { fill: var(--art-font-color) }`，
+   会把图标库的线性图标整个灌成实心块。底栏和下载抽屉里的图标统一按描边画；
+   自绘的那几个（快进数字、实心齿轮、下移方块）各自在元素上写了 fill，不受影响。 */
+.player-bar svg,
+.dlp-panel svg {
+  fill: none;
+}
+
 body.mx-idle .player-bar {
   opacity: 0;
   pointer-events: none;

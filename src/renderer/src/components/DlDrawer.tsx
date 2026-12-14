@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DlTask } from '@shared/types'
+import { Icon } from './Icon'
 
 /*
  * 播放页右侧的下载抽屉。
@@ -92,9 +93,7 @@ export function DlDrawer(p: { onClose: () => void; onOpenPage: () => void }): JS
             <span>{running ? `${running} 个进行中` : '当前没有进行中的任务'}</span>
           </div>
           <button type="button" className="dlp-x" onClick={p.onClose} title="关闭（Esc）">
-            <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            <Icon name="close" size={16} strokeWidth={2} />
           </button>
         </header>
 
