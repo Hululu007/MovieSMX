@@ -19,7 +19,7 @@ import * as svc from './service'
 import * as ipfeed from './ipfeed'
 import { getStats, hit as statsHit } from './sourceStats'
 import { exportBackup, importBackup } from './backup'
-import { pickLocal, revealLocal, scanLocal } from './local'
+import { pickLocal, renameLocal, revealLocal, scanLocal } from './local'
 import {
   dlAdd,
   dlCancel,
@@ -263,6 +263,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.localOpen, () => pickLocal(win))
   ipcMain.handle(IPC.localFolder, (_e, path: string) => scanLocal(String(path ?? '')))
   ipcMain.handle(IPC.localReveal, (_e, path: string) => revealLocal(String(path ?? '')))
+  ipcMain.handle(IPC.localRename, (_e, path: string, name: string) => renameLocal(String(path ?? ''), String(name ?? '')))
 
   // ---- 下载
   ipcMain.handle(IPC.dlList, () => dlState())

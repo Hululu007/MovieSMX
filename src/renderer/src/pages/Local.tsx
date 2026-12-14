@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
-import type { LocalFolder } from '@shared/types'
+import type { LocalFolder, LocalVideo } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime } from '@/lib/format'
@@ -71,6 +71,13 @@ export function Local(): JSX.Element {
   const [err, setErr] = useState('')
   const [rail, setRail] = useState(true)
   const [recent, setRecent] = useState<Recent[]>(() => readRecent())
+  /* 播放列表右键菜单 / 就地改名 / 一次性提示 */
+  const [menu, setMenu] = useState<{ x: number; y: number; i: number } | null>(null)
+  const [rename, setRename] = useState<{ i: number; value: string } | null>(null)
+  const [tip, setTip] = useState('')
+  const tipTimer = useRef(0)
+  /* 回车提交后输入框会卸载并触发 blur，别让 blur 再提交一次 */
+  const renamingRef = useRef(false)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<Artplayer | null>(null)
@@ -301,6 +308,82 @@ export function Local(): JSX.Element {
     navigate(`/local?p=${encodeURIComponent(p)}`)
   }
 
+  const flash = (msg: string): void => {
+    setTip(msg)
+    window.clearTimeout(tipTimer.current)
+    tipTimer.current = window.setTimeout(() => setTip(''), 2200)
+  }
+
+  /* 每集看到哪（0~1）：直接用本地存的进度，切集时能看出哪几集看过 */
+  const progressOf = (p: string): number => {
+    const v = readPos(p)
+    if (!v.dur || v.dur <= 0) return 0
+    return Math.min(1, Math.max(0, v.pos / v.dur))
+  }
+
+  /* 改名：只改磁盘上的文件名，顺手把播放列表和「最近播放」跟着换过去 */
+  const doRename = async (f: LocalVideo, raw: string): Promise<void> => {
+    if (renamingRef.current) return
+    const name = raw.trim()
+    setRename(null)
+    if (!name || name === f.name) return
+    renamingRef.current = true
+    try {
+      await applyRename(f, name)
+    } finally {
+      renamingRef.current = false
+    }
+  }
+
+  const applyRename = async (f: LocalVideo, name: string): Promise<void> => {
+    const r = await window.api.local.rename(f.path, name)
+    if (!r.ok || !r.path || !r.folder) {
+      flash(r.error ?? '改不了名')
+      return
+    }
+    const dest = r.path
+    /* 进度是按完整路径存的，改完名得把它挪到新键上，否则这一集的「看到哪」就丢了 */
+    try {
+      const old = localStorage.getItem(posKey(f.path))
+      if (old) {
+        localStorage.setItem(posKey(dest), old)
+        localStorage.removeItem(posKey(f.path))
+      }
+    } catch {
+      /* 存不了就算了 */
+    }
+    const newName = dest.split(/[\\/]/).pop() ?? name
+    setRecent((prev) => {
+      const next = prev.map((x) => (x.path === f.path ? { ...x, path: dest, name: newName } : x))
+      writeRecent(next)
+      return next
+    })
+    setFolder(r.folder)
+    setIndex(r.folder.index)
+    /* 正在播的就是这个文件：换到新地址接着放（进度 5 秒一存，接上差不了几秒） */
+    if (f.path.toLowerCase() === (current?.path ?? '').toLowerCase()) {
+      navigate(`/local?p=${encodeURIComponent(dest)}`, { replace: true })
+    }
+    flash('已改名')
+  }
+
+  /* 右键菜单：点别处或按 Esc 收掉 */
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menu])
+
+  /* 播放列表收起来时，挂在上面的菜单和输入框一起收掉，别留在画面上 */
+  useEffect(() => {
+    if (rail) return
+    setMenu(null)
+    setRename(null)
+  }, [rail])
+
   const openDialog = async (): Promise<void> => {
     const f = await window.api.local.open()
     if (!f) return
@@ -475,24 +558,155 @@ export function Local(): JSX.Element {
         <aside className="local-rail">
           <div className="local-rail-head">
             <span>播放列表</span>
-            <span className="local-rail-count">{files.length}</span>
-          </div>
-          <div className="local-rail-list" ref={listRef}>
-            {files.map((f, i) => (
+            <div className="local-rail-tools">
+              <span className="local-rail-count">{files.length}</span>
               <button
                 type="button"
-                key={f.path}
-                className={`lp-item${i === index ? ' on' : ''}`}
-                title={f.path}
-                onClick={() => pick(f.path)}
+                className="lb-mini"
+                title="在文件夹中显示"
+                onClick={() => current && void window.api.local.reveal(current.path)}
               >
-                <span className="lp-idx">{String(i + 1).padStart(2, '0')}</span>
-                <span className="lp-name">{f.name}</span>
+                <Icon name="folder" size={14} />
               </button>
-            ))}
+            </div>
+          </div>
+          <div className="local-rail-list" ref={listRef}>
+            {files.map((f, i) => {
+              const pct = progressOf(f.path)
+              return (
+                <div
+                  key={f.path}
+                  className={`lp-item${i === index ? ' on' : ''}${rename?.i === i ? ' editing' : ''}`}
+                  title={f.path}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (rename?.i === i) return
+                    pick(f.path)
+                  }}
+                  onKeyDown={(e) => {
+                    if (rename?.i === i) return
+                    if (e.key === 'Enter' || e.key === ' ') pick(f.path)
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setMenu({
+                      x: Math.min(e.clientX, window.innerWidth - 196),
+                      y: Math.min(e.clientY, window.innerHeight - 214),
+                      i
+                    })
+                  }}
+                >
+                  <span className="lp-idx">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="lp-main">
+                    {rename?.i === i ? (
+                      <input
+                        className="lp-edit"
+                        value={rename.value}
+                        autoFocus
+                        spellCheck={false}
+                        onChange={(e) => setRename({ i, value: e.target.value })}
+                        onClick={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation()
+                          if (e.key === 'Enter') void doRename(f, rename.value)
+                          if (e.key === 'Escape') setRename(null)
+                        }}
+                        onBlur={() => void doRename(f, rename.value)}
+                      />
+                    ) : (
+                      <>
+                        <span className="lp-name">{f.name}</span>
+                        <span className="lp-meta">
+                          {pct > 0 ? <em className="lp-pct">看到 {Math.round(pct * 100)}%</em> : null}
+                          <em className="lp-size">{sizeText(f.size)}</em>
+                        </span>
+                        {pct > 0 ? (
+                          <span className="lp-bar">
+                            <i style={{ width: `${Math.min(100, pct * 100)}%` }} />
+                          </span>
+                        ) : null}
+                      </>
+                    )}
+                  </span>
+                </div>
+              )
+            })}
           </div>
         </aside>
       ) : null}
+
+      {/* 播放列表的右键菜单：改名 / 定位 / 复制，都在这一条里 */}
+      {menu && files[menu.i] ? (
+        <>
+          <div
+            className="lm-mask"
+            onMouseDown={() => setMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu(null)
+            }}
+          />
+          <div
+            className="lm-menu"
+            style={{ left: menu.x, top: menu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="lm-title">{files[menu.i].name}</div>
+            <button type="button" className="lm-item" onClick={() => { pick(files[menu.i].path); setMenu(null) }}>
+              <Icon name="play" size={14} /> 播放这一集
+            </button>
+            <button
+              type="button"
+              className="lm-item"
+              onClick={() => {
+                setRename({ i: menu.i, value: files[menu.i].name })
+                setMenu(null)
+              }}
+            >
+              <Icon name="edit" size={14} /> 重命名…
+            </button>
+            <div className="lm-sep" />
+            <button
+              type="button"
+              className="lm-item"
+              onClick={() => {
+                void window.api.local.reveal(files[menu.i].path)
+                setMenu(null)
+              }}
+            >
+              <Icon name="folder" size={14} /> 在文件夹中显示
+            </button>
+            <button
+              type="button"
+              className="lm-item"
+              onClick={() => {
+                void navigator.clipboard.writeText(files[menu.i].name)
+                setMenu(null)
+                flash('文件名已复制')
+              }}
+            >
+              <Icon name="copy" size={14} /> 复制文件名
+            </button>
+            <button
+              type="button"
+              className="lm-item"
+              onClick={() => {
+                void navigator.clipboard.writeText(files[menu.i].path)
+                setMenu(null)
+                flash('完整路径已复制')
+              }}
+            >
+              <Icon name="copy" size={14} /> 复制完整路径
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {tip ? <div className="local-toast">{tip}</div> : null}
     </div>
   )
 }

@@ -1,8 +1,8 @@
 import { BrowserWindow, dialog, protocol, shell } from 'electron'
-import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
 import { Readable } from 'node:stream'
-import type { LocalFolder, LocalVideo } from '@shared/types'
+import type { LocalFolder, LocalRenameResult, LocalVideo } from '@shared/types'
 
 /**
  * 本地视频走自己的协议 mxfile://，而不是直接 file://。
@@ -215,4 +215,43 @@ export async function pickLocal(win: BrowserWindow | null): Promise<LocalFolder 
 export function revealLocal(p: string): void {
   if (!p || !existsSync(p)) return
   shell.showItemInFolder(p)
+}
+
+/** Windows 路径里不允许的字符，顺手把 \\ / : * ? " < > | 全挡掉 */
+const BAD_NAME = /[\\/:*?"<>|]/
+
+/**
+ * 改本地视频的文件名。只动名字、不换目录，也不让重名覆盖别人的文件。
+ * 没写后缀就沿用原来的后缀（「第 1 集」这种直接敲就行，不用管 .mp4）。
+ */
+export function renameLocal(p: string, rawName: string): LocalRenameResult {
+  const src = resolve(p)
+  if (!existsSync(src)) return { ok: false, error: '这个文件已经不在了' }
+  let dir = src.replace(/[\\/][^\\/]+$/, '')
+  if (!dir) return { ok: false, error: '这个路径不正常' }
+
+  const oldName = src.slice(dir.length + 1)
+  const oldExt = extname(oldName)
+  let name = (rawName ?? '').trim()
+  if (!name) return { ok: false, error: '名字不能是空的' }
+  name = name.replace(/[\\/]+/g, ' ').trim()
+  if (BAD_NAME.test(name)) return { ok: false, error: '名字里不能有 \\ / : * ? " < > | 这些字符' }
+  if (name === '.' || name === '..') return { ok: false, error: '这个名字不能用' }
+  /* 没写后缀就补上原来的：大部分人改名只敲「第1集」 */
+  if (!extname(name)) name += oldExt
+  if (!isVideoFile(name)) return { ok: false, error: '后缀得是能播的视频格式' }
+  if (name === oldName) return { ok: true, path: src, folder: scanLocal(src) }
+
+  const dest = `${dir}\\${name}`
+  if (existsSync(dest)) {
+    const same =
+      dest.toLowerCase() === src.toLowerCase()
+    if (!same) return { ok: false, error: `已经有一个叫「${name}」的文件了` }
+  }
+  try {
+    renameSync(src, dest)
+  } catch (e) {
+    return { ok: false, error: `改不了名：${(e as Error).message}` }
+  }
+  return { ok: true, path: dest, folder: scanLocal(dest) }
 }

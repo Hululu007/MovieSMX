@@ -5323,6 +5323,15 @@ body.mx-menu .pb-btn[data-tip]::after {
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0));
   opacity: 1;
   transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+  /* 顶栏这一条按住就能拖窗口：无边框窗口在满屏播放页只有这儿能抓 */
+  -webkit-app-region: drag;
+}
+
+/* 拖拽区里凡是能点的，都得单独放行，否则点下去变成拖窗口。
+   标题那两块纯文字不用管，让它跟着顶栏一起当拖拽把手。 */
+.local-top .lb-btn,
+.local-top .lb-mini {
+  -webkit-app-region: no-drag;
 }
 
 body.mx-idle .local-top {
@@ -5485,6 +5494,9 @@ body.mx-idle .local-top {
   font-size: 11px;
   color: #77839a;
   font-variant-numeric: tabular-nums;
+  /* 两行的条目别让序号竖着居中，跟文件名第一行对齐 */
+  align-self: flex-start;
+  padding-top: 1px;
 }
 
 .lp-item.on .lp-idx {
@@ -5496,6 +5508,173 @@ body.mx-idle .local-top {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 播放列表：文件名 + 大小 + 看到哪 ---------- */
+
+.local-rail-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lb-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #93a0b5;
+  cursor: pointer;
+}
+
+.lb-mini:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #dbe6f7;
+}
+
+.lp-item {
+  align-items: stretch;
+  padding: 8px 9px;
+  gap: 9px;
+  position: relative;
+  user-select: none;
+}
+
+.lp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lp-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  color: #6f7c92;
+  font-style: normal;
+}
+
+.lp-meta em {
+  font-style: normal;
+}
+
+.lp-pct {
+  color: #7fa4e8;
+}
+
+.lp-bar {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.lp-bar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.lp-item.on .lp-bar i {
+  background: #7fb0ff;
+}
+
+/* 就地改名：把文件名换成输入框，宽度跟着条子走 */
+.lp-edit {
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 170, 255, 0.55);
+  background: rgba(8, 10, 14, 0.9);
+  color: #eaf1ff;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.lp-item.editing {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ---------- 播放列表右键菜单 ---------- */
+
+.lm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.lm-menu {
+  position: fixed;
+  z-index: 91;
+  min-width: 188px;
+  padding: 6px;
+  border-radius: 11px;
+  background: rgba(23, 24, 29, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.lm-title {
+  padding: 4px 8px 7px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11.5px;
+  color: #8492a8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lm-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e7ebf3;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lm-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.lm-sep {
+  height: 1px;
+  margin: 5px 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.local-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(20, 22, 27, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e6edf9;
+  font-size: 12.5px;
+  pointer-events: none;
 }
 
 /* ---------- 下载 ---------- */

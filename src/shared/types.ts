@@ -450,6 +450,16 @@ export interface LocalFolder {
   current: LocalVideo | null
 }
 
+/** 本地文件重命名：改完顺手把整个文件夹重扫一遍，省得前端自己拼 */
+export interface LocalRenameResult {
+  ok: boolean
+  error?: string
+  /** 改名后的完整路径 */
+  path?: string
+  /** 改名后重新扫出来的同目录播放列表（当前项=改名后的那个文件） */
+  folder?: LocalFolder
+}
+
 export type DlStatus = 'wait' | 'run' | 'pause' | 'done' | 'error' | 'cancel'
 
 /** 一个下载任务 = 一集（或一部电影） */
@@ -580,6 +590,7 @@ export const IPC = {
   localOpen: 'local:open',
   localFolder: 'local:folder',
   localReveal: 'local:reveal',
+  localRename: 'local:rename',
   /** 主进程把「双击进来的文件」推给界面 */
   localOpenPath: 'local:open-path',
   /** 下载：列表 / 加任务 / 暂停 / 继续 / 取消 / 重试 / 打开 / 删任务 / 换目录 */

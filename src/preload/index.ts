@@ -89,6 +89,8 @@ const api = {
     /** 给一个文件或文件夹路径，扫出同目录的视频列表 */
     folder: (path: string) => ipcRenderer.invoke(IPC.localFolder, path),
     reveal: (path: string) => ipcRenderer.invoke(IPC.localReveal, path),
+    /** 改文件名（只要名字，后缀没写就沿用原来的），返回重扫后的播放列表 */
+    rename: (path: string, name: string) => ipcRenderer.invoke(IPC.localRename, path, name),
     /** 拖文件进来时拿真实磁盘路径（渲染层只有 File 对象，拿不到路径） */
     pathOf: (file: File): string => {
       try {

@@ -21,6 +21,8 @@ interface Props {
     | 'download'
     | 'folder'
     | 'plus'
+    | 'edit'
+    | 'copy'
     | 'chat'
     | 'power'
     | 'list'
@@ -220,6 +222,20 @@ export function Icon({ name, size = 16 }: Props): JSX.Element {
       return (
         <svg {...p}>
           <path d="M12 5v14M5 12h14" />
+        </svg>
+      )
+    case 'edit':
+      return (
+        <svg {...p}>
+          <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17z" />
+          <path d="M13.5 6.5 17.5 10.5" />
+        </svg>
+      )
+    case 'copy':
+      return (
+        <svg {...p}>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M15 5.5A1.5 1.5 0 0 0 13.5 4H5.5A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15" />
         </svg>
       )
     case 'chat':

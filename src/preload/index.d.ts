@@ -19,6 +19,7 @@ import type {
   HomeSection,
   LiveGroup,
   LocalFolder,
+  LocalRenameResult,
   PlayPayload,
   RatingHint,
   ReleaseList,
@@ -123,6 +124,8 @@ declare global {
         open: () => Promise<LocalFolder | null>
         folder: (path: string) => Promise<LocalFolder>
         reveal: (path: string) => Promise<void>
+        /** 改文件名（后缀不写就沿用原来的），返回重扫后的播放列表 */
+        rename: (path: string, name: string) => Promise<LocalRenameResult>
         /** 拖文件进来时取真实磁盘路径 */
         pathOf: (file: File) => string
         /** 双击视频文件 / 右键「用 MovieSMX 打开」 */
