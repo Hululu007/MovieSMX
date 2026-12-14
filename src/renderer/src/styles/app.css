@@ -4131,6 +4131,61 @@ body.mx-menu .pb-btn[data-tip]::after {
   padding-bottom: 8px;
 }
 
+/* 精选横排：口碑片单独一档摆最上面，和下面的采集站榜单隔开 */
+.pick-row {
+  padding-top: 4px;
+}
+
+.pick-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px 2px;
+}
+
+.pick-head b {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.pick-head span {
+  font-size: 12px;
+  color: var(--text-4);
+}
+
+.pick-sep {
+  height: 1px;
+  margin: 14px 0 12px;
+  background: linear-gradient(90deg, var(--line), transparent);
+}
+
+/* 精选那排走横向滑轨：一行铺满、能往右滑，不会在第二行留半行空位 */
+.pick-row .home-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+}
+
+.pick-row .home-grid .vod-card {
+  flex: 0 0 132px;
+  width: 132px;
+  scroll-snap-align: start;
+}
+
+.pick-row .home-grid::-webkit-scrollbar {
+  height: 6px;
+}
+
+.pick-row .home-grid::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+}
+
 .cat-empty {
   display: flex;
   flex-direction: column;
@@ -6506,14 +6561,15 @@ body.mx-idle .local-top {
   position: fixed;
   top: 58px;
   right: 0;
-  bottom: 0;
+  /* 底部让出一条底栏的高度：抽屉不压按钮，底栏那排也点得到 */
+  bottom: 78px;
   left: 0;
   z-index: 64;
   background: transparent;
   display: flex;
   justify-content: flex-end;
-  /* 上下右各留一点，抽屉才不会贴着窗口边——四角才圆得出来 */
-  padding: 8px 10px 10px 0;
+  /* 上下右各留一点，抽屉才不会贴着窗口边 */
+  padding: 8px 10px 6px 0;
 }
 
 .dlp-panel {
@@ -6523,10 +6579,11 @@ body.mx-idle .local-top {
   display: flex;
   flex-direction: column;
   padding: 14px 16px 16px;
-  background: rgba(15, 17, 21, 0.97);
+  /* 磨砂半透明：底下的画面还看得见一点，不至于整块糊住 */
+  background: rgba(15, 17, 21, 0.72);
   border: 1px solid var(--line);
   border-radius: 16px;
-  backdrop-filter: blur(18px);
+  backdrop-filter: blur(26px) saturate(1.15);
   box-shadow: 0 18px 52px rgba(0, 0, 0, 0.5);
   transform: translateX(calc(100% + 12px));
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);

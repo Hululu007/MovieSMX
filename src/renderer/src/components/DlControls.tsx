@@ -138,7 +138,6 @@ export function DlControls(p: {
             e.preventDefault()
             e.stopPropagation()
           }}
-          data-tip="看下载列表"
         >
           <span>{text}</span>
           {showBar ? (

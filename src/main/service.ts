@@ -18,6 +18,9 @@ import type {
   VodDetail
 } from '@shared/types'
 import { detailSite, listClasses, listSite, searchSite, fetchText } from './cms'
+import { isAdult } from '@shared/adult'
+import { curatedOf } from '@shared/curated'
+import type { CuratedCat } from '@shared/curated'
 import { loadLive } from './live'
 import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
@@ -237,6 +240,8 @@ export async function home(): Promise<HomeSection[]> {
     for (const vod of list) {
       const key = `${vod.siteId}-${vod.vodId}`
       if (seen.has(key) || !vod.pic) continue
+      // 首页是推荐位：成人和擦边片一律不进
+      if (isAdult(vod)) continue
       seen.add(key)
       all.push(vod)
     }
@@ -471,6 +476,8 @@ export async function categoryFeed(
     if (r.value.length >= 15) full = true
     for (const vod of r.value) {
       if (!vod.pic) continue
+      // 分类页是"逛"的场景，不展示成人和擦边片；主动搜索那条路不过这里
+      if (isAdult(vod)) continue
       const ik = `${vod.siteId}-${vod.vodId}`
       if (seenItem.has(ik)) continue
       let nk = nameKey(vod.name)
@@ -491,6 +498,83 @@ export async function categoryFeed(
     }
   }
   return { items, hasMore: full && page < 60 }
+}
+
+/* ------------------------------------------------- 精选：豆瓣高分/公认好片 */
+
+const CURATED_CAT: Partial<Record<CatKey, CuratedCat>> = {
+  movie: 'movie',
+  tv: 'tv',
+  doc: 'doc',
+  anime: 'anime',
+  show: 'show'
+}
+
+/** 搜到的片名得对得上片单那一条：只认同名或续集/副标题，别让「燃烧」搜出「燃烧吧！爸爸」 */
+function nameHit(found: string, want: string): boolean {
+  const a = nameKey(found)
+  const b = nameKey(want)
+  if (!a || !b) return false
+  if (a === b) return true
+  const raw = String(found).trim()
+  const target = String(want).trim()
+  // 必须从第一个字就对得上
+  if (!target || !raw.startsWith(target)) return false
+  const rest = raw.slice(target.length).trim()
+  if (!rest) return true
+  // 剩下那截只能是数字（沙丘2）、第X季/部/集，或者标点带出来的副标题（阿凡达：水之道）
+  return /^([0-9]{1,2}|第[0-9一二三四五六七八九十百]{1,3}[季部集篇]|[：:\-—·（(【\[])/.test(rest)
+}
+
+/**
+ * 精选片单：按下发的名单（豆瓣 Top250 之类）去各站现搜一遍。
+ * 每 10 分钟换一批，结果缓存 30 分钟，所以翻分类页不会一直打采集站。
+ */
+export async function curatedPicks(bucket: CatKey, n = 12, salt = 0): Promise<Vod[]> {
+  const cat = CURATED_CAT[bucket]
+  if (!cat) return []
+  const sites = activeSites().slice(0, 6)
+  if (!sites.length) return []
+  const pool = curatedOf(cat)
+  if (!pool.length) return []
+
+  const slot = Math.floor(Date.now() / (10 * 60_000))
+  const seed = slot * 31 + bucket.length + salt * 977
+  const want = shuffled(pool, seed).slice(0, Math.max(n + 6, 14))
+
+  return cached(`curated:${bucket}:${n}:${seed}`, 30 * 60_000, async () => {
+    const out: Vod[] = []
+    const taken = new Set<string>()
+    const dead = new Set<string>()
+    // 纪录片在头两个站覆盖不全，多给两个站；其余分类两站基本够
+    const sites4 = sites.slice(0, bucket === 'doc' ? 4 : 2)
+
+    const pick = async (name: string): Promise<void> => {
+      for (const site of sites4) {
+        if (dead.has(site.id)) continue
+        try {
+          const list = await searchSite(site, name, 4000)
+          const ok = list.filter((v) => v.pic && !isAdult(v))
+          // 同名优先，其次才是续集/副标题
+          const hit = ok.find((v) => nameKey(v.name) === nameKey(name)) ?? ok.find((v) => nameHit(v.name, name))
+          if (!hit) continue
+          const nk = nameKey(hit.name)
+          if (taken.has(nk)) return
+          taken.add(nk)
+          out.push(hit)
+          return
+        } catch {
+          dead.add(site.id)
+        }
+      }
+    }
+
+    // 十个一批并发，两站一档：够快，也不至于一瞬间几十个请求压到采集站
+    for (let i = 0; i < want.length && out.length < n; i += 10) {
+      await Promise.all(want.slice(i, i + 10).map((it) => pick(it.name)))
+    }
+    return out.slice(0, n)
+  })
 }
 
 /** 五个榜单：预热就按这个顺序来 */

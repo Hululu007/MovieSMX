@@ -580,6 +580,8 @@ export const IPC = {
   homeCached: 'home:cached',
   categoryFeed: 'cat:feed',
   categoryReseed: 'cat:reseed',
+  /** 精选片单：按豆瓣高分/公认好片的名单去各站现搜，摆在分类页最前 */
+  curated: 'cat:curated',
   search: 'search:query',
   searchChunk: 'search:chunk',
   detail: 'detail:get',

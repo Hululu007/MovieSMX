@@ -29,9 +29,27 @@ export function relativeTime(ts: number | undefined): string {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
 }
 
+/** 采集站有时把 HTML 实体二次转义过来（d&amp;#39;un），先解开再说 */
+const ENTITY: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+  '&nbsp;': ' '
+}
+
+function decodeEntities(text: string): string {
+  let out = text.replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
+  out = out.replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+  out = out.replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (m) => ENTITY[m] ?? m)
+  return out
+}
+
 /** 详情页简介经常是一坨空白分隔的段落，收拾一下 */
 export function tidyText(text: string): string {
-  return text
+  return decodeEntities(text)
+    .replace(/<[^>]+>/g, '')
     .replace(/\r/g, '')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{2,}/g, '\n')

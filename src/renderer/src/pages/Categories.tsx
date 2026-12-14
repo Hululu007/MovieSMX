@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CatKey, RatingHint, SiteCatKey, Vod } from '@shared/types'
+import { isAdult } from '@shared/adult'
+import { curatedRank } from '@shared/curated'
 import { VodCard } from '@/components/VodCard'
 import { Icon } from '@/components/Icon'
 import { primeRatings, useStore } from '@/store'
@@ -67,6 +69,16 @@ const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc']
 
 let warmStarted = false
 
+/** 精选片单（去站点现搜出来的那批）：切分类不重复搜，主进程那边还有 30 分钟缓存 */
+const PICK_CACHE = new Map<CatKey, Vod[]>()
+
+/** 片名归一：去掉标点和空白，用来判重 */
+function keyOf(name: string): string {
+  return String(name ?? '')
+    .replace(/[\s·:：\-—_,，.。!！?？'"“”‘’()（）[\]【】]/g, '')
+    .toLowerCase()
+}
+
 /** 上次开软件时抓到的片单，重启也能接着用 */
 function readFeed(key: CatKey): FeedEntry | null {
   try {
@@ -75,7 +87,10 @@ function readFeed(key: CatKey): FeedEntry | null {
     const db = JSON.parse(raw) as FeedEntry
     if (!Array.isArray(db?.items) || !db.items.length) return null
     if (!db.at || Date.now() - db.at > FEED_TTL) return null
-    return db
+    // 老缓存里可能存着成人/擦边片，读回来先清一遍
+    const items = db.items.filter((v) => v && !isAdult(v))
+    if (!items.length) return null
+    return { items, hasMore: db.hasMore, at: db.at }
   } catch {
     return null
   }
@@ -178,7 +193,52 @@ export function Categories(): JSX.Element {
   const [busyShuffle, setBusyShuffle] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [err, setErr] = useState('')
+  const [picks, setPicks] = useState<Vod[]>([])
+  const [pickLoading, setPickLoading] = useState(false)
+  /* 点「换一批」时让它变一下，「精选」那排跟着重抽 */
+  const [pickNonce, setPickNonce] = useState(0)
   const ratings = useStore((s) => s.ratings)
+
+  /* 精选：按口碑片单去各站现搜，摆在列表最前面 */
+  useEffect(() => {
+    if (isIp(cat)) {
+      setPicks([])
+      return
+    }
+    const key = cat as CatKey
+    const hit = pickNonce ? undefined : PICK_CACHE.get(key)
+    if (hit && hit.length) {
+      setPicks(hit)
+      setPickLoading(false)
+      return
+    }
+    let live = true
+    setPicks([])
+    setPickLoading(true)
+    // 精选要现搜十几个片子，慢的时候就别一直占着一屏骨架：十秒没回先收起来，回来了再补上
+    const bail = window.setTimeout(() => {
+      if (live) setPickLoading(false)
+    }, 15_000)
+    void window.api
+      .curated(key as SiteCatKey, 12, pickNonce)
+      .then((list) => {
+        if (!live) return
+        const ok = (list ?? []).filter((v) => v && v.pic && !isAdult(v))
+        if (ok.length) PICK_CACHE.set(key, ok)
+        setPicks(ok)
+      })
+      .catch(() => {
+        /* 精选抓不到就不显示这一块，不影响下面的榜单 */
+      })
+      .finally(() => {
+        window.clearTimeout(bail)
+        if (live) setPickLoading(false)
+      })
+    return () => {
+      live = false
+      window.clearTimeout(bail)
+    }
+  }, [cat, pickNonce])
 
   /**
    * 漫威 / DC 两块常驻：切换只切可见性，不卸组件。
@@ -219,6 +279,9 @@ export function Categories(): JSX.Element {
       setItems([])
       pageRef.current = 0
       hasMoreRef.current = true
+      // 精选那排也重抽一批，不然点「换一批」只是下面几行在动
+      PICK_CACHE.delete(cat)
+      setPickNonce((n) => n + 1)
       await load(cat, 0, true)
     } finally {
       setBusyShuffle(false)
@@ -330,10 +393,14 @@ export function Categories(): JSX.Element {
       const tail = items.slice(HEAD)
       const arr = head.map((v, i) => {
         const s = scoreOf(v, ratings)
+        // 口碑片单里的片单列一档，永远压在其他片前面，档内按片单排名（越出名越靠前）
+        const cr = curatedRank(v.name)
+        if (cr >= 0) return { v, tier: -1, s: 10, k: cr }
         const tier = s < 0 ? 3 : s >= 7.5 ? 0 : s >= 6.5 ? 1 : 2
-        return { v, tier, k: hashKey(`${v.siteId}-${v.vodId}`, seed + i) }
+        return { v, tier, s, k: hashKey(`${v.siteId}-${v.vodId}`, seed + i) }
       })
-      arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.k - b.k))
+      // 同档里评分高的在前；同分再用种子打散，所以每次打开顺序略有不同但前排都是高分
+      arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.s !== a.s ? b.s - a.s : a.k - b.k))
       return [...arr.map((x) => x.v), ...tail]
     }
     const arr = [...items]
@@ -347,6 +414,13 @@ export function Categories(): JSX.Element {
     }
     return arr
   }, [items, sort, ratings, seed])
+
+  /* 精选那排已经露过脸的片，不在下面的网格里重复出现 */
+  const pickKeys = useMemo(() => new Set(picks.map((v) => keyOf(v.name))), [picks])
+  const grid = useMemo(
+    () => (pickKeys.size ? shown.filter((v) => !pickKeys.has(keyOf(v.name))) : shown),
+    [shown, pickKeys]
+  )
 
   /* 评分这一档里有多少已经查到分了，让「评分」排序的进度看得见 */
   const ratedCount = useMemo(() => {
@@ -458,9 +532,37 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {!isIp(cat) && items.length ? (
+      {!isIp(cat) && (picks.length > 0 || pickLoading) ? (
+        <section className="pick-row" aria-label="精选口碑好片">
+          <div className="pick-head">
+            <b>精选 · 口碑好片</b>
+            <span>豆瓣高分与公认经典，优先摆前面</span>
+          </div>
+          {picks.length ? (
+            <div className="home-grid cat-grid">
+              {picks.map((vod) => (
+                <VodCard key={`pick-${vod.siteId}-${vod.vodId}`} vod={vod} />
+              ))}
+            </div>
+          ) : (
+            <div className="home-grid cat-grid">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div className="vod-card" key={`pk${i}`}>
+                  <span className="skeleton sk-poster" />
+                  <div className="vod-card-body">
+                    <span className="skeleton sk-line" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="pick-sep" />
+        </section>
+      ) : null}
+
+      {!isIp(cat) && grid.length ? (
         <div className="home-grid cat-grid">
-          {shown.map((vod) => (
+          {grid.map((vod) => (
             <VodCard key={`${vod.siteId}-${vod.vodId}`} vod={vod} />
           ))}
         </div>

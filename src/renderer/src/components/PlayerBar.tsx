@@ -346,8 +346,8 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <Glyph name="fwd80" size={22} weight={1.6} />
         </button>
 
-        {/* 跳过片头广告：几个采集站开头会贴一段「澳门新葡京」的广告片，实测 19~26 秒，取 20 秒一趟 */}
-        <button type="button" className="pb-btn pb-adskip" onClick={() => skip(20)} {...tip('跳过片头广告 20 秒')}>
+        {/* 快进 20 秒：几个采集站会插 20 秒左右的博彩广告，点一下直接跨过去 */}
+        <button type="button" className="pb-btn pb-adskip" onClick={() => skip(20)} {...tip('快进 20 秒')}>
           <Glyph name="fwd20" size={22} weight={1.6} />
         </button>
 

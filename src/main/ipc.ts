@@ -191,6 +191,9 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.homeCached, () => svc.homeCached())
   ipcMain.handle(IPC.categoryFeed, (_e, bucket: CatKey, page: number) => svc.categoryFeed(bucket, page))
   ipcMain.handle(IPC.categoryReseed, () => svc.reseedFeeds())
+  ipcMain.handle(IPC.curated, (_e, bucket: CatKey, n: number, salt?: number) =>
+    svc.curatedPicks(bucket, n, salt ?? 0)
+  )
   ipcMain.handle(IPC.search, (_e, wd: string, streamId?: string) =>
     svc.search(wd, (bundles) => {
       if (streamId && !win.isDestroyed()) win.webContents.send(IPC.searchChunk, streamId, bundles)

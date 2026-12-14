@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
 import { TopBar } from '@/components/TopBar'
 import { WinBar } from '@/components/WinBar'
@@ -78,6 +78,8 @@ function Layout(): JSX.Element {
               <Route path="/douban" element={<Douban />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/ai" element={<AiChat />} />
+              {/* 地址栏填了不认识的路径（旧书签、手敲 #/tv 之类）就别白屏，回首页 */}
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </ErrorBoundary>
         </div>
