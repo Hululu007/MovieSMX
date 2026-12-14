@@ -35,6 +35,27 @@ let proxiedOffAt = 0
 /** 开机时代理可能还没起来，别一次探不通就永久放弃 */
 const PROXY_RETRY_MS = 3 * 60_000
 
+/**
+ * 一个不走系统代理的会话。
+ *
+ * 机器上装了 Clash 之类的，WinINET 里会有一条 127.0.0.1:7890 —— Electron 默认跟着走，
+ * 可那条代理一旦抽风（节点挂掉、规则过期），所有请求都会被 reset，
+ * 而直连其实是通的。所以先拿这个「direct」会话试，不行再摸代理。
+ */
+let directSession: Electron.Session | null = null
+
+async function getDirectSession(): Promise<Electron.Session> {
+  if (directSession) return directSession
+  const sess = session.fromPartition('moviesmx-direct')
+  try {
+    await sess.setProxy({ mode: 'direct' })
+  } catch {
+    /* 设不上就按默认走 */
+  }
+  directSession = sess
+  return sess
+}
+
 /** 找到第一个能出网的本地代理，缓存下来 */
 async function getProxySession(): Promise<Electron.Session | null> {
   if (proxiedSession) return proxiedSession
@@ -49,11 +70,13 @@ async function getProxySession(): Promise<Electron.Session | null> {
     const ctl = new AbortController()
     const t = setTimeout(() => ctl.abort(), 6000)
     try {
-      const res = await sess.fetch('https://api.github.com/zen', {
+      /* 探活只看「这个代理能不能出网」，不看状态码：
+         api.github.com 被限流时会回 403，以前拿 res.ok 判断，代理就被误判成不通了。 */
+      const res = await sess.fetch('https://github.com/robots.txt', {
         signal: ctl.signal,
         headers: { 'User-Agent': UA }
       })
-      if (res.ok) {
+      if (res.status > 0 && res.status < 500) {
         proxiedSession = sess
         return sess
       }
@@ -75,7 +98,7 @@ async function fetchWithFallback(url: string, init: RequestInit): Promise<Respon
   let first: Response | null = null
   let firstErr: unknown = null
   try {
-    first = await net.fetch(url, init)
+    first = await (await getDirectSession()).fetch(url, init)
     if (first.ok || first.status === 404) return first
   } catch (err) {
     firstErr = err
@@ -93,8 +116,32 @@ async function fetchWithFallback(url: string, init: RequestInit): Promise<Respon
   }
 }
 
-function parts(v: string): number[] {
-  return v
+/**
+ * 拿一段文本：直连 → 本地代理 → 国内镜像（gh-proxy），谁先成功用谁。
+ * GitHub 直连在国内时通时不通，单一路径靠不住。
+ */
+async function textOf(url: string, signal?: AbortSignal, accept = '*/*'): Promise<string | null> {
+  const init: RequestInit = { signal, headers: { 'User-Agent': UA, Accept: accept } }
+  const tries: Array<() => Promise<Response | null>> = [
+    async () => (await getDirectSession()).fetch(url, init),
+    async () => {
+      const sess = await getProxySession()
+      return sess ? sess.fetch(url, init) : null
+    },
+    async () => (await getDirectSession()).fetch(`https://gh-proxy.com/${url}`, init)
+  ]
+  for (const run of tries) {
+    try {
+      const res = await run()
+      if (res && res.ok) return await res.text()
+    } catch {
+      /* 这条不行试下一条 */
+    }
+  }
+  return null
+}
+
+function parts(v: string): number[] {  return v
     .replace(/^v/i, '')
     .split(/[.\-+]/)
     .map((x) => Number.parseInt(x, 10))
@@ -363,15 +410,94 @@ const ANDROID_REPOS = {
   pad: 'sunmanxu/MovieSMX-Android-HD'
 } as const
 
+/** RSS/HTML 里都是转义过的文本，读出来还原一下 */
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+/** 「58.2 MB」→ 字节数 */
+function sizeOf(text: string): number {
+  const m = text.match(/([\d.]+)\s*(GB|MB|KB)/i)
+  if (!m) return 0
+  const n = Number(m[1]) || 0
+  const unit = m[2].toUpperCase()
+  return Math.round(n * (unit === 'GB' ? 1073741824 : unit === 'MB' ? 1048576 : 1024))
+}
+
+/**
+ * 不走 API 的一条路：releases.atom（RSS）找最新 tag，再抓那个 tag 的资源列表。
+ *
+ * 为什么要这么绕：api.github.com 一小时只给 60 次，匿名访问还按 IP 算，
+ * 走代理时一堆人共用同一个出口，动不动就 403「接口限流了」。
+ * 而这两样都是普通网页/订阅源，没有这个额度。
+ */
+async function fetchRepoApkByHtml(
+  repo: string,
+  base: ApkInfo,
+  signal?: AbortSignal
+): Promise<ApkInfo | null> {
+  const xml = await textOf(
+    `https://github.com/${repo}/releases.atom`,
+    signal,
+    'application/atom+xml, application/xml;q=0.9, */*;q=0.8'
+  )
+  if (!xml) return null
+  // 只关心第一条 entry（最新的那个 release）
+  const entry = xml.match(/<entry>([\s\S]*?)<\/entry>/)
+  if (!entry) return { ...base, error: '这个仓库还没发版' }
+  const body = entry[1]
+  const tag = unescapeXml(body.match(/<id>[^<]*?Repository\/\d+\/([^<]+)<\/id>/)?.[1] ?? '')
+  if (!tag) return null
+  const title = unescapeXml(body.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')
+  const updated = body.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? ''
+
+  const html = await textOf(
+    `https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(tag)}`,
+    signal,
+    'text/html'
+  )
+  if (!html) return { ...base, tag, title, publishedAt: updated, error: '拿不到资源列表' }
+  /* 一个资源一块 <li>：先挑出带 .apk 的那块，再从里面取直链和体积。
+     别写一条跨几百字符的大正则，GitHub 中间塞了 sha256 之类的长内容，容易漏。 */
+  const block = html.split('<li').find((b) => /releases\/download\/[^"]*\.apk"/i.test(b)) ?? ''
+  if (!block) {
+    // 也可能只挂了 zip：至少让人知道版本号，界面会退回「去仓库」
+    return { ...base, tag, title, publishedAt: updated, error: '这个版本没挂 APK' }
+  }
+  const href = block.match(/href="\/([^"]+?\.apk)"/i)?.[1] ?? ''
+  if (!href) return { ...base, tag, title, publishedAt: updated, error: '这个版本没挂 APK' }
+  const sizeText = block.match(/([\d.]+)\s*(?:GB|MB|KB)/i)?.[0] ?? ''
+  return {
+    ...base,
+    ok: true,
+    tag,
+    title,
+    size: sizeOf(sizeText),
+    publishedAt: updated,
+    assetUrl: `https://github.com/${href}`,
+    pageUrl: `https://github.com/${repo}/releases/tag/${tag}`
+  }
+}
+
 /**
  * 取某个安卓仓库最新 Release 里的 APK。
  * 桌面端「设置 → 安卓端」直接拿这个结果给下载链接，别把版本号写死在界面里。
+ *
+ * 先走 atom + 资源列表（没有额度限制），拿不到再退回 REST API。
  */
 async function fetchRepoApk(repo: string): Promise<ApkInfo> {
   const base: ApkInfo = { ok: false, repo, pageUrl: `https://github.com/${repo}/releases` }
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), TIMEOUT)
   try {
+    const byHtml = await fetchRepoApkByHtml(repo, base, ctl.signal)
+    if (byHtml) return byHtml
+    // atom 没读出来（接口改版、仓库改名之类）才走 API 兜底
     const res = await fetchWithFallback(`https://api.github.com/repos/${repo}/releases/latest`, {
       signal: ctl.signal,
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': UA }
