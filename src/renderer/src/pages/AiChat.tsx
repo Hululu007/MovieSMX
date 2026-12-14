@@ -107,7 +107,12 @@ const cache: {
   items: Item[]
   history: AiTurn[]
   last: { siteId: string; vodId: string; name: string } | null
-} = { items: [], history: [], last: null }
+  shown: string[]
+} = { items: [], history: [], last: null, shown: [] }
+
+function getShown(): Set<string> {
+  return new Set(cache.shown)
+}
 
 function scoreOf(v: Vod): number {
   const t = `${v.name} ${v.remarks} ${v.typeName}`.toLowerCase()
@@ -163,13 +168,23 @@ export function AiChat(): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<AiTurn[]>(cache.history)
   const lastRef = useRef<{ siteId: string; vodId: string; name: string } | null>(cache.last)
+  /** 已经出过卡片的片子名，避免重复搜同一部时堆一片一模一样的卡 */
+  const shownRef = useRef<Set<string>>(getShown())
+  /** 本轮已经铺了几排卡片 */
+  const gridsRef = useRef(0)
 
   useEffect(() => {
     cache.items = items
   }, [items])
 
   useEffect(() => {
-    void window.api.ai.config().then(setCfg)
+    const load = (): void => {
+      void window.api.ai.config().then(setCfg)
+    }
+    load()
+    // 从设置页填完 Key 回来时窗口会重新聚焦，顺手刷新一下
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
   }, [])
 
   const scrollDown = useCallback(() => {
@@ -209,7 +224,15 @@ export function AiChat(): JSX.Element {
         const raw = await window.api.search(kw)
         const list = cleanBundles(raw)
         if (!list.length) return `没搜到「${kw}」，建议换个更短的词再试`
-        push({ kind: 'cards', bundles: list.slice(0, 6), id: nextId() })
+        // 模型常常一部一部连着搜，同一个片子只给一次卡片；一句提问最多铺两排，剩下的靠文字列
+        const fresh = list.filter((b) => !shownRef.current.has(b.name))
+        const show = gridsRef.current < 2 ? fresh.slice(0, 6) : []
+        if (show.length) {
+          show.forEach((b) => shownRef.current.add(b.name))
+          cache.shown = [...shownRef.current]
+          gridsRef.current += 1
+          push({ kind: 'cards', bundles: show, id: nextId() })
+        }
         const first = list[0]?.items[0]
         if (first) lastRef.current = { siteId: first.siteId, vodId: first.vodId, name: list[0].name }
         return `共 ${list.length} 部，已按清晰度排序：${brief(list)}`
@@ -278,8 +301,13 @@ export function AiChat(): JSX.Element {
       const msg = text.trim()
       if (!msg || busy) return
       if (!cfg?.hasKey) {
-        setNote('先去「设置 → AI 搜剧」填 API Key')
-        return
+        // 页面可能是在填 Key 之前就挂载的，发送前再读一次配置
+        const fresh = await window.api.ai.config()
+        setCfg(fresh)
+        if (!fresh.hasKey) {
+          setNote('先去「设置 → AI 搜剧」填 API Key')
+          return
+        }
       }
       setNote('')
       setInput('')
@@ -288,6 +316,7 @@ export function AiChat(): JSX.Element {
 
       if (!historyRef.current.length) historyRef.current = [{ role: 'system', content: SYSTEM }]
       historyRef.current.push({ role: 'user', content: msg })
+      gridsRef.current = 0
 
       try {
         for (let round = 0; round < 6; round++) {
@@ -390,6 +419,8 @@ export function AiChat(): JSX.Element {
               cache.history = []
               cache.last = null
               cache.items = []
+              cache.shown = []
+              shownRef.current.clear()
               setItems([])
             }}
           >

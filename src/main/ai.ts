@@ -17,7 +17,8 @@ interface AiStore {
 }
 
 const DEFAULT_BASE = 'https://api.deepseek.com'
-const DEFAULT_MODEL = 'deepseek-chat'
+/** 实测这个 Key 的 /models 返回 deepseek-flash / deepseek-v4-pro，拿不到 chat 系列 */
+const DEFAULT_MODEL = 'deepseek-flash'
 
 const store = new JsonFile<AiStore>('ai.json', { baseUrl: DEFAULT_BASE, model: DEFAULT_MODEL, key: '' })
 
@@ -166,6 +167,31 @@ function readToolCalls(raw: unknown): AiToolCall[] {
   }).filter((c) => c.name)
 }
 
+/**
+ * 内部消息格式 → OpenAI 兼容线上格式。
+ * 官方的字段名是 tool_calls / tool_call_id，我们自己用的是驼峰，必须在这里翻译，
+ * 否则 DeepSeek 会直接 422（missing field `tool_call_id`）。
+ */
+function toWire(messages: AiTurn[]): unknown[] {
+  return messages.map((m) => {
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: m.content || '',
+        tool_calls: m.toolCalls.map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: c.args || '{}' }
+        }))
+      }
+    }
+    if (m.role === 'tool') {
+      return { role: 'tool', tool_call_id: m.toolCallId || '', content: m.content }
+    }
+    return { role: m.role, content: m.content }
+  })
+}
+
 export async function aiChat(payload: {
   messages: AiTurn[]
   tools?: unknown[]
@@ -176,7 +202,7 @@ export async function aiChat(payload: {
 
   const body: Record<string, unknown> = {
     model: s.model || DEFAULT_MODEL,
-    messages: payload.messages,
+    messages: toWire(payload.messages),
     temperature: 0.3,
     max_tokens: 1200
   }
