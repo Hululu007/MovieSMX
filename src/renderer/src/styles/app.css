@@ -4631,6 +4631,9 @@ body.mx-menu .pb-btn[data-tip]::after {
   background: transparent;
   color: rgba(255, 255, 255, 0.82);
   transition: color 150ms var(--ease), transform 150ms var(--ease);
+  /* 顶栏整条是窗口拖动区（-webkit-app-region: drag），里面的按钮必须单独声明 no-drag，
+     否则鼠标按下去只会拖窗口，click 根本到不了按钮上 */
+  -webkit-app-region: no-drag;
 }
 
 .player-back:hover {

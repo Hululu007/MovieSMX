@@ -1,5 +1,7 @@
-﻿// 缁熶竴鍥炬爣缁勪欢锛圠ucide 搴曞骇锛?4 缃戞牸锛宑urrentColor锛?// 鐢ㄦ硶锛?Icon name="play" size={18} className="..." />
-// strokeWidth 榛樿 1.75锛岄渶瑕佹洿缁?鏇寸矖鍦ㄨ皟鐢ㄥ浼?import React from 'react'
+// 统一图标组件（Lucide 底座，24 网格，currentColor）
+// 用法：<Icon name="play" size={18} className="..." />
+// strokeWidth 默认 1.75，需要更细/更粗在调用处传
+import React from 'react'
 
 export type IconName =
   | 'arrow-up'
@@ -348,8 +350,7 @@ const BODY: Record<IconName, React.ReactElement> = {
   'auto-fix': (<><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"  /></>),
   'broadcast': (<><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19" stroke="currentColor" stroke-linecap="round" /><circle cx="12" cy="12" r="2" fill="currentColor" /></>),
   'sparkle': (<><path d="M11 3.2 12.8 8.7 18.3 10.5 12.8 12.3 11 17.8 9.2 12.3 3.7 10.5 9.2 8.7z"  />
-      <path d="M17.6 14.6 18.5 17.2 21.1 18.1 18.5 19 17.6 21.6 16.7 19 14.1 18.1 16.7 17.2z"  />
-    </>),
+      <path d="M17.6 14.6 18.5 17.2 21.1 18.1 18.5 19 17.6 21.6 16.7 19 14.1 18.1 16.7 17.2z"  /></>),
   'theme': (<><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 .55.45 1 1 1h10c.55 0 1-.45 1-1V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" /></>),
   'palette': (<><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"  />
   <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"  />
@@ -391,4 +392,3 @@ export function Icon({ name, size = 16, strokeWidth = 1.75, className, style, ti
 }
 
 export default Icon
-
