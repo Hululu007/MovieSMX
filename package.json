@@ -1,6 +1,6 @@
 {
   "name": "moviesmx",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MovieSMX · 自研桌面影视播放器（搜片 / 播片 / 续播 / 弹幕 / 直播）",
   "main": "./out/main/index.js",
   "author": "SunmanXU",
