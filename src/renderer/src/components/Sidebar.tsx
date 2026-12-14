@@ -8,6 +8,7 @@ const NAV = [
   { to: '/', label: '首页', icon: 'home' as const, end: true },
   { to: '/continue', label: '继续观看', icon: 'continue' as const },
   { to: '/live', label: '电视直播', icon: 'live' as const },
+  { to: '/local', label: '本地视频', icon: 'folder' as const },
   { to: '/library', label: '收藏', icon: 'star' as const },
   { to: '/douban', label: '豆瓣', icon: 'douban' as const },
   { to: '/settings', label: '设置', icon: 'settings' as const }

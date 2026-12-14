@@ -18,6 +18,7 @@ import * as svc from './service'
 import * as ipfeed from './ipfeed'
 import { getStats, hit as statsHit } from './sourceStats'
 import { exportBackup, importBackup } from './backup'
+import { pickLocal, revealLocal, scanLocal } from './local'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -241,4 +242,9 @@ export function registerIpc(win: BrowserWindow): void {
   // ---- 数据一键导出 / 导入
   ipcMain.handle(IPC.backupExport, () => exportBackup(win))
   ipcMain.handle(IPC.backupImport, (_e, file?: string) => importBackup(win, file))
+
+  // ---- 本地视频（拖进来 / 打开文件）
+  ipcMain.handle(IPC.localOpen, () => pickLocal(win))
+  ipcMain.handle(IPC.localFolder, (_e, path: string) => scanLocal(String(path ?? '')))
+  ipcMain.handle(IPC.localReveal, (_e, path: string) => revealLocal(String(path ?? '')))
 }

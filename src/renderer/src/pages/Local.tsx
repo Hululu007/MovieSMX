@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import Artplayer from 'artplayer'
+import type { LocalFolder } from '@shared/types'
+import { Icon } from '@/components/Icon'
+import { fmtTime } from '@/lib/format'
+
+/** 最近播过的本地文件：只在渲染层存，跟着软件走、不上云 */
+interface Recent {
+  path: string
+  name: string
+  at: number
+  pos: number
+  dur: number
+}
+
+const RECENT_KEY = 'smx.localRecent'
+const VOL_KEY = 'smx.volume'
+const posKey = (p: string): string => `smx.localPos.${p}`
+
+function readRecent(): Recent[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as Recent[]
+    return Array.isArray(v) ? v.filter((r) => r && typeof r.path === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writeRecent(list: Recent[]): void {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 40)))
+  } catch {
+    /* 存不下就算了，不影响播放 */
+  }
+}
+
+function readPos(p: string): { pos: number; dur: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(posKey(p)) ?? 'null') as { pos: number; dur: number } | null
+    return v && Number.isFinite(v.pos) ? v : { pos: 0, dur: 0 }
+  } catch {
+    return { pos: 0, dur: 0 }
+  }
+}
+
+function sizeText(n: number): string {
+  if (!n) return ''
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`
+  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`
+  return `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+/**
+ * 本地视频：没有 ?p= 时是「本地视频」列表（最近播放 + 打开文件），
+ * 带 ?p=文件路径 时直接进播放器，右边是同一个文件夹里的播放列表。
+ * 拖拽入口在 DropZone，拖进来也落到这个页面。
+ */
+export function Local(): JSX.Element {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const paramPath = useMemo(() => {
+    const raw = new URLSearchParams(location.search).get('p') ?? ''
+    return raw
+  }, [location.search])
+
+  const [folder, setFolder] = useState<LocalFolder | null>(null)
+  const [index, setIndex] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [rail, setRail] = useState(true)
+  const [recent, setRecent] = useState<Recent[]>(() => readRecent())
+
+  const stageRef = useRef<HTMLDivElement>(null)
+  const artRef = useRef<Artplayer | null>(null)
+  const [started, setStarted] = useState(false)
+  const lastSave = useRef(0)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const files = folder?.files ?? []
+  const current = files[index] ?? null
+
+  /* 打开一个路径（也用于切换播放列表里的某一集） */
+  const open = useCallback(
+    async (p: string): Promise<void> => {
+      if (!p) return
+      setBusy(true)
+      setErr('')
+      try {
+        const f = await window.api.local.folder(p)
+        setFolder(f)
+        setIndex(f.ok ? f.index : 0)
+        if (!f.ok) setErr(f.error ?? '打不开这个视频')
+      } catch (e) {
+        setErr((e as Error).message || '打不开这个视频')
+      } finally {
+        setBusy(false)
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (!paramPath) {
+      setFolder(null)
+      setStarted(false)
+      return
+    }
+    void open(paramPath)
+  }, [paramPath, open])
+
+  useEffect(() => {
+    if (!paramPath) document.title = '本地视频 · MovieSMX'
+    else if (current) document.title = `${current.name} · MovieSMX`
+    return () => {
+      document.title = 'MovieSMX'
+    }
+  }, [paramPath, current])
+
+  /* 主进程把「双击进来的文件」推过来时，直接换页面 */
+  useEffect(() => {
+    return window.api.local.onOpen((p) => {
+      if (p) navigate(`/local?p=${encodeURIComponent(p)}`)
+    })
+  }, [navigate])
+
+  /* 挂播放器：换文件就整套重建，比改 url 稳（Artplayer 换源会留着上一条的错误状态） */
+  useEffect(() => {
+    const el = stageRef.current
+    if (!paramPath || !current || !el) return
+    setStarted(false)
+    Artplayer.CONTEXTMENU = false
+    const art = new Artplayer({
+      container: el,
+      url: current.url,
+      autoplay: true,
+      volume: Number(localStorage.getItem(VOL_KEY) ?? 0.8) || 0.8,
+      pip: false,
+      fullscreen: true,
+      fullscreenWeb: false,
+      setting: false,
+      hotkey: true,
+      playbackRate: true,
+      miniProgressBar: true,
+      theme: '#3b82f6',
+      lang: 'zh-CN'
+    })
+    artRef.current = art
+
+    /* 上次看到哪：离结尾不到 10 秒就当看完了，从头开始 */
+    const saved = readPos(current.path)
+    art.on('video:loadedmetadata', () => {
+      const dur = Number(art.video.duration) || 0
+      if (saved.pos > 5 && (!dur || saved.pos < dur - 10)) art.currentTime = saved.pos
+      /* 有些老片子是 MPEG-4 Part 2 / HEVC 这种 Chromium 解不了的编码：
+         元数据读得到、进度条也会走，但就是没画面。等 2 秒还没有视频尺寸就说明白。 */
+      window.setTimeout(() => {
+        if (art.video.videoWidth === 0 && !art.video.error) {
+          setErr('这个文件只出来声音、画面解不开：多半是 MPEG-4（DivX）/ H.265 这类老编码，转成 H.264 的 mp4 再放。')
+        }
+      }, 2000)
+    })
+    art.on('video:playing', () => setStarted(true))
+    art.on('video:canplay', () => setStarted(true))
+    art.on('video:error', () => setErr('这个文件打不开：格式不受支持，或者文件损坏'))
+    art.on('volumeChange', () => {
+      try {
+        localStorage.setItem(VOL_KEY, String(art.volume ?? 0.8))
+      } catch {
+        /* ignore */
+      }
+    })
+    const remember = (force = false): void => {
+      const { currentTime, duration } = art.video
+      if (!Number.isFinite(currentTime) || currentTime < 1) return
+      const now = Date.now()
+      if (!force && now - lastSave.current < 5000) return
+      lastSave.current = now
+      const dur = Number.isFinite(duration) ? Math.floor(duration) : 0
+      try {
+        localStorage.setItem(posKey(current.path), JSON.stringify({ pos: Math.floor(currentTime), dur }))
+      } catch {
+        /* ignore */
+      }
+      const next: Recent = {
+        path: current.path,
+        name: current.name,
+        at: now,
+        pos: Math.floor(currentTime),
+        dur
+      }
+      setRecent((prev) => {
+        const list = [next, ...prev.filter((r) => r.path !== next.path)].slice(0, 40)
+        writeRecent(list)
+        return list
+      })
+    }
+    art.on('video:timeupdate', () => remember())
+    art.on('video:pause', () => remember(true))
+    art.on('video:ended', () => {
+      remember(true)
+      if (index < files.length - 1) {
+        // 播完自动下一个，本地连续看剧就是这个体验
+        const nextFile = files[index + 1]
+        navigate(`/local?p=${encodeURIComponent(nextFile.path)}`)
+      }
+    })
+
+    return () => {
+      art.destroy(false)
+      artRef.current = null
+    }
+    // current 变了才重建
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.path, paramPath])
+
+  /* 播放列表把当前项滚进视野 */
+  useEffect(() => {
+    const box = listRef.current
+    const hit = box?.querySelector<HTMLElement>('.lp-item.on')
+    if (box && hit) hit.scrollIntoView({ block: 'nearest' })
+  }, [index, files.length])
+
+  const pick = (p: string): void => {
+    navigate(`/local?p=${encodeURIComponent(p)}`)
+  }
+
+  const openDialog = async (): Promise<void> => {
+    const f = await window.api.local.open()
+    if (!f) return
+    if (!f.ok || !f.current) {
+      setErr(f.error ?? '这个文件打不开')
+      return
+    }
+    pick(f.current.path)
+  }
+
+  const dropRecent = (p: string): void => {
+    const list = recent.filter((r) => r.path !== p)
+    setRecent(list)
+    writeRecent(list)
+    try {
+      localStorage.removeItem(posKey(p))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /* ------------------------------- 列表页 ------------------------------- */
+  if (!paramPath) {
+    return (
+      <div className="page">
+        <div className="cat-bar">
+          <h2 className="page-title">本地视频</h2>
+          <div className="cat-tools">
+            {recent.length ? <span className="cat-count">{recent.length} 个</span> : null}
+            <button type="button" className="btn btn-sm" onClick={() => void openDialog()}>
+              <Icon name="folder" size={14} /> 打开文件
+            </button>
+          </div>
+        </div>
+
+        <div className="local-hint">
+          把视频文件拖进窗口就能播；同目录的片子会自动排成播放列表，看到哪下次接着看。
+        </div>
+
+        {recent.length ? (
+          <div className="local-list">
+            {recent.map((r) => {
+              const pct = r.dur > 0 ? Math.min(100, Math.round((r.pos / r.dur) * 100)) : 0
+              return (
+                <div className="local-row" key={r.path}>
+                  <button type="button" className="local-main" onClick={() => pick(r.path)}>
+                    <span className="local-ic">
+                      <Icon name="play" size={14} />
+                    </span>
+                    <span className="local-meta">
+                      <span className="local-name" title={r.path}>
+                        {r.name}
+                      </span>
+                      <span className="local-sub">
+                        {r.dur ? `${fmtTime(r.pos)} / ${fmtTime(r.dur)}` : '看到 ' + fmtTime(r.pos)}
+                        {pct ? ` · ${pct}%` : ''}
+                      </span>
+                    </span>
+                  </button>
+                  <div className="local-tools">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="在文件夹中显示"
+                      onClick={() => void window.api.local.reveal(r.path)}
+                    >
+                      定位
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="从列表里去掉（不删文件）"
+                      onClick={() => dropRecent(r.path)}
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="empty-tip">
+            还没有播过本地视频。点右上角「打开文件」，或者直接把视频拖进窗口。
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  /* ------------------------------- 播放页 ------------------------------- */
+  return (
+    <div className={`local-page${rail ? ' with-rail' : ''}`}>
+      <div className="local-stage" ref={stageRef} />
+      <div className="local-top">
+        <button
+          type="button"
+          className="lb-btn"
+          title="返回本地视频列表"
+          onClick={() => navigate('/local')}
+        >
+          <Icon name="left" size={18} />
+        </button>
+        <div className="local-title">
+          <div className="local-title-main">{current?.name ?? (busy ? '正在打开…' : '本地视频')}</div>
+          <div className="local-title-sub">
+            {folder?.dir ?? ''}
+            {current ? ` · ${sizeText(current.size)}` : ''}
+            {files.length > 1 ? ` · 第 ${index + 1}/${files.length} 个` : ''}
+          </div>
+        </div>
+        <div className="local-actions">
+          <button type="button" className="lb-btn" title="打开别的视频" onClick={() => void openDialog()}>
+            <Icon name="folder" size={17} />
+          </button>
+          <button
+            type="button"
+            className="lb-btn"
+            title="在文件夹中显示"
+            onClick={() => current && void window.api.local.reveal(current.path)}
+          >
+            <Icon name="layers" size={17} />
+          </button>
+          <button
+            type="button"
+            className={`lb-btn${rail ? ' on' : ''}`}
+            title="播放列表"
+            onClick={() => setRail((v) => !v)}
+          >
+            <Icon name="list" size={17} />
+          </button>
+        </div>
+      </div>
+
+      {!started && !err ? (
+        <div className="local-loading">
+          <div className="local-loading-card">{busy ? '正在打开…' : '正在加载本地文件…'}</div>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="local-loading">
+          <div className="local-loading-card err">
+            <div>{err}</div>
+            <div className="local-err-tip">mp4 / mov / webm 最稳；mkv、avi、rmvb 这类要看内部编码，放不了就换个文件。</div>
+          </div>
+        </div>
+      ) : null}
+
+      {rail && files.length ? (
+        <aside className="local-rail">
+          <div className="local-rail-head">
+            <span>播放列表</span>
+            <span className="local-rail-count">{files.length}</span>
+          </div>
+          <div className="local-rail-list" ref={listRef}>
+            {files.map((f, i) => (
+              <button
+                type="button"
+                key={f.path}
+                className={`lp-item${i === index ? ' on' : ''}`}
+                title={f.path}
+                onClick={() => pick(f.path)}
+              >
+                <span className="lp-idx">{String(i + 1).padStart(2, '0')}</span>
+                <span className="lp-name">{f.name}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      ) : null}
+    </div>
+  )
+}

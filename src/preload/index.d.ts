@@ -15,6 +15,7 @@ import type {
   CatKey,
   HomeSection,
   LiveGroup,
+  LocalFolder,
   PlayPayload,
   RatingHint,
   ReleaseList,
@@ -113,6 +114,16 @@ declare global {
         export: () => Promise<BackupResult>
         /** 不传路径就弹选择框，传了直接按这个文件还原 */
         import: (file?: string) => Promise<BackupResult>
+      }
+      /** 本地视频：拖进来 / 打开文件 / 同目录播放列表 */
+      local: {
+        open: () => Promise<LocalFolder | null>
+        folder: (path: string) => Promise<LocalFolder>
+        reveal: (path: string) => Promise<void>
+        /** 拖文件进来时取真实磁盘路径 */
+        pathOf: (file: File) => string
+        /** 双击视频文件 / 右键「用 MovieSMX 打开」 */
+        onOpen: (fn: (path: string) => void) => () => void
       }
       update: {
         check: () => Promise<UpdateInfo>

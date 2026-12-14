@@ -1,9 +1,10 @@
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { IPC } from '@shared/types'
 import { registerIpc, isPlayMode } from './ipc'
 import { installImageCache, registerImageScheme } from './covers'
+import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
 import { ensureDanmakuService } from './danmakuService'
 import { migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from './service'
 import * as meta from './meta'
@@ -15,6 +16,8 @@ let quitting = false
 
 // 自定义图片协议必须在 app ready 之前登记
 registerImageScheme()
+// 本地视频协议（拖进来的 mp4 走它播放，自带 Range 支持）
+registerLocalScheme()
 
 /**
  * 缓存和单实例锁都放进自己的 data\profile，
@@ -145,6 +148,15 @@ function createTray(): void {
   console.log('[tray] ready', iconPath)
 }
 
+/** 双击视频文件 / 右键「用 MovieSMX 打开」时，命令行里带的就是它 */
+function fileArgOf(argv: string[]): string {
+  for (const a of argv.slice(1)) {
+    if (!a || a.startsWith('-')) continue
+    if (isVideoFile(a) && existsSync(a)) return a
+  }
+  return ''
+}
+
 function createWindow(): void {
   // 上次的位置和大小；屏幕拔掉/分辨率变了就退回默认，别开到屏幕外
   const saved = winState().get()
@@ -185,6 +197,9 @@ function createWindow(): void {
     // 启动就把五个榜单的第一页铺进缓存，切哪个分类都是秒出；顺带把这一页的评分排队查好
     setTimeout(() => {
       if (!win || win.isDestroyed()) return
+      // 命令行带进来的视频（双击 mp4 / 右键打开）：界面起来后直接播它
+      const boot = fileArgOf(process.argv)
+      if (boot && win) win.webContents.send(IPC.localOpenPath, boot)
       void warmFeeds((items) => {
         meta.metaWarm(
           items.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' })),
@@ -268,16 +283,20 @@ if (!gotLock) {
   app.quit()
 } else {
   // 再点一次图标就把已有窗口叫到前面，而不是开第二个（两个实例会抢同一个数据文件）
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
     if (!win) return
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
+    // 已经开着的时候再双击一个视频：把新文件丢给界面播，而不是开第二个窗口
+    const next = fileArgOf(argv)
+    if (next && !win.isDestroyed()) win.webContents.send(IPC.localOpenPath, next)
   })
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.smx.moviesmx')
     installImageCache()
+    installLocalFiles()
     migrateOnce()
     repairLocalSubs()
     seedPreset()

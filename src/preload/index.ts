@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '@shared/types'
 
 const api = {
@@ -81,6 +81,28 @@ const api = {
     export: () => ipcRenderer.invoke(IPC.backupExport),
     /** 不传路径就弹选择框；传了就按这个文件还原（方便从别处直接塞进来） */
     import: (file?: string) => ipcRenderer.invoke(IPC.backupImport, file)
+  },
+  /** 本地视频：拖进来 / 打开文件 / 同目录播放列表 */
+  local: {
+    /** 弹系统选择框，返回同目录播放列表 */
+    open: () => ipcRenderer.invoke(IPC.localOpen),
+    /** 给一个文件或文件夹路径，扫出同目录的视频列表 */
+    folder: (path: string) => ipcRenderer.invoke(IPC.localFolder, path),
+    reveal: (path: string) => ipcRenderer.invoke(IPC.localReveal, path),
+    /** 拖文件进来时拿真实磁盘路径（渲染层只有 File 对象，拿不到路径） */
+    pathOf: (file: File): string => {
+      try {
+        return webUtils.getPathForFile(file)
+      } catch {
+        return ''
+      }
+    },
+    /** 双击视频文件 / 右键打开：主进程把路径推过来 */
+    onOpen: (fn: (path: string) => void) => {
+      const handler = (_e: unknown, p: string): void => fn(p)
+      ipcRenderer.on(IPC.localOpenPath, handler)
+      return () => ipcRenderer.off(IPC.localOpenPath, handler)
+    }
   },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),

@@ -429,6 +429,27 @@ export interface ReleaseList {
 
 export type ReleaseRepo = 'pc' | 'phone' | 'pad'
 
+/** 本地视频：拖进软件、或者从「打开文件」选的 */
+export interface LocalVideo {
+  path: string
+  name: string
+  size: number
+  mtime: number
+  /** 播放器用的 mxfile:// 地址 */
+  url: string
+}
+
+/** 一次本地打开的结果：当前项 + 同目录的播放列表 */
+export interface LocalFolder {
+  ok: boolean
+  error?: string
+  dir: string
+  files: LocalVideo[]
+  /** 当前项在 files 里的下标，-1 表示没有 */
+  index: number
+  current: LocalVideo | null
+}
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -498,5 +519,11 @@ export const IPC = {
   statsHit: 'stats:hit',
   /** 数据一键导出 / 导入 */
   backupExport: 'backup:export',
-  backupImport: 'backup:import'
+  backupImport: 'backup:import',
+  /** 本地视频：打开对话框 / 扫同目录播放列表 / 在文件夹中显示 */
+  localOpen: 'local:open',
+  localFolder: 'local:folder',
+  localReveal: 'local:reveal',
+  /** 主进程把「双击进来的文件」推给界面 */
+  localOpenPath: 'local:open-path'
 } as const

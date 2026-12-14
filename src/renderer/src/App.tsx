@@ -4,6 +4,7 @@ import { Sidebar } from '@/components/Sidebar'
 import { TopBar } from '@/components/TopBar'
 import { WinBar } from '@/components/WinBar'
 import { CloseConfirm } from '@/components/CloseConfirm'
+import { DropZone } from '@/components/DropZone'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Detail } from '@/pages/Detail'
 import { Douban } from '@/pages/Douban'
@@ -11,6 +12,7 @@ import { Categories, warmCategoryFeeds } from '@/pages/Categories'
 import { Continue } from '@/pages/Continue'
 import { Library } from '@/pages/Library'
 import { Live } from '@/pages/Live'
+import { Local } from '@/pages/Local'
 import { Player } from '@/pages/Player'
 import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
@@ -21,6 +23,10 @@ function Layout(): JSX.Element {
   const navigate = useNavigate()
   const toastText = useStore((s) => s.toast)
   const inPlayer = /^\/play\//.test(location.pathname)
+  /* 本地视频播放中也是满屏画面：?p= 有值就按播放态处理，侧栏和顶栏让位 */
+  const inLocalPlay =
+    location.pathname === '/local' && Boolean(new URLSearchParams(location.search).get('p'))
+  const bare = inPlayer || inLocalPlay
 
   // 开机就把五个分类的首屏摸进内存，切过去不用等
   useEffect(() => {
@@ -44,16 +50,16 @@ function Layout(): JSX.Element {
   // 换页回到顶部：.app-content 是同一个滚动容器，不重置的话
   // 新页面一进来就停在上一页滚到的位置，看着像一片空白没内容
   useEffect(() => {
-    if (inPlayer) return
+    if (bare) return
     const el = document.querySelector('.app-content')
     if (el) el.scrollTop = 0
-  }, [location.pathname, inPlayer])
+  }, [location.pathname, location.search, bare])
 
   return (
-    <div className={`app${inPlayer ? ' app-player' : ''}`}>
-      {!inPlayer ? <Sidebar /> : null}
+    <div className={`app${bare ? ' app-player' : ''}`}>
+      {!bare ? <Sidebar /> : null}
       <main className="app-main">
-        {!inPlayer ? <TopBar /> : null}
+        {!bare ? <TopBar /> : null}
         <div className="app-content">
           <ErrorBoundary resetKey={location.pathname + location.search}>
             <Routes>
@@ -64,6 +70,7 @@ function Layout(): JSX.Element {
               <Route path="/detail/:siteId/:vodId" element={<Detail />} />
               <Route path="/play/:siteId/:vodId/:line/:ep" element={<Player />} />
               <Route path="/live" element={<Live />} />
+              <Route path="/local" element={<Local />} />
               <Route path="/library" element={<Library />} />
               <Route path="/douban" element={<Douban />} />
               <Route path="/settings" element={<Settings />} />
@@ -73,6 +80,7 @@ function Layout(): JSX.Element {
       </main>
       <WinBar />
       <CloseConfirm />
+      <DropZone />
       {toastText ? <div className="toast">{toastText}</div> : null}
     </div>
   )
