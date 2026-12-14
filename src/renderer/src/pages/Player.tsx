@@ -953,6 +953,24 @@ export function Player(): JSX.Element {
       recordHealth(siteId, true, Date.now() - t0)
     }
 
+    /*
+     * 「真的在放了」的判断：有画面、进度在走。
+     * 慢源经常这样——看门狗 12 秒先判了死刑（或者分片报了错），可再过一两秒它自己就好了，
+     * 画面明明白白在放，底下却挂着一条红字「这个源加载不出画面」，看着就像软件坏了。
+     * 所以每次确认在放，都把报错收掉；反过来，真要报错前也先看一眼是不是已经在放了。
+     */
+    const playingNow = (): boolean => {
+      const v = art?.video
+      // 只认「有画面 + 播过半秒」，不要求正在播：用户按下暂停时也不该把真报错留着
+      return Boolean(v && v.readyState >= 2 && v.currentTime > 0.5 && v.videoWidth > 0)
+    }
+    const clearFail = (): void => {
+      if (!playingNow()) return
+      setError((prev) => (prev ? '' : prev))
+      setHint('')
+      setSwapNote('')
+    }
+
     /* 系统媒体中心那边的进度条：只有「系统媒体控制」开了才写，否则一层多余 IPC 都不做 */
     const pushPosition = (): void => {
       if (settingsRef.current.mediaSession !== true) return
@@ -1039,8 +1057,10 @@ export function Player(): JSX.Element {
       art.on('video:timeupdate', () => save())
       art.on('video:pause', () => save(true))
       art.on('video:error', () => {
+        // 已经在放了就别报错：HLS 掉一两片会自己补上，这时候弹红字纯属吓人
+        if (playingNow()) return
         void tryAutoSwap('本集视频加载失败').then((swapped) => {
-          if (!swapped) setError('视频加载失败：地址可能失效、需要 Referer，或者需要解析接口')
+          if (!swapped && alive && !playingNow()) setError('视频加载失败：地址可能失效、需要 Referer，或者需要解析接口')
         })
       })
       art.on('volumeChange', () => {
@@ -1086,7 +1106,7 @@ export function Player(): JSX.Element {
             return
           }
           void tryAutoSwap('片源一直转圈出不来画面').then((swapped) => {
-            if (!swapped && alive) setError('这个源一直加载不出画面，换个片源试试')
+            if (!swapped && alive && !playingNow()) setError('这个源一直加载不出画面，换个片源试试')
           })
         }, 12000)
       }
@@ -1107,12 +1127,14 @@ export function Player(): JSX.Element {
         stopWatchdog()
         markPlaying()
         setStarted(true)
+        clearFail()
         logOk()
       })
       art.on('video:timeupdate', () => {
         stopWatchdog()
         markPlaying()
         setStarted(true)
+        clearFail()
         logOk()
         pushPosition()
       })
@@ -1121,6 +1143,7 @@ export function Player(): JSX.Element {
         stopWatchdog()
         if ((art?.video.readyState ?? 0) >= 3) {
           setStarted(true)
+          clearFail()
           logOk()
         }
       })
