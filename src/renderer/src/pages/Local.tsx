@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import type { LocalFolder, LocalVideo } from '@shared/types'
@@ -73,6 +73,7 @@ export function Local(): JSX.Element {
   const [recent, setRecent] = useState<Recent[]>(() => readRecent())
   /* 播放列表右键菜单 / 就地改名 / 一次性提示 */
   const [menu, setMenu] = useState<{ x: number; y: number; i: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const [rename, setRename] = useState<{ i: number; value: string } | null>(null)
   const [tip, setTip] = useState('')
   const tipTimer = useRef(0)
@@ -384,6 +385,24 @@ export function Local(): JSX.Element {
     setRename(null)
   }, [rail])
 
+  /* 真弹出来量一次高度，超出窗口就贴回去（菜单高度随内容变，靠常量估不准） */
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const pad = 8
+    const r = el.getBoundingClientRect()
+    let dx = 0
+    let dy = 0
+    if (r.bottom > window.innerHeight - pad) dy = window.innerHeight - pad - r.bottom
+    if (r.right > window.innerWidth - pad) dx = window.innerWidth - pad - r.right
+    if (r.top + dy < pad) dy = pad - r.top
+    if (r.left + dx < pad) dx = pad - r.left
+    if (dx || dy) {
+      el.style.left = `${r.left + dx}px`
+      el.style.top = `${r.top + dy}px`
+    }
+  }, [menu])
+
   const openDialog = async (): Promise<void> => {
     const f = await window.api.local.open()
     if (!f) return
@@ -659,6 +678,7 @@ export function Local(): JSX.Element {
             }}
           />
           <div
+            ref={menuRef}
             className="lm-menu"
             style={{ left: menu.x, top: menu.y }}
             onMouseDown={(e) => e.stopPropagation()}
