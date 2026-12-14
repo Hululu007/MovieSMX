@@ -3,9 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
 import { fmtTime } from '@/lib/format'
-import type { DlTask } from '@shared/types'
-import { CtxMenu } from './CtxMenu'
-import type { CtxItem } from './CtxMenu'
+import { DlControls } from './DlControls'
 
 /*
  * 底部控制条：整条自己画，不再往 Artplayer 的控制条里塞按钮。
@@ -70,139 +68,6 @@ const GEAR_PATH =
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const
 const fmtRate = (r: number): string => `${Number.isInteger(r) ? r.toFixed(1) : String(r)}×`
 
-/**
- * 下载进度：坐在下载按钮左边。
- * 点了下载之后这里直接看百分比，右键弹菜单（跳文件夹、暂停、取消、复制路径）。
- * 队列状态主进程会一直推，这里再挂一个 3 秒的兜底轮询，防止偶发丢事件。
- */
-function DlBadge(p: { title?: string; ep?: string; onOpenList: () => void }): JSX.Element | null {
-  const [task, setTask] = useState<DlTask | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-
-  useEffect(() => {
-    if (!p.title) {
-      setTask(null)
-      return
-    }
-    let alive = true
-    const pick = (tasks: DlTask[]): DlTask | null => {
-      const same = tasks.filter((t) => t.title === p.title)
-      if (!same.length) return null
-      const ep = p.ep ?? ''
-      const exact = same.find((t) => (t.ep ?? '') === ep)
-      if (exact) return exact
-      // 单集片库把「正片」存成空串，这边按播放页的集名兜一下
-      const loose = same.find((t) => !t.ep && (!ep || ep === '正片'))
-      return loose ?? (same.length === 1 ? same[0] : null)
-    }
-    const pull = (): void => {
-      void window.api.dl
-        .list()
-        .then((s) => {
-          if (alive) setTask(pick(s.tasks))
-        })
-        .catch(() => {
-          /* 队列还没起来，下一拍再说 */
-        })
-    }
-    pull()
-    const off = window.api.dl.onState((s) => {
-      if (!alive) return
-      const snap = s as { tasks?: DlTask[] } | null
-      if (snap?.tasks) setTask(pick(snap.tasks))
-    })
-    const timer = window.setInterval(pull, 3000)
-    return () => {
-      alive = false
-      off()
-      window.clearInterval(timer)
-    }
-  }, [p.title, p.ep])
-
-  if (!task) return null
-
-  const pct =
-    task.status === 'done'
-      ? 100
-      : task.segTotal > 0
-        ? Math.min(99, Math.round((task.segDone / task.segTotal) * 100))
-        : task.total > 0
-          ? Math.min(99, Math.round((task.done / task.total) * 100))
-          : 0
-  const text =
-    task.status === 'done'
-      ? '已下载'
-      : task.status === 'pause'
-        ? '已暂停'
-        : task.status === 'error'
-          ? '下载失败'
-          : task.status === 'wait'
-            ? '排队中'
-            : `${pct}%`
-  const doneFile = task.status === 'done' && task.file ? task.file : ''
-
-  const items: CtxItem[] = [
-    {
-      label: doneFile ? '在文件夹中显示' : '打开下载文件夹',
-      onClick: () => void window.api.dl.reveal(doneFile ? task.id : '')
-    },
-    ...(doneFile
-      ? [{ label: '复制文件路径', onClick: () => void navigator.clipboard.writeText(doneFile) }]
-      : []),
-    ...(task.status === 'run' || task.status === 'wait'
-      ? [{ label: '暂停下载', onClick: () => void window.api.dl.pause(task.id) }]
-      : []),
-    ...(task.status === 'pause' ? [{ label: '继续下载', onClick: () => void window.api.dl.resume(task.id) }] : []),
-    ...(task.status === 'error' || task.status === 'cancel'
-      ? [{ label: '重新下载', onClick: () => void window.api.dl.retry(task.id) }]
-      : []),
-    ...(task.status === 'run' || task.status === 'wait' || task.status === 'pause'
-      ? [
-          {
-            label: '取消下载',
-            danger: true,
-            onClick: () => {
-              void window.api.dl.cancel(task.id)
-              window.setTimeout(() => {
-                void window.api.dl.remove(task.id)
-                setTask(null)
-              }, 400)
-            }
-          }
-        ]
-      : []),
-    { label: '打开下载列表', onClick: p.onOpenList }
-  ]
-
-  return (
-    <>
-      <button
-        type="button"
-        className={`pb-btn pb-dlchip is-${task.status}`}
-        onClick={p.onOpenList}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          // 菜单摆在进度块上方偏左，别把自己盖住（底栏就在窗口最底下，只能往上弹）
-          const rect = e.currentTarget.getBoundingClientRect()
-          setMenu({
-            x: Math.round(rect.left - 110),
-            y: Math.round(rect.top - (items.length * 34 + 10) - 8)
-          })
-        }}
-        {...{ 'data-tip': task.status === 'run' ? `下载中 ${pct}%` : text }}
-      >
-        <span>{text}</span>
-        {task.status === 'run' || task.status === 'wait' || task.status === 'pause' ? (
-          <i>
-            <b style={{ width: `${pct}%` }} />
-          </i>
-        ) : null}
-      </button>
-      {menu ? <CtxMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} /> : null}
-    </>
-  )
-}
 
 export interface PlayerBarProps {
   art: Artplayer | null
@@ -229,8 +94,10 @@ export interface PlayerBarProps {
   /** 当前在播的片名/集名：用来对上队列里的那一条，好把进度显示在下载按钮左边 */
   dlTitle?: string
   dlEp?: string
-  /** 点进度块跳到下载页 */
+  /** 点进度块右键菜单里的「打开下载列表」 */
   onOpenDl?: () => void
+  /** 下载按钮切换状态时给用户一句话提示 */
+  onNotice?: (text: string) => void
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -502,25 +369,14 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
         <span className="pb-grow" />
 
-        {p.onOpenEp ? (
-          <button
-            type="button"
-            className={`pb-btn pb-ep${p.epOpen ? ' is-on' : ''}`}
-            onClick={p.onOpenEp}
-            {...tip('选集')}
-          >
-            <Glyph name="layers" size={16} weight={1.7} />
-            <span>选集</span>
-          </button>
-        ) : null}
-
         {p.onDownload ? (
-          <>
-            <DlBadge title={p.dlTitle} ep={p.dlEp} onOpenList={() => p.onOpenDl?.()} />
-            <button type="button" className="pb-btn pb-dl" onClick={p.onDownload} {...tip('下载这一集')}>
-              <Glyph name="down" size={18} weight={1.8} />
-            </button>
-          </>
+          <DlControls
+            title={p.dlTitle}
+            ep={p.dlEp}
+            onAdd={p.onDownload}
+            onNotice={p.onNotice}
+            onOpenList={() => p.onOpenDl?.()}
+          />
         ) : null}
 
         {p.onToggleDm ? (
@@ -595,6 +451,19 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         >
           {fmtRate(rate)}
         </button>
+
+        {/* 选集挨着全屏放最右边，下载在最左边，中间是弹幕那几个 */}
+        {p.onOpenEp ? (
+          <button
+            type="button"
+            className={`pb-btn pb-ep${p.epOpen ? ' is-on' : ''}`}
+            onClick={p.onOpenEp}
+            {...tip('选集')}
+          >
+            <Glyph name="layers" size={16} weight={1.7} />
+            <span>选集</span>
+          </button>
+        ) : null}
 
         <button
           type="button"

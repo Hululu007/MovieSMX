@@ -6388,7 +6388,8 @@ body.mx-idle .local-top {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  cursor: pointer;
+  cursor: default;
+  user-select: none;
   transition: background 0.15s ease, color 0.15s ease;
 }
 

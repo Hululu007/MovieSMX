@@ -169,15 +169,26 @@ function targetFile(task: DlTask, patch: Partial<DlTask> = {}): string {
 export async function dlAdd(req: DlRequest): Promise<{ added: number; ids: string[] }> {
   if (!store.dir) store.dir = defaultDir()
   const ids: string[] = []
+ /** 真正新建的任务数（命中重复的老任务不算） */
+  let created = 0
   const title = sanitize(req.title) || '未命名'
   for (const ep of req.episodes ?? []) {
     if (!ep || !ep.url) continue
+    const epName = req.episodes.length > 1 ? sanitize(ep.name) : sanitize(ep.name) === '正片' ? '' : sanitize(ep.name)
+    // 同一部同一集已经有任务了就不再建——连点几下下载也只留一条
+    const dup = store.tasks.find(
+      (t) => t.title === title && (t.ep ?? '') === epName && t.status !== 'done' && t.status !== 'error'
+    )
+    if (dup) {
+      ids.push(dup.id)
+      continue
+    }
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
     const t: DlTask = {
       id,
       title,
       year: sanitize(req.year ?? ''),
-      ep: req.episodes.length > 1 ? sanitize(ep.name) : sanitize(ep.name) === '正片' ? '' : sanitize(ep.name),
+      ep: epName,
       url: ep.url,
       referer: req.referer,
       status: 'wait',
@@ -191,11 +202,12 @@ export async function dlAdd(req: DlRequest): Promise<{ added: number; ids: strin
     }
     store.tasks.unshift(t)
     ids.push(id)
+    created += 1
   }
   save()
   push(true)
   pump()
-  return { added: ids.length, ids }
+  return { added: created, ids }
 }
 
 export function dlPause(id: string): void {
@@ -683,4 +695,5 @@ export function initDownloads(): void {
     }, 3000)
   }
 }
+
 

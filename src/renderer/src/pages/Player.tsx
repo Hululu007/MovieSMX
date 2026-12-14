@@ -262,6 +262,13 @@ export function Player(): JSX.Element {
     }
   }, [payload?.siteApi])
 
+  /** 底栏/下载控件的一句话提示，4 秒后自己消失 */
+  const showDlTip = useCallback((text: string): void => {
+    setDlTip(text)
+    window.clearTimeout(dlTipTimer.current)
+    dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
+  }, [])
+
   const startDownload = useCallback(
     async (eps: { name: string; url: string }[]): Promise<void> => {
       const list = eps.filter((e) => e && e.url)
@@ -274,17 +281,15 @@ export function Player(): JSX.Element {
           episodes: list
         })
         if (r?.added) {
-          setDlTip(`已加入下载：${r.added} 集，去左边「下载」看进度`)
-          window.clearTimeout(dlTipTimer.current)
-          dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
+          showDlTip(`已加入下载：${r.added} 集，去左边「下载」看进度`)
+        } else {
+          showDlTip('这一集已经在下载队列里了')
         }
       } catch (e) {
-        setDlTip(`加下载失败：${String((e as Error).message ?? e)}`)
-        window.clearTimeout(dlTipTimer.current)
-        dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
+        showDlTip(`加下载失败：${String((e as Error).message ?? e)}`)
       }
     },
-    [detail?.name, detail?.year, nameFromUrl, refererOf]
+    [detail?.name, detail?.year, nameFromUrl, refererOf, showDlTip]
   )
 
   /** 换线路 / 换片就把勾选清掉，别带着上一部片的序号下错集 */
@@ -1356,6 +1361,7 @@ export function Player(): JSX.Element {
         dlTitle={detail?.name ?? nameFromUrl ?? ''}
         dlEp={episode?.name ?? ''}
         onOpenDl={() => navigate('/downloads')}
+        onNotice={showDlTip}
       />
 
       <div className="player-top">
