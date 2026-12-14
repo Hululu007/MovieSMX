@@ -1486,6 +1486,13 @@ body.mx-idle .player-bar {
   pointer-events: none;
 }
 
+/* 倍速菜单长在底栏里，底栏隐了菜单就成了一张看不见也点不动的图。
+   菜单开着就让底栏留着，只收画面上别的。 */
+body.mx-idle .player-bar.is-rate-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 /*
  * 勾了「在画面下方留一条独立黑条」才出现：
  * 这条从「浮在画面上的透明层」变成贴底的实心黑条，窗口由 JS 往下加高这一块，
@@ -5306,11 +5313,13 @@ body.mx-menu .pb-btn[data-tip]::after {
   left: 0;
   right: 0;
   height: 54px;
-  z-index: 3;
+  /* Artplayer 自己的 .art-video 带 z-index:10，顶栏必须压过它，否则整条栏都点不动 */
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px 0 10px;
+  /* 右边 174px 是窗口按钮的地盘（最小化/最大化/关闭在 z 60），不躲开会把三个按钮盖死 */
+  padding: 0 182px 0 10px;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0));
   opacity: 1;
   transition: opacity 200ms var(--ease), transform 200ms var(--ease);
@@ -5379,7 +5388,7 @@ body.mx-idle .local-top {
 .local-loading {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 25;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -5409,11 +5418,12 @@ body.mx-idle .local-top {
 
 .local-rail {
   position: absolute;
-  top: 0;
+  /* 顶部让开窗口按钮那一条，不然「播放列表」表头被最小化/关闭盖住 */
+  top: 56px;
   right: 0;
   bottom: 0;
   width: 268px;
-  z-index: 3;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   background: rgba(9, 11, 15, 0.94);

@@ -456,6 +456,12 @@ export function Player(): JSX.Element {
       )
     }
     const hide = (): void => {
+      /* 倍速菜单是挂底栏里的子节点，底栏一淡出菜单就跟着看不见、也点不动了。
+         菜单开着就当还在操作，别收。 */
+      if (document.querySelector('.player-bar.is-rate-open')) {
+        timer = window.setTimeout(hide, 800)
+        return
+      }
       if (overUi()) {
         timer = window.setTimeout(hide, 800)
         return

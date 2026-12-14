@@ -124,6 +124,13 @@ export function Local(): JSX.Element {
     })
   }, [navigate])
 
+  /* 在线播放页靠 body.mx-idle 收顶栏；本地页不参与这套计时，
+     但从那边退出来时可能带着这个 class，顶栏会一直是隐身且点不动的状态。
+     进本地页先把它摘掉。 */
+  useEffect(() => {
+    document.body.classList.remove('mx-idle')
+  }, [paramPath])
+
   /* 挂播放器：换文件就整套重建，比改 url 稳（Artplayer 换源会留着上一条的错误状态） */
   useEffect(() => {
     const el = stageRef.current
