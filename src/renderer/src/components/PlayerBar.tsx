@@ -36,6 +36,9 @@ const GLYPH = {
     '<path d="M5.2 5.5h13.6" stroke-width="2.4"/><rect x="5.2" y="10.1" width="13.6" height="7.7" rx="1.7" fill="currentColor" stroke="none"/>',
   full: '<path d="M4 9V5.4A1.4 1.4 0 0 1 5.4 4H9"/><path d="M15 4h3.6A1.4 1.4 0 0 1 20 5.4V9"/><path d="M20 15v3.6a1.4 1.4 0 0 1-1.4 1.4H15"/><path d="M9 20H5.4A1.4 1.4 0 0 1 4 18.6V15"/>',
   down: '<path d="M12 4v11"/><path d="m7 11.5 5 5 5-5"/><path d="M5 20h14"/>',
+  /** 快进 80 秒：一圈顺时针箭头绕着一个「80」 */
+  fwd80:
+    '<path d="M20.7 8.6A9.3 9.3 0 1 1 15.2 3.06" style="fill:none" stroke-width="1.3"/><path d="M12.8 3.79 15.2 3.06 13.8 0.97" style="fill:none" stroke-width="1.3"/><text x="12" y="15.4" text-anchor="middle" font-size="9.4" font-weight="700" font-family="Arial, Helvetica, sans-serif" letter-spacing="-0.7" style="fill:currentColor;stroke:none">80</text>',
   fullExit:
     '<path d="M9 4v3.6A1.4 1.4 0 0 1 7.6 9H4"/><path d="M20 9h-3.6A1.4 1.4 0 0 1 15 7.6V4"/><path d="M15 20v-3.6a1.4 1.4 0 0 1 1.4-1.4H20"/><path d="M4 15h3.6A1.4 1.4 0 0 1 9 16.4V20"/>'
 } as const
@@ -165,6 +168,14 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   const ratio = dur > 0 ? Math.min(1, Math.max(0, time / dur)) : 0
   const playable = dur > 0
+
+  /** 相对当前位置跳一段（快进 80 秒用），到头就停在片尾 */
+  const skip = (sec: number): void => {
+    if (!art) return
+    const total = dur > 0 ? dur : art.duration || 0
+    const next = art.currentTime + sec
+    art.currentTime = total > 0 ? Math.min(total - 0.2, Math.max(0, next)) : Math.max(0, next)
+  }
 
   const seekTo = (clientX: number, commit: boolean): number => {
     const el = trackRef.current
@@ -327,6 +338,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <Glyph name="next" size={19} weight={1.9} />
         </button>
 
+        {/* 快进 80 秒：掐片头片尾用，一次跳一段 */}
+        <button type="button" className="pb-btn pb-fwd80" onClick={() => skip(80)} {...tip('快进 80 秒')}>
+          <Glyph name="fwd80" size={22} weight={1.6} />
+        </button>
+
         <div className="pb-vol">
           <button
             type="button"
@@ -347,15 +363,24 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             <Glyph name={volIcon} size={19} weight={1.8} />
           </button>
           <div className="pb-vol-slide">
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={Math.round((muted ? 0 : vol) * 100)}
-              onChange={(e) => setVolume(Number(e.target.value) / 100)}
-              aria-label="音量"
-            />
+            {/* 自己画底色和已填充段：原生 input 的轨道左右各留半个滑块的死区，
+                拉到 0 时左边会剩一截灰条，看着像没到头 */}
+            <div className="pb-vol-wrap">
+              <i className="pb-vol-fill" style={{ width: `calc((100% - 10px) * ${muted ? 0 : vol})` }} />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round((muted ? 0 : vol) * 100)}
+                onChange={(e) => setVolume(Number(e.target.value) / 100)}
+                aria-label="音量"
+              />
+              <b
+                className="pb-vol-thumb"
+                style={{ left: `calc((100% - 10px) * ${muted ? 0 : vol})` }}
+              />
+            </div>
           </div>
         </div>
 

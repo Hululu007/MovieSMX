@@ -1775,25 +1775,82 @@ body.mx-menu .pb-btn[data-tip]::after {
   padding-right: 8px;
 }
 
-.pb-vol-slide input {
-  -webkit-appearance: none;
-  appearance: none;
+/* 音量条：轨道和填充自己画，滑块能真正压到两端 */
+.pb-vol-wrap {
+  position: relative;
+  flex: none;
   width: 66px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.3);
-  outline: none;
-  cursor: pointer;
+  height: 16px;
 }
 
-.pb-vol-slide input::-webkit-slider-thumb {
+.pb-vol-wrap::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.pb-vol-fill {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: #fff;
+  transition: width 90ms linear;
+}
+
+.pb-vol-wrap input {
   -webkit-appearance: none;
   appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+  opacity: 0;
+}
+
+/* 滑块也是自己画：原生轨道自带 1px 描边胶囊框、滑块区还有 11px 内边距，
+   会画出一个多余的外框、并且拉到 0 时左边留一截灰条 */
+.pb-vol-thumb {
+  position: absolute;
+  top: 50%;
   width: 10px;
   height: 10px;
+  margin-top: -5px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 0 0 2px rgba(12, 13, 16, 0.5);
+  pointer-events: none;
+}
+
+/* 原生 input 整体透明，只当拖拽热区；轨道、填充和滑块都由上面几层自绘 */
+.pb-vol-wrap input::-webkit-slider-runnable-track {
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.pb-vol-wrap input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0;
+  height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 弹幕开关/弹幕设置：圆角方框里一个「弹」字，右下角压一枚小徽章 */
@@ -6656,5 +6713,6 @@ body.mx-idle .local-top {
 .dlp-foot button:hover {
   background: rgba(255, 255, 255, 0.14);
 }
+
 
 
