@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
-import type { ApkBundle, ApkInfo } from '@shared/types'
+import type { ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
 import {
   addSub,
   loadSubs,
@@ -32,17 +32,19 @@ function mirrorOf(url: string): string {
 /** 扫码窗：左侧二维码，右侧切线路 + 复制地址 */
 function QrDialog({
   label,
-  item,
+  tag,
+  assetUrl,
   onClose
 }: {
   label: string
-  item: ApkInfo
+  tag: string
+  assetUrl: string
   onClose: () => void
 }): JSX.Element {
   const [via, setVia] = useState<'mirror' | 'direct'>('mirror')
   const [copied, setCopied] = useState(false)
   const timer = useRef(0)
-  const direct = item.assetUrl ?? ''
+  const direct = assetUrl
   const url = via === 'mirror' ? mirrorOf(direct) : direct
   const fileName = direct.split('/').pop() ?? ''
 
@@ -63,7 +65,7 @@ function QrDialog({
       <div className="qr-panel" onClick={(e) => e.stopPropagation()}>
         <header className="qr-head">
           <h3>
-            扫码下载 · {label} <span className="muted">{item.tag}</span>
+            扫码下载 · {label} <span className="muted">{tag}</span>
           </h3>
           <button type="button" className="upd-x" aria-label="关闭" onClick={onClose}>
             <Icon name="close" size={14} />
@@ -109,75 +111,133 @@ function QrDialog({
   )
 }
 
-/** 一行安卓包：查到了给下载 + 复制直链 + 扫码，没查到就说明为什么 */
-function ApkRow({ label, item, all }: { label: string; item?: ApkInfo; all: ApkBundle | null }): JSX.Element {
-  const [copied, setCopied] = useState(false)
-  const [qr, setQr] = useState(false)
+/** 「v1.0.9」→「2026-12-13」 */
+function fmtDay(iso?: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * 一个平台的全部版本：一行一版，下载 / 复制链接 / 扫码。
+ *
+ * 链接复制的是镜像地址：同事电脑和手机多半打不开 github.com，
+ * 走 gh-proxy 直接就能下，省得再解释一遍。
+ */
+function ReleaseGroup({
+  label,
+  data,
+  withQr
+}: {
+  label: string
+  data: ReleaseList | null
+  withQr: boolean
+}): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [qrAt, setQrAt] = useState<string | null>(null)
+  const [copiedAt, setCopiedAt] = useState('')
   const timer = useRef(0)
 
   useEffect(() => {
     return () => window.clearTimeout(timer.current)
   }, [])
 
-  async function copy(): Promise<void> {
-    if (!item?.assetUrl) return
-    const ok = await window.api.copyText(item.assetUrl)
+  const items = data?.items ?? []
+  const head = items.slice(0, 4)
+  const rest = items.slice(4)
+
+  async function copy(tag: string, url: string): Promise<void> {
+    const ok = await window.api.copyText(mirrorOf(url))
     if (!ok) return
-    setCopied(true)
+    setCopiedAt(tag)
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(false), 1600)
+    timer.current = window.setTimeout(() => setCopiedAt(''), 1600)
   }
 
-  return (
-    <div className="kv apk-row">
-      <div className="kv-key">
-        <span className="apk-row-name">{label}</span>
-      </div>
-      <div className="kv-value">
-        {item?.ok ? (
-          <>
-            <span className="mono apk-tag">{item.tag}</span>
-            <span className="muted apk-size">{fmtMb(item.size)}</span>
+  function rows(list: ReleaseItem[], markFirst: boolean): JSX.Element[] {
+    return list.map((it, i) => (
+      <div className="kv rel-row" key={it.tag}>
+        <div className="kv-key">
+          <span className="mono rel-tag">{it.tag}</span>
+          {markFirst && i === 0 ? <span className="rel-new">最新</span> : null}
+        </div>
+        <div className="kv-value">
+          <span className="muted rel-size">{fmtMb(it.size)}</span>
+          <span className="muted rel-date">{fmtDay(it.publishedAt)}</span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => void window.api.openExternal(mirrorOf(it.assetUrl))}
+          >
+            <Icon name="download" size={13} /> 下载
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm rel-copy"
+            title={mirrorOf(it.assetUrl)}
+            onClick={() => void copy(it.tag, it.assetUrl)}
+          >
+            {copiedAt === it.tag ? '已复制' : '复制链接'}
+          </button>
+          {withQr ? (
             <button
               type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => item.assetUrl && void window.api.openExternal(item.assetUrl)}
-            >
-              <Icon name="download" size={13} /> 下载 APK
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm apk-copy"
-              title={item.assetUrl ?? ''}
-              onClick={() => void copy()}
-            >
-              {copied ? '已复制' : '复制直链'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm apk-qr"
+              className="btn btn-sm rel-qr"
               title="手机扫码直接下载"
-              onClick={() => setQr(true)}
+              onClick={() => setQrAt(it.tag)}
             >
               <Icon name="qr" size={13} /> 扫码
             </button>
-          </>
-        ) : (
-          <>
-            <span className="muted">{all ? item?.error ?? '没有可下载的包' : '查询中…'}</span>
-            {item?.pageUrl ? (
+          ) : null}
+        </div>
+      </div>
+    ))
+  }
+
+  const qrItem = items.find((it) => it.tag === qrAt)
+
+  return (
+    <div className="rel-group">
+      <div className="rel-head">
+        <span className="rel-name">{label}</span>
+        {items.length ? <span className="muted">{items.length} 个版本</span> : null}
+      </div>
+      {items.length ? (
+        <>
+          {rows(head, true)}
+          {open ? rows(rest, false) : null}
+          {rest.length ? (
+            <button type="button" className="rel-more" onClick={() => setOpen((v) => !v)}>
+              {open ? '收起' : `展开其余 ${rest.length} 个版本`}
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <div className="kv rel-row">
+          <div className="kv-key muted">{data ? '查询失败' : '查询中…'}</div>
+          <div className="kv-value muted">
+            {data ? data.error || '没有可下载的版本' : '正在向 GitHub 要版本列表'}
+            {data?.pageUrl ? (
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => item.pageUrl && void window.api.openExternal(item.pageUrl)}
+                onClick={() => void window.api.openExternal(data.pageUrl)}
               >
                 去仓库
               </button>
             ) : null}
-          </>
-        )}
-      </div>
-      {qr && item?.ok ? <QrDialog label={label} item={item} onClose={() => setQr(false)} /> : null}
+          </div>
+        </div>
+      )}
+      {qrItem ? (
+        <QrDialog
+          label={label}
+          tag={qrItem.tag}
+          assetUrl={qrItem.assetUrl}
+          onClose={() => setQrAt(null)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -197,22 +257,32 @@ export function Settings(): JSX.Element {
   const [loginNote, setLoginNote] = useState('')
   const hasCookie = Boolean((settings.doubanCookie ?? '').trim())
 
-  /* 安卓端两个仓库的最新 APK，进页面就查，不写死版本号 */
-  const [apk, setApk] = useState<ApkBundle | null>(null)
-  useEffect(() => {
-    let alive = true
-    window.api.update
-      .android()
-      .then((b) => {
-        if (alive) setApk(b)
+  /* 全部版本：电脑端 + 安卓手机 + 安卓平板，进页面就查，不写死版本号 */
+  const [rel, setRel] = useState<Record<ReleaseRepo, ReleaseList | null>>({
+    pc: null,
+    phone: null,
+    pad: null
+  })
+  const [relBusy, setRelBusy] = useState(false)
+
+  const loadReleases = useCallback(async (force = false): Promise<void> => {
+    setRelBusy(true)
+    await Promise.all(
+      (['pc', 'phone', 'pad'] as ReleaseRepo[]).map(async (k) => {
+        try {
+          const list = await window.api.update.releases(k, force)
+          setRel((prev) => ({ ...prev, [k]: list }))
+        } catch {
+          setRel((prev) => ({ ...prev, [k]: null }))
+        }
       })
-      .catch(() => {
-        if (alive) setApk(null)
-      })
-    return () => {
-      alive = false
-    }
+    )
+    setRelBusy(false)
   }, [])
+
+  useEffect(() => {
+    void loadReleases(false)
+  }, [loadReleases])
 
   const siteCount = subs.reduce((n, s) => n + s.sites.length, 0)
   const liveCount = subs.reduce((n, s) => n + s.live.length, 0)
@@ -537,16 +607,28 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
-          <h3 className="section-title">安卓端</h3>
-          <span className="section-more muted">手机装竖屏版，平板装横屏版，两套界面分开做</span>
+          <h3 className="section-title">全部版本</h3>
+          <span className="section-more muted">
+            电脑端、安卓各版本都在这儿，链接复制给同事直接能开
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm rel-refresh"
+            disabled={relBusy}
+            onClick={() => void loadReleases(true)}
+          >
+            <Icon name="refresh" size={13} /> {relBusy ? '查询中…' : '刷新'}
+          </button>
         </div>
         <div className="panel">
-          <ApkRow label="安卓手机端" item={apk?.phone} all={apk} />
-          <ApkRow label="安卓平板端" item={apk?.pad} all={apk} />
+          <ReleaseGroup label="电脑端 · Windows" data={rel.pc} withQr={false} />
+          <ReleaseGroup label="安卓手机端" data={rel.phone} withQr />
+          <ReleaseGroup label="安卓平板端" data={rel.pad} withQr />
           <div className="kv">
-            <div className="kv-key">安装方法</div>
+            <div className="kv-key">怎么装</div>
             <div className="kv-value muted">
-              本机点「下载 APK」用浏览器打开下载直链；要给手机装就点「扫码」，手机相机扫一下直接下，走镜像线路不用翻墙。安卓会提示「未知来源」，允许一次就行。
+              电脑端点「下载」拿安装包；手机/平板点「扫码」，相机扫一下直接下。
+              「复制链接」给的是镜像地址，国内同事不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
             </div>
           </div>
         </div>

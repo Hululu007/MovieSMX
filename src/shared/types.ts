@@ -406,6 +406,27 @@ export interface ApkBundle {
   pad: ApkInfo
 }
 
+/** 一个可下载的历史版本（电脑端 / 安卓端都走这套） */
+export interface ReleaseItem {
+  tag: string
+  title?: string
+  publishedAt?: string
+  size: number
+  assetName: string
+  assetUrl: string
+  kind: 'exe' | 'zip' | 'apk'
+}
+
+export interface ReleaseList {
+  ok: boolean
+  repo: string
+  pageUrl: string
+  items: ReleaseItem[]
+  error?: string
+}
+
+export type ReleaseRepo = 'pc' | 'phone' | 'pad'
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -419,6 +440,7 @@ export const IPC = {
   updateDownload: 'update:download',
   updateInstall: 'update:install',
   androidLatest: 'android:latest',
+  updateReleases: 'update:releases',
   updateProgress: 'update:progress',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',

@@ -17,6 +17,8 @@ import type {
   LiveGroup,
   PlayPayload,
   RatingHint,
+  ReleaseList,
+  ReleaseRepo,
   SiteHealthMap,
   Subscription,
   UpdateInfo,
@@ -117,6 +119,8 @@ declare global {
         download: (info: UpdateInfo) => Promise<{ ok: boolean; path?: string; error?: string }>
         install: (file: string) => Promise<{ ok: boolean; error?: string }>
         android: () => Promise<ApkBundle>
+        /** 某个平台的全部历史版本（pc / phone / pad），force 忽略缓存重新查 */
+        releases: (which: ReleaseRepo, force?: boolean) => Promise<ReleaseList>
         onProgress: (fn: (p: UpdateProgress) => void) => () => void
       }
       win: {
@@ -140,3 +144,4 @@ declare global {
 }
 
 export {}
+

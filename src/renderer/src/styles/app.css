@@ -2854,6 +2854,91 @@ body.mx-menu .pb-btn[data-tip]::after {
   font-size: 11.5px;
 }
 
+/* ---- 全部版本：电脑端 / 安卓手机 / 安卓平板三组 ---- */
+.rel-refresh {
+  margin-left: auto;
+}
+
+.rel-group {
+  border-top: 1px solid var(--line);
+}
+
+.rel-group:first-child {
+  border-top: none;
+}
+
+.rel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 16px 6px;
+}
+
+.rel-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rel-row {
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.rel-row .kv-key {
+  flex: 0 0 116px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rel-tag {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.rel-new {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--accent-text, #8ab4ff);
+  background: rgba(74, 134, 255, 0.16);
+}
+
+.rel-row .kv-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rel-size {
+  font-size: 11.5px;
+  min-width: 52px;
+}
+
+.rel-date {
+  font-size: 11.5px;
+  min-width: 74px;
+}
+
+.rel-more {
+  display: block;
+  width: 100%;
+  padding: 8px 16px 10px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rel-more:hover {
+  color: var(--text);
+}
+
 /* ---- 安卓包扫码窗：左边二维码，右边线路与地址 ---- */
 .qr-mask {
   position: fixed;

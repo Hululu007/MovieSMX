@@ -8,7 +8,15 @@ import type { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { UpdateInfo, UpdateProgress, ApkInfo, ApkBundle } from '@shared/types'
+import type {
+  UpdateInfo,
+  UpdateProgress,
+  ApkInfo,
+  ApkBundle,
+  ReleaseItem,
+  ReleaseList,
+  ReleaseRepo
+} from '@shared/types'
 
 const REPO = 'sunmanxu/MovieSMX'
 const UA = 'MovieSMX-Updater'
@@ -581,4 +589,125 @@ export async function checkAndroidReleases(): Promise<ApkBundle> {
     fetchRepoApk(ANDROID_REPOS.pad)
   ])
   return { phone, pad }
+}
+
+/* ------------------------------------------------------- 全部版本列表 */
+
+const RELEASE_REPOS: Record<ReleaseRepo, string> = {
+  pc: REPO,
+  phone: ANDROID_REPOS.phone,
+  pad: ANDROID_REPOS.pad
+}
+
+/** 每个平台最多列这么多版，再多界面也没人翻 */
+const RELEASE_LIMIT = 12
+/** 一次并发抓几个版本的资源页，太猛容易被 GitHub 掐 */
+const ASSET_CONCURRENCY = 4
+const ASSET_CACHE_MS = 10 * 60_000
+
+const releaseCache = new Map<string, { at: number; list: ReleaseList }>()
+
+/** 抓一个 release 的资源页，扒出可下载的附件（名字、直链、体积） */
+async function assetsOfTag(
+  repo: string,
+  tag: string,
+  signal?: AbortSignal
+): Promise<Array<{ href: string; name: string; size: number }>> {
+  const html = await textOf(
+    `https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(tag)}`,
+    signal,
+    'text/html'
+  )
+  if (!html) return []
+  return html
+    .split('<li')
+    .map((block) => {
+      const href = block.match(/href="\/([^"]*?\/releases\/download\/[^"]+)"/i)?.[1] ?? ''
+      if (!href) return null
+      const name = decodeURIComponent(href.split('/').pop() ?? '')
+      const size = sizeOf(block.match(/([\d.]+)\s*(?:GB|MB|KB)/i)?.[0] ?? '')
+      return size ? { href: `https://github.com/${href}`, name, size } : null
+    })
+    .filter((x): x is { href: string; name: string; size: number } => Boolean(x))
+}
+
+/** 简单限并发地跑一批任务 */
+async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(list.length)
+  let i = 0
+  const workers = Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (i < list.length) {
+      const at = i++
+      out[at] = await fn(list[at])
+    }
+  })
+  await Promise.all(workers)
+  return out
+}
+
+/**
+ * 列出某个平台的全部已发布版本。
+ *
+ * 还是走 atom + 资源页：一个 tag 一个资源页，一次把所有版本的直链和体积都扒下来，
+ * 不吃 API 额度，同事拿去复制就能开。
+ */
+export async function listReleases(which: ReleaseRepo, force = false): Promise<ReleaseList> {
+  const repo = RELEASE_REPOS[which] ?? REPO
+  const base: ReleaseList = { ok: false, repo, pageUrl: `https://github.com/${repo}/releases`, items: [] }
+  const hit = releaseCache.get(repo)
+  if (!force && hit && Date.now() - hit.at < ASSET_CACHE_MS) return hit.list
+
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 45_000)
+  try {
+    const xml = await textOf(
+      `https://github.com/${repo}/releases.atom`,
+      ctl.signal,
+      'application/atom+xml, application/xml;q=0.9, */*;q=0.8'
+    )
+    if (!xml) return { ...base, error: '连不上 GitHub' }
+
+    const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => m[1])
+    const meta = entries
+      .map((body) => ({
+        tag: unescapeXml(body.match(/<id>[^<]*?Repository\/\d+\/([^<]+)<\/id>/)?.[1] ?? ''),
+        title: unescapeXml(body.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ''),
+        publishedAt: body.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? ''
+      }))
+      .filter((e) => e.tag && !LEGACY_TAGS.has(e.tag))
+      .slice(0, RELEASE_LIMIT)
+    if (!meta.length) return { ...base, error: '这个仓库还没发版' }
+
+    const wantExe = which === 'pc'
+    const picked = await mapLimit(meta, ASSET_CONCURRENCY, async (e) => {
+      const assets = await assetsOfTag(repo, e.tag, ctl.signal)
+      const usable = assets.filter((a) =>
+        wantExe ? /\.(exe|zip)$/i.test(a.name) : /\.apk$/i.test(a.name)
+      )
+      if (!usable.length) return null
+      // 电脑端优先 exe（双击就能装），没有 exe 才退 zip
+      const pick = wantExe
+        ? usable.find((a) => /\.exe$/i.test(a.name)) ?? usable[0]
+        : usable[0]
+      return {
+        tag: e.tag,
+        title: e.title,
+        publishedAt: e.publishedAt,
+        size: pick.size,
+        assetName: pick.name,
+        assetUrl: pick.href,
+        kind: wantExe ? (/\.exe$/i.test(pick.name) ? 'exe' : 'zip') : 'apk'
+      } as ReleaseItem
+    })
+
+    const items = picked.filter((x): x is ReleaseItem => Boolean(x))
+    const list: ReleaseList = { ok: items.length > 0, repo, pageUrl: base.pageUrl, items }
+    releaseCache.set(repo, { at: Date.now(), list })
+    return list
+  } catch (err) {
+    const msg = (err as Error).name === 'AbortError' ? '连接 GitHub 超时' : (err as Error).message
+    return { ...base, error: msg }
+  } finally {
+    clearTimeout(timer)
+  }
 }
