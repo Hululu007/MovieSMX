@@ -41,6 +41,14 @@ function Layout(): JSX.Element {
     })
   }, [navigate])
 
+  // 换页回到顶部：.app-content 是同一个滚动容器，不重置的话
+  // 新页面一进来就停在上一页滚到的位置，看着像一片空白没内容
+  useEffect(() => {
+    if (inPlayer) return
+    const el = document.querySelector('.app-content')
+    if (el) el.scrollTop = 0
+  }, [location.pathname, inPlayer])
+
   return (
     <div className={`app${inPlayer ? ' app-player' : ''}`}>
       {!inPlayer ? <Sidebar /> : null}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
 import { altPics } from '@/lib/picFix'
+import { onViewportChange } from '@/lib/viewport'
 import { touchRating, useStore } from '@/store'
 
 interface Props {
@@ -66,6 +67,23 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
     )
     io.observe(el)
     return () => io.disconnect()
+  }, [near])
+
+  /**
+   * 兜底：窗口被拖大拖小、最小化再回来、内层容器滚动时，
+   * IntersectionObserver 有时不会补发通知（窗口不可见时它整段时间都不派发），
+   * 结果就是卡片一直挂着首字占位、封面再也加载不出来。
+   * 这里跟着视口变化自己量一次位置，进到预取范围就把 near 点亮。
+   */
+  useEffect(() => {
+    if (near) return
+    return onViewportChange(() => {
+      const el = box.current
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      const vh = window.innerHeight || 800
+      if (r.bottom > -1200 && r.top < vh + 1200) setNear(true)
+    })
   }, [near])
 
   // 滚进预取范围再去问评分，别一上来就把几百个片名砸给豆瓣
@@ -161,6 +179,18 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
   const show = !broken && Boolean(finalSrc)
   // 重试时给 URL 挂个小尾巴：换一次浏览器缓存键，免得又拿到刚才那个 404
   const imgSrc = retry > 0 ? `${finalSrc}${finalSrc.includes('?') ? '&' : '?'}rt=${retry}` : finalSrc
+
+  /**
+   * 兜底二：图其实已经解出来了（缓存命中、窗口缩放中途加载完成），
+   * 但淡入那一下被打断，元素停在 opacity:0 上，看着就是「卡片是空的」。
+   * 这种情况下直接把透明度钉成 1，别再等过渡。
+   */
+  useEffect(() => {
+    if (!loaded) return
+    const im = box.current?.querySelector('img')
+    if (im && im.complete && im.naturalWidth > 0) im.style.opacity = '1'
+  }, [loaded, retry])
+
   return (
     <div className={`poster${className ? ` ${className}` : ''}`} ref={box}>
       {/* 占位常驻在最底层：图没到位时它顶着，图淡入后自然盖住 */}

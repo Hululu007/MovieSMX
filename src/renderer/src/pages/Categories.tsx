@@ -197,6 +197,8 @@ export function Categories(): JSX.Element {
   const catRef = useRef<CatKey>(cat)
   const sentinel = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
+  /** 采集站回空的自动重试次数，换分类或成功一次就归零 */
+  const emptyTries = useRef(0)
 
   /**
    * 换一批：主进程换个种子重新选组合，本地的片单缓存和交付顺序一起作废，
@@ -246,6 +248,25 @@ export function Categories(): JSX.Element {
     try {
       const res = await window.api.categoryFeed(siteCat, next)
       if (seq !== seqRef.current) return
+      /*
+       * 采集站偶尔整个回空（限流、抽风）。以前这里直接 setItems([])，
+       * 屏幕上已经铺好的卡片会瞬间全清掉，看着就像「卡片全丢了、加载不出来」。
+       * 现在只要有旧片单就留着，并自动再试两次，别让用户盯着空页。
+       */
+      if (reset && !res.items.length) {
+        if (emptyTries.current < 2) {
+          emptyTries.current += 1
+          setErr('这个分类这会儿没返回片子，正在自动重试…')
+          window.setTimeout(() => {
+            void load(target, 0, true)
+          }, 900 * emptyTries.current)
+        } else {
+          emptyTries.current = 0
+          setErr('这个分类暂时没抓到片，换个分类或点重试')
+        }
+        return
+      }
+      emptyTries.current = 0
       if (reset && res.items.length) {
         const entry: FeedEntry = { items: res.items, hasMore: res.hasMore, at: Date.now() }
         FEED_CACHE.set(target, entry)
@@ -259,7 +280,6 @@ export function Categories(): JSX.Element {
       pageRef.current = next
       hasMoreRef.current = res.hasMore
       setHasMore(res.hasMore)
-      if (!res.items.length && reset) setErr('这个分类暂时没抓到片，换个分类试试')
     } catch (e) {
       if (seq !== seqRef.current) return
       setErr(`加载失败：${(e as Error).message}`)
@@ -277,6 +297,11 @@ export function Categories(): JSX.Element {
     localStorage.setItem(LAST_KEY, cat)
     hasMoreRef.current = true
     pageRef.current = 0
+    emptyTries.current = 0
+    // 换分类回到顶部：不然上个分类滚到的位置会带到新列表中间，
+    // 一进来就是一屏没有封面的中段，看着像内容丢了
+    const box = document.querySelector('.app-content')
+    if (box) box.scrollTop = 0
     const hit = FEED_CACHE.get(cat)
     const fresh = hit && Date.now() - hit.at < FEED_TTL && hit.items.length > 0
     setItems(fresh ? hit.items : [])
