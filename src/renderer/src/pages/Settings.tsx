@@ -18,6 +18,12 @@ function fmtMb(n?: number): string {
   return n ? `${(n / 1048576).toFixed(1)} MB` : ''
 }
 
+function fmtBytes(n?: number): string {
+  if (!n) return '0 KB'
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`
+  return `${(n / 1048576).toFixed(1)} MB`
+}
+
 /** 手机直连 GitHub 的 release 域名常常打不开，镜像线路国内能直接下 */
 function mirrorOf(url: string): string {
   return `https://gh-proxy.com/${url}`
@@ -184,6 +190,8 @@ export function Settings(): JSX.Element {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
+  const [bkBusy, setBkBusy] = useState<'' | 'export' | 'import'>('')
+  const [bkNote, setBkNote] = useState('')
   const [cookieDraft, setCookieDraft] = useState(settings.doubanCookie ?? '')
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginNote, setLoginNote] = useState('')
@@ -236,6 +244,39 @@ export function Settings(): JSX.Element {
       await updateSettings({ doubanCookie: cookieDraft.trim() })
     } finally {
       setBusy('')
+    }
+  }
+
+  /** 导出：把订阅/收藏/历史/设置打成一个 .json，存哪自己选 */
+  async function doExport(): Promise<void> {
+    setBkBusy('export')
+    setBkNote('')
+    try {
+      const r = await window.api.backup.export()
+      if (r.canceled) setBkNote('已取消，没有导出')
+      else if (r.ok) setBkNote(`已导出 ${r.files ?? 0} 个文件 · ${fmtBytes(r.bytes)} → ${r.path ?? ''}`)
+      else setBkNote(`导出失败：${r.error ?? '未知原因'}`)
+    } catch (err) {
+      setBkNote(`导出出错了：${(err as Error).message}`)
+    } finally {
+      setBkBusy('')
+    }
+  }
+
+  /** 导入：还原完会问要不要立刻重启，订阅、历史这些得重启才读得到 */
+  async function doImport(): Promise<void> {
+    if (!window.confirm('导入会覆盖当前的订阅、收藏、历史和设置，先导出一份再导入更稳。继续吗？')) return
+    setBkBusy('import')
+    setBkNote('')
+    try {
+      const r = await window.api.backup.import()
+      if (r.canceled) setBkNote('已取消，没有导入')
+      else if (r.ok) setBkNote(`已还原 ${r.files ?? 0} 个文件，正在重启…`)
+      else setBkNote(`导入失败：${r.error ?? '未知原因'}`)
+    } catch (err) {
+      setBkNote(`导入出错了：${(err as Error).message}`)
+    } finally {
+      setBkBusy('')
     }
   }
 
@@ -400,6 +441,26 @@ export function Settings(): JSX.Element {
             </div>
           </div>
           <div className="kv">
+            <div className="kv-key">系统媒体控制</div>
+            <div className="kv-value">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.mediaSession === true}
+                aria-label="系统媒体控制"
+                title={settings.mediaSession ? '接管系统媒体控制：开' : '接管系统媒体控制：关'}
+                className={`switch${settings.mediaSession ? ' on' : ''}`}
+                onClick={() => updateSettings({ mediaSession: settings.mediaSession !== true })}
+              >
+                <span />
+              </button>
+              <span className="muted kv-hint">
+                开了之后片名、封面、进度会出现在 Windows 音量弹层和锁屏控件里，
+                键盘/耳机上的播放暂停键也能直接用。默认关，只在自己机器上想要才开。
+              </span>
+            </div>
+          </div>
+          <div className="kv">
             <div className="kv-key">快捷键</div>
             <div className="kv-value muted">
               空格 播放/暂停 · ← → 快退/快进 · ↑ ↓ 音量 · F 全屏 · Esc 返回 · / 搜索
@@ -488,6 +549,43 @@ export function Settings(): JSX.Element {
               本机点「下载 APK」用浏览器打开下载直链；要给手机装就点「扫码」，手机相机扫一下直接下，走镜像线路不用翻墙。安卓会提示「未知来源」，允许一次就行。
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">备份</h3>
+          <span className="section-more muted">订阅、收藏、历史、设置、CMS 预设打成一个文件</span>
+        </div>
+        <div className="panel">
+          <div className="kv">
+            <div className="kv-key">导出 / 导入</div>
+            <div className="kv-value bk-row">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={bkBusy !== ''}
+                title="把当前数据打成一个 .json 备份，自己选存哪"
+                onClick={() => void doExport()}
+              >
+                {bkBusy === 'export' ? <span className="spin" /> : <Icon name="download" size={13} />} 导出备份
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={bkBusy !== ''}
+                title="从备份包还原，会覆盖现在的数据"
+                onClick={() => void doImport()}
+              >
+                {bkBusy === 'import' ? <span className="spin" /> : <Icon name="folder" size={13} />} 导入备份
+              </button>
+              <span className="muted kv-hint">
+                换机器、重装系统前先导一份；一个几十 KB 的 .json，订阅、收藏、续播进度、设置都在里面。
+                封面缓存和浏览器缓存不带（那些重进首页会自己长回来）。导入成功后程序会自动重启一次。
+              </span>
+            </div>
+          </div>
+          {bkNote ? <div className="bk-note selectable">{bkNote}</div> : null}
         </div>
       </section>
 

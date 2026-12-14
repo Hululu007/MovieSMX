@@ -43,7 +43,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuLineGap: 1.6,
   danmakuSpeed: 150,
   danmakuNoOverlap: true,
-  danmakuMerge: true
+  danmakuMerge: true,
+  mediaSession: false
 }
 
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)

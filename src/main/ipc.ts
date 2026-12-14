@@ -9,6 +9,8 @@ import { doubanInterests, resetDoubanUserCache } from './douban-user'
 import * as meta from './meta'
 import * as svc from './service'
 import * as ipfeed from './ipfeed'
+import { getStats, hit as statsHit } from './sourceStats'
+import { exportBackup, importBackup } from './backup'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -219,4 +221,14 @@ export function registerIpc(win: BrowserWindow): void {
   // ---- 直播
   ipcMain.handle(IPC.live, (_e, refresh?: boolean) => svc.live(Boolean(refresh)))
   ipcMain.handle(IPC.liveRefresh, () => svc.live(true))
+
+  // ---- 站点健康度（换源排序用）
+  ipcMain.handle(IPC.statsGet, () => getStats())
+  ipcMain.handle(IPC.statsHit, (_e, siteId: string, ok: boolean, ms?: number) =>
+    statsHit(siteId, ok === true, Number.isFinite(ms) ? Number(ms) : 0)
+  )
+
+  // ---- 数据一键导出 / 导入
+  ipcMain.handle(IPC.backupExport, () => exportBackup(win))
+  ipcMain.handle(IPC.backupImport, (_e, file?: string) => importBackup(win, file))
 }

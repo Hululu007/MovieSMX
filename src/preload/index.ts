@@ -71,6 +71,17 @@ const api = {
     removeFavorite: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.favRemove, siteId, vodId)
   },
   live: (refresh?: boolean) => ipcRenderer.invoke(IPC.live, refresh),
+  /** 站点健康度：读全部账本、记一次播放成败 */
+  stats: {
+    get: () => ipcRenderer.invoke(IPC.statsGet),
+    hit: (siteId: string, ok: boolean, ms?: number) => ipcRenderer.invoke(IPC.statsHit, siteId, ok, ms)
+  },
+  /** 数据备份：整包导出成 .json，导入后重启生效 */
+  backup: {
+    export: () => ipcRenderer.invoke(IPC.backupExport),
+    /** 不传路径就弹选择框；传了就按这个文件还原（方便从别处直接塞进来） */
+    import: (file?: string) => ipcRenderer.invoke(IPC.backupImport, file)
+  },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),

@@ -37,7 +37,8 @@ const initial: State = {
     danmakuLineGap: 1.6,
     danmakuSpeed: 150,
     danmakuNoOverlap: true,
-    danmakuMerge: true
+    danmakuMerge: true,
+    mediaSession: false
   },
   subs: [],
   history: [],

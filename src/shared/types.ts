@@ -301,6 +301,36 @@ export interface AppSettings {
   danmakuMerge: boolean
   /** 豆瓣登录 Cookie（可选）：豆瓣对未登录 IP 一律 403 error 004，填了才抓得到评分 */
   doubanCookie?: string
+  /**
+   * 接管系统媒体控制（Windows 媒体中心 / 音量弹层 / 键盘媒体键），默认关。
+   * 开了之后片名、封面、进度会出现在系统那边，耳机上的播放暂停键也能用。
+   */
+  mediaSession?: boolean
+}
+
+/** 一个站点的播放健康度：成功/失败次数、平均首帧耗时、最近一次成败时间 */
+export interface SiteHealth {
+  ok: number
+  fail: number
+  /** 平均首帧耗时（毫秒），没有成功样本时为 0 */
+  ms: number
+  okAt: number
+  failAt: number
+}
+
+export type SiteHealthMap = Record<string, SiteHealth>
+
+/** 导出备份的结果 */
+export interface BackupResult {
+  ok: boolean
+  canceled?: boolean
+  /** 导出到哪、或者从哪导入 */
+  path?: string
+  /** 打包/还原了多少个文件 */
+  files?: number
+  /** 备份包多大（字节） */
+  bytes?: number
+  error?: string
 }
 
 export interface AppInfo {
@@ -438,5 +468,11 @@ export const IPC = {
   doubanLogin: 'douban:login',
   doubanInterests: 'douban:interests',
   openExternal: 'app:open-external',
-  copyText: 'app:copy-text'
+  copyText: 'app:copy-text',
+  /** 站点健康度：读全部 / 记一次结果 */
+  statsGet: 'stats:get',
+  statsHit: 'stats:hit',
+  /** 数据一键导出 / 导入 */
+  backupExport: 'backup:export',
+  backupImport: 'backup:import'
 } as const

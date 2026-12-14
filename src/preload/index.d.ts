@@ -2,6 +2,7 @@ import type {
   ApkBundle,
   AppInfo,
   AppSettings,
+  BackupResult,
   DanmakuHit,
   DanmakuResult,
   DoubanComment,
@@ -16,6 +17,7 @@ import type {
   LiveGroup,
   PlayPayload,
   RatingHint,
+  SiteHealthMap,
   Subscription,
   UpdateInfo,
   UpdateProgress,
@@ -99,6 +101,17 @@ declare global {
         removeFavorite: (siteId: string, vodId: string) => Promise<FavoriteItem[]>
       }
       live: (refresh?: boolean) => Promise<LiveGroup[]>
+      /** 站点健康度账本（换源按它排序） */
+      stats: {
+        get: () => Promise<SiteHealthMap>
+        hit: (siteId: string, ok: boolean, ms?: number) => Promise<SiteHealthMap>
+      }
+      /** 订阅/收藏/历史/设置整包备份 */
+      backup: {
+        export: () => Promise<BackupResult>
+        /** 不传路径就弹选择框，传了直接按这个文件还原 */
+        import: (file?: string) => Promise<BackupResult>
+      }
       update: {
         check: () => Promise<UpdateInfo>
         download: (info: UpdateInfo) => Promise<{ ok: boolean; path?: string; error?: string }>

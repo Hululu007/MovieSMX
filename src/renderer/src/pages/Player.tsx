@@ -3,7 +3,15 @@ import type { CSSProperties } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import Hls from 'hls.js'
-import type { DanmakuHit, DanmakuResult, DanmakuSourceStat, PlayPayload, Vod } from '@shared/types'
+import type {
+  DanmakuHit,
+  DanmakuResult,
+  DanmakuSourceStat,
+  PlayPayload,
+  SiteHealthMap,
+  Vod
+} from '@shared/types'
+import { healthLabel, rankByHealth } from '@shared/health'
 import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
 import { PlayerBar } from '@/components/PlayerBar'
@@ -176,6 +184,8 @@ export function Player(): JSX.Element {
   const [dmBand, setDmBand] = useState<number | null>(null)
   /** 右键「下移」按钮弹出的那个小菜单（屏幕坐标），null = 收着 */
   const [shiftMenu, setShiftMenu] = useState<{ x: number; y: number } | null>(null)
+  /** 站点健康度账本：换源时按它排序，界面上打「成功率 / 首帧」 */
+  const [health, setHealth] = useState<SiteHealthMap>({})
 
   /** 起播看门狗：12 秒没画面就换源 */
   const watchdogRef = useRef(0)
@@ -192,6 +202,41 @@ export function Player(): JSX.Element {
   /** 人拖过窗口之后别再自动长高，否则就是跟人抢尺寸 */
   const manualRef = useRef(false)
   const lastSaveRef = useRef(0)
+  /** 记一次播放结果后立刻要知道最新账本，不等 React 重渲染 */
+  const healthRef = useRef<SiteHealthMap>({})
+  healthRef.current = health
+  /** 播放器事件回调里读设置，别依赖闭包里的旧值 */
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+
+  /** 记一次站点成败；顺带把账本刷进 state，抽屉里的读数跟着变 */
+  const recordHealth = useCallback((id: string, ok: boolean, ms = 0): void => {
+    if (!id) return
+    window.api.stats
+      .hit(id, ok, ms)
+      .then((m) => setHealth(m ?? {}))
+      .catch(() => {
+        /* 记账失败不影响播放 */
+      })
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    window.api.stats
+      .get()
+      .then((m) => {
+        if (alive) setHealth(m ?? {})
+      })
+      .catch(() => {
+        /* 第一次用还没有账本，正常的 */
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  /** 换源抽屉、起播浮层、「换个更快的源」都按健康度排：又快又稳的站排前面 */
+  const rankedOthers = useMemo(() => rankByHealth(others, health), [others, health])
 
   const detail = payload?.detail ?? null
   const lines = detail?.lines ?? []
@@ -461,6 +506,8 @@ export function Player(): JSX.Element {
     const m = swapMeta.current
     swapLock.current = true
     triedRef.current.add(m.siteId)
+    // 走到换源这一步，说明这个站这次没播成：记一笔失败，下次排后面
+    recordHealth(m.siteId, false)
     try {
       carryRef.current = Math.floor(artRef.current?.currentTime ?? 0)
       let list = m.others
@@ -472,7 +519,8 @@ export function Player(): JSX.Element {
           list = []
         }
       }
-      const cand = list.find((o) => !triedRef.current.has(o.siteId))
+      /* 候选源按健康度排：先试又快又稳的，别按订阅里的先后顺序盲试 */
+      const cand = rankByHealth(list, healthRef.current).find((o) => !triedRef.current.has(o.siteId))
       if (!cand) return false
       triedRef.current.add(cand.siteId)
       setError('')
@@ -667,6 +715,102 @@ export function Player(): JSX.Element {
     [navigate, siteId, vodId]
   )
 
+  /* ---------------- 系统媒体控制 ----------------
+   * 开关在设置里，默认关。
+   * 打开后：片名/封面/进度出现在 Windows 音量弹层和锁屏控件，耳机与键盘上的
+   * 播放、暂停、上下曲、快退快进直接转到我们的播放器上。
+   * 关掉时把 metadata 和按键全清空，系统那边立刻恢复成「没在放东西」。
+   */
+  useEffect(() => {
+    const ms = navigator.mediaSession
+    if (!ms) return
+    const ACTIONS: MediaSessionAction[] = [
+      'play',
+      'pause',
+      'seekbackward',
+      'seekforward',
+      'seekto',
+      'previoustrack',
+      'nexttrack'
+    ]
+    const clear = (): void => {
+      for (const a of ACTIONS) {
+        try {
+          ms.setActionHandler(a, null)
+        } catch {
+          /* 这个动作不支持就算了 */
+        }
+      }
+      ms.metadata = null
+    }
+    if (settings.mediaSession !== true) {
+      clear()
+      return clear
+    }
+
+    const title = `${detail?.name || nameFromUrl || '在线播放'}${
+      episode?.name ? ` · ${episode.name}` : ''
+    }`
+    try {
+      ms.metadata = new MediaMetadata({
+        title,
+        artist: `MovieSMX · ${detail?.siteName ?? '在线播放'}`,
+        album: episode?.name ?? '',
+        artwork: detail?.pic ? [{ src: detail.pic, sizes: '512x512', type: 'image/jpeg' }] : []
+      })
+    } catch {
+      /* 没有 MediaMetadata 就只接管按键 */
+    }
+
+    const seek = (delta: number): void => {
+      const v = artRef.current?.video
+      if (!v) return
+      const dur = Number.isFinite(v.duration) ? v.duration : 0
+      const to = Math.min(Math.max(0, v.currentTime + delta), dur || Infinity)
+      v.currentTime = to
+    }
+    const set = (a: MediaSessionAction, fn: MediaSessionActionHandler): void => {
+      try {
+        ms.setActionHandler(a, fn)
+      } catch {
+        /* ignore */
+      }
+    }
+    set('play', () => artRef.current?.play())
+    set('pause', () => artRef.current?.pause())
+    set('seekbackward', (d) => seek(-(d.seekOffset ?? 10)))
+    set('seekforward', (d) => seek(d.seekOffset ?? 10))
+    set('seekto', (d) => {
+      const v = artRef.current?.video
+      if (!v || typeof d.seekTime !== 'number') return
+      v.currentTime = d.seekTime
+    })
+    set('previoustrack', () => {
+      if (prev >= 0) goTo(lineIndex, prev)
+    })
+    set('nexttrack', () => {
+      if (next >= 0) goTo(lineIndex, next)
+    })
+    return clear
+  }, [settings.mediaSession, detail?.name, detail?.siteName, detail?.pic, episode?.name, prev, next, lineIndex, goTo, nameFromUrl, art])
+
+  /* 打开「换片源」抽屉时拉一次最新账本：别拿几分钟前的旧数字给人看 */
+  useEffect(() => {
+    if (!drawer || tab !== 'src') return
+    let alive = true
+    window.api.stats
+      .get()
+      .then((m) => {
+        if (alive) setHealth(m ?? {})
+      })
+      .catch(() => {
+        /* ignore */
+      })
+    return () => {
+      alive = false
+    }
+  }, [drawer, tab])
+
   /* 起播计时：只是给浮层写一句「已等 N 秒」，画面一出来就归零 */
   useEffect(() => {
     setWaited(0)
@@ -692,11 +836,11 @@ export function Player(): JSX.Element {
       })
     })
     const nm = detail?.name || nameFromUrl
-    others.forEach((o) => {
+    rankedOthers.forEach((o) => {
       arr.push({
         key: `s${o.siteId}`,
         name: o.siteName || o.siteId,
-        sub: o.remarks || '换这个站点',
+        sub: healthLabel(health[o.siteId]) || o.remarks || '换这个站点',
         go: () =>
           navigate(
             `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}${
@@ -756,6 +900,32 @@ export function Player(): JSX.Element {
     setHint('')
     setSwapNote('')
     setStarted(false)
+    /** 从「进这一集」到「出第一帧」花了多久，记进站点健康度 */
+    const t0 = Date.now()
+    let okLogged = false
+    const logOk = (): void => {
+      if (okLogged) return
+      okLogged = true
+      recordHealth(siteId, true, Date.now() - t0)
+    }
+
+    /* 系统媒体中心那边的进度条：只有「系统媒体控制」开了才写，否则一层多余 IPC 都不做 */
+    const pushPosition = (): void => {
+      if (settingsRef.current.mediaSession !== true) return
+      const v = art?.video
+      const ms = navigator.mediaSession
+      if (!v || !ms) return
+      if (!Number.isFinite(v.duration) || v.duration <= 0) return
+      try {
+        ms.setPositionState({
+          duration: v.duration,
+          playbackRate: v.playbackRate > 0 ? v.playbackRate : 1,
+          position: Math.min(Math.max(0, v.currentTime), v.duration)
+        })
+      } catch {
+        /* 个别版本对边界值挑剔，写不进去就算了，播放不受影响 */
+      }
+    }
 
     const referer = (() => {
       const api = payload?.siteApi ?? ''
@@ -893,16 +1063,22 @@ export function Player(): JSX.Element {
         stopWatchdog()
         markPlaying()
         setStarted(true)
+        logOk()
       })
       art.on('video:timeupdate', () => {
         stopWatchdog()
         markPlaying()
         setStarted(true)
+        logOk()
+        pushPosition()
       })
       // 有画面了就直接上屏，不用等 playing 事件（有的源第一帧来了不给事件）
       art.on('video:canplay', () => {
         stopWatchdog()
-        if ((art?.video.readyState ?? 0) >= 3) setStarted(true)
+        if ((art?.video.readyState ?? 0) >= 3) {
+          setStarted(true)
+          logOk()
+        }
       })
       art.on('video:pause', unmarkPlaying)
       armWatchdog()
@@ -1406,6 +1582,26 @@ export function Player(): JSX.Element {
             >
               重试
             </button>
+            {rankedOthers.length ? (
+              <button
+                type="button"
+                className="pe-retry"
+                title={`按历史成功率挑一个最稳的：${rankedOthers[0].siteName || rankedOthers[0].siteId}`}
+                onClick={() => {
+                  const o = rankedOthers[0]
+                  const nm = detail?.name || nameFromUrl
+                  triedRef.current.clear()
+                  navigate(
+                    `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}${
+                      nm ? `?n=${encodeURIComponent(nm)}` : ''
+                    }`,
+                    { replace: true }
+                  )
+                }}
+              >
+                换个更快的源
+              </button>
+            ) : null}
             {others.length > 1 ? (
               <button
                 type="button"
@@ -1483,24 +1679,30 @@ export function Player(): JSX.Element {
                 </div>
                 <Icon name="check" size={15} />
               </div>
-              {others.map((o) => (
-                <button
-                  type="button"
-                  className="source-item"
-                  key={`${o.siteId}-${o.vodId}`}
-                  onClick={() =>
-                    navigate(
-                      `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}`
-                    )
-                  }
-                >
-                  <div>
-                    <div className="source-name">{o.siteName}</div>
-                    <div className="source-sub">{o.remarks || '换这个站点播'}</div>
-                  </div>
-                  <Icon name="right" size={15} />
-                </button>
-              ))}
+              {rankedOthers.map((o) => {
+                const badge = healthLabel(health[o.siteId])
+                return (
+                  <button
+                    type="button"
+                    className="source-item"
+                    key={`${o.siteId}-${o.vodId}`}
+                    onClick={() =>
+                      navigate(
+                        `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}`
+                      )
+                    }
+                  >
+                    <div>
+                      <div className="source-name">
+                        {o.siteName}
+                        {badge ? <span className="source-badge">{badge}</span> : null}
+                      </div>
+                      <div className="source-sub">{o.remarks || '换这个站点播'}</div>
+                    </div>
+                    <Icon name="right" size={15} />
+                  </button>
+                )
+              })}
             </div>
             <p className="muted fs-12" style={{ marginTop: 14 }}>
               换源会尽量停在同一集；每个站点的进度分开记，换过去播过的集数接着播。
