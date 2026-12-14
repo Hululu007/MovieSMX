@@ -6904,6 +6904,11 @@ body.mx-idle .local-top {
   color: var(--text-1);
 }
 
+/* 正在播的这一集多占一格：名字和「正在播放」小标一起放得下，不至于截成「超前…」 */
+.dlpick-item.is-now {
+  grid-column: span 2;
+}
+
 .dlpick-name {
   flex: 1;
   min-width: 0;

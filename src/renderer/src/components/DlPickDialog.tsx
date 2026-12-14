@@ -95,8 +95,9 @@ export function DlPickDialog(p: {
               <button
                 type="button"
                 key={`${p.episodes[i].name}-${i}`}
-                className={`dlpick-item${on ? ' is-on' : ''}`}
+                className={`dlpick-item${on ? ' is-on' : ''}${i === p.current ? ' is-now' : ''}`}
                 onClick={() => toggle(i)}
+                title={p.episodes[i].name}
               >
                 <i className={`ep-chk${on ? ' on' : ''}`} role="checkbox" aria-checked={on} />
                 <span className="dlpick-name">{p.episodes[i].name}</span>

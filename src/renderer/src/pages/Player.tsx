@@ -742,11 +742,15 @@ export function Player(): JSX.Element {
     return () => document.body.classList.remove('mx-menu')
   }, [shiftMenu])
 
-  /* Esc：先收弹幕设置，再收抽屉，最后退回上一页 */
+  /* Esc：先收下载确认窗，再收弹幕设置，再收抽屉，最后退回上一页 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       if (document.fullscreenElement) return
+      if (dlPick) {
+        setDlPick(false)
+        return
+      }
       if (dmPanel) {
         setDmPanel(false)
         return
@@ -759,7 +763,7 @@ export function Player(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dmPanel, drawer, navigate])
+  }, [dlPick, dmPanel, drawer, navigate])
 
   /* 点空白处收掉弹幕设置 */
   useEffect(() => {
