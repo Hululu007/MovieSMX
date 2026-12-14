@@ -116,32 +116,78 @@ async function fetchWithFallback(url: string, init: RequestInit): Promise<Respon
   }
 }
 
-/**
- * 拿一段文本：直连 → 本地代理 → 国内镜像（gh-proxy），谁先成功用谁。
- * GitHub 直连在国内时通时不通，单一路径靠不住。
- */
-async function textOf(url: string, signal?: AbortSignal, accept = '*/*'): Promise<string | null> {
-  const init: RequestInit = { signal, headers: { 'User-Agent': UA, Accept: accept } }
-  const tries: Array<() => Promise<Response | null>> = [
-    async () => (await getDirectSession()).fetch(url, init),
-    async () => {
-      const sess = await getProxySession()
-      return sess ? sess.fetch(url, init) : null
-    },
-    async () => (await getDirectSession()).fetch(`https://gh-proxy.com/${url}`, init)
-  ]
-  for (const run of tries) {
-    try {
-      const res = await run()
-      if (res && res.ok) return await res.text()
-    } catch {
-      /* 这条不行试下一条 */
+/** 单条线路最多给这么久，超时就掐掉；几条线是并行跑的，总耗时约等于一条 */
+const ROUTE_TIMEOUT = 7000
+
+/** Promise.any 的替代：先成功的那个算数，全部失败才 reject */
+function firstSuccess<T>(ps: Promise<T>[]): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let left = ps.length
+    let lastErr: unknown = null
+    for (const p of ps) {
+      p.then(resolve, (err: unknown) => {
+        lastErr = err
+        if (--left === 0) reject(lastErr)
+      })
     }
-  }
-  return null
+  })
 }
 
-function parts(v: string): number[] {  return v
+/**
+ * 拿一段文本，四条线并行赛跑，谁先成功用谁：
+ * ① 直连（独立 direct 会话，绕开系统代理）
+ * ② 本机代理
+ * ③ gh-proxy 镜像
+ * ④ ghproxy.net 镜像
+ *
+ * 为什么不能一条条试：公司网络里 github.com 直连是黑洞（走满超时才报错），
+ * 一条条试会把时间全浪费在等超时上，镜像和 API 兜底根本轮不到。
+ */
+async function textOf(url: string, signal?: AbortSignal, accept = '*/*'): Promise<string | null> {
+  const controllers: AbortController[] = []
+  const initOf = (s: AbortSignal): RequestInit => ({
+    signal: s,
+    headers: { 'User-Agent': UA, Accept: accept }
+  })
+  const run = async (
+    make: (s: AbortSignal) => Promise<Response | null>
+  ): Promise<string> => {
+    const ctl = new AbortController()
+    controllers.push(ctl)
+    const timer = setTimeout(() => ctl.abort(), ROUTE_TIMEOUT)
+    const outer = (): void => ctl.abort()
+    signal?.addEventListener('abort', outer, { once: true })
+    try {
+      const res = await make(ctl.signal)
+      if (!res) throw new Error('这条线路不可用')
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return await res.text()
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', outer)
+    }
+  }
+  const routes: Array<(s: AbortSignal) => Promise<Response | null>> = [
+    async (s) => (await getDirectSession()).fetch(url, initOf(s)),
+    async (s) => {
+      const sess = await getProxySession()
+      return sess ? sess.fetch(url, initOf(s)) : null
+    },
+    async (s) => (await getDirectSession()).fetch(`https://gh-proxy.com/${url}`, initOf(s)),
+    async (s) => (await getDirectSession()).fetch(`https://ghproxy.net/${url}`, initOf(s))
+  ]
+  try {
+    const text = await firstSuccess(routes.map((route) => run(route)))
+    // 赢家拿到了，剩下的掐掉别白占带宽
+    for (const c of controllers) c.abort()
+    return text
+  } catch {
+    return null
+  }
+}
+
+function parts(v: string): number[] {
+  return v
     .replace(/^v/i, '')
     .split(/[.\-+]/)
     .map((x) => Number.parseInt(x, 10))
@@ -493,7 +539,8 @@ async function fetchRepoApkByHtml(
 async function fetchRepoApk(repo: string): Promise<ApkInfo> {
   const base: ApkInfo = { ok: false, repo, pageUrl: `https://github.com/${repo}/releases` }
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT)
+  /* atom 那条要抓两个页面，再留点时间给 API 兜底，比检查更新宽松些 */
+  const timer = setTimeout(() => ctl.abort(), 30_000)
   try {
     const byHtml = await fetchRepoApkByHtml(repo, base, ctl.signal)
     if (byHtml) return byHtml
