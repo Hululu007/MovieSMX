@@ -415,6 +415,8 @@ export interface ReleaseItem {
   assetName: string
   assetUrl: string
   kind: 'exe' | 'zip' | 'apk'
+  /** 这次更新的文字简介（从 release 正文扒成纯文本） */
+  notes?: string
 }
 
 export interface ReleaseList {

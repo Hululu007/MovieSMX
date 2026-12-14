@@ -2939,6 +2939,35 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: var(--text);
 }
 
+/* 一个版本 = 一行按钮 + 下面这段更新简介 */
+.rel-item {
+  border-bottom: 1px solid var(--line);
+}
+
+.rel-item .kv {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.rel-notes {
+  margin: 0;
+  padding: 0 16px 11px 120px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.rel-notes.is-open {
+  white-space: pre-wrap;
+  color: var(--text-2);
+}
+
+.rel-notes:hover {
+  color: var(--text-2);
+}
+
 /* ---- 安卓包扫码窗：左边二维码，右边线路与地址 ---- */
 .qr-mask {
   position: fixed;

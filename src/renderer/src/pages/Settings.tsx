@@ -119,9 +119,19 @@ function fmtDay(iso?: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** 更新简介太长，收起时只留第一句摘要（「本版改动」这类小标题不掺进摘要里） */
+function briefOf(notes: string): string {
+  const lines = notes.split('\n').map((l) => l.trim()).filter(Boolean)
+  const heading = (s: string): boolean => s.replace(/^·\s*/, '').length <= 14 && !/[。，：]/.test(s)
+  const pick = lines.find((l) => !heading(l)) ?? lines[0] ?? ''
+  const one = pick.replace(/^·\s*/, '')
+  return one.length > 88 ? `${one.slice(0, 88).trimEnd()}…` : one
+}
+
 /**
  * 一个平台的全部版本：一行一版，下载 / 复制链接 / 扫码。
  *
+ * 默认只展示最新版，其余收进「展开其余 N 个版本」。
  * 链接复制的是镜像地址：国内电脑和手机多半打不开 github.com，
  * 走 gh-proxy 直接就能下。
  */
@@ -137,6 +147,7 @@ function ReleaseGroup({
   const [open, setOpen] = useState(false)
   const [qrAt, setQrAt] = useState<string | null>(null)
   const [copiedAt, setCopiedAt] = useState('')
+  const [notesAt, setNotesAt] = useState('')
   const timer = useRef(0)
 
   useEffect(() => {
@@ -144,8 +155,9 @@ function ReleaseGroup({
   }, [])
 
   const items = data?.items ?? []
-  const head = items.slice(0, 4)
-  const rest = items.slice(4)
+  /* 默认只摆最新一版，其余收在「展开其余 N 个版本」里 */
+  const head = items.slice(0, 1)
+  const rest = items.slice(1)
 
   async function copy(tag: string, url: string): Promise<void> {
     const ok = await window.api.copyText(mirrorOf(url))
@@ -157,40 +169,51 @@ function ReleaseGroup({
 
   function rows(list: ReleaseItem[], markFirst: boolean): JSX.Element[] {
     return list.map((it, i) => (
-      <div className="kv rel-row" key={it.tag}>
-        <div className="kv-key">
-          <span className="mono rel-tag">{it.tag}</span>
-          {markFirst && i === 0 ? <span className="rel-new">最新</span> : null}
-        </div>
-        <div className="kv-value">
-          <span className="muted rel-size">{fmtMb(it.size)}</span>
-          <span className="muted rel-date">{fmtDay(it.publishedAt)}</span>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => void window.api.openExternal(mirrorOf(it.assetUrl))}
-          >
-            <Icon name="download" size={13} /> 下载
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm rel-copy"
-            title={mirrorOf(it.assetUrl)}
-            onClick={() => void copy(it.tag, it.assetUrl)}
-          >
-            {copiedAt === it.tag ? '已复制' : '复制链接'}
-          </button>
-          {withQr ? (
+      <div className="rel-item" key={it.tag}>
+        <div className="kv rel-row">
+          <div className="kv-key">
+            <span className="mono rel-tag">{it.tag}</span>
+            {markFirst && i === 0 ? <span className="rel-new">最新</span> : null}
+          </div>
+          <div className="kv-value">
+            <span className="muted rel-size">{fmtMb(it.size)}</span>
+            <span className="muted rel-date">{fmtDay(it.publishedAt)}</span>
             <button
               type="button"
-              className="btn btn-sm rel-qr"
-              title="手机扫码直接下载"
-              onClick={() => setQrAt(it.tag)}
+              className="btn btn-sm btn-primary"
+              onClick={() => void window.api.openExternal(mirrorOf(it.assetUrl))}
             >
-              <Icon name="qr" size={13} /> 扫码
+              <Icon name="download" size={13} /> 下载
             </button>
-          ) : null}
+            <button
+              type="button"
+              className="btn btn-sm rel-copy"
+              title={mirrorOf(it.assetUrl)}
+              onClick={() => void copy(it.tag, it.assetUrl)}
+            >
+              {copiedAt === it.tag ? '已复制' : '复制链接'}
+            </button>
+            {withQr ? (
+              <button
+                type="button"
+                className="btn btn-sm rel-qr"
+                title="手机扫码直接下载"
+                onClick={() => setQrAt(it.tag)}
+              >
+                <Icon name="qr" size={13} /> 扫码
+              </button>
+            ) : null}
+          </div>
         </div>
+        {it.notes ? (
+          <p
+            className={'rel-notes' + (notesAt === it.tag ? ' is-open' : '')}
+            title={notesAt === it.tag ? '点一下收起' : '点一下看完整更新说明'}
+            onClick={() => setNotesAt(notesAt === it.tag ? '' : it.tag)}
+          >
+            {notesAt === it.tag ? it.notes : briefOf(it.notes)}
+          </p>
+        ) : null}
       </div>
     ))
   }
@@ -272,8 +295,18 @@ export function Settings(): JSX.Element {
         try {
           const list = await window.api.update.releases(k, force)
           setRel((prev) => ({ ...prev, [k]: list }))
-        } catch {
-          setRel((prev) => ({ ...prev, [k]: null }))
+        } catch (err) {
+          // 出错也要落个结果，别一直显示「查询中」
+          setRel((prev) => ({
+            ...prev,
+            [k]: {
+              ok: false,
+              repo: '',
+              pageUrl: '',
+              items: [],
+              error: (err as Error).message || '查询失败'
+            }
+          }))
         }
       })
     )

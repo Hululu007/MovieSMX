@@ -631,6 +631,37 @@ async function assetsOfTag(
     .filter((x): x is { href: string; name: string; size: number } => Boolean(x))
 }
 
+/** release 正文是一坨 HTML，扒成能直接显示的多行纯文本 */
+function plainNotes(html: string): string {
+  let s = unescapeXml(html)
+  s = s.replace(/<(br|hr)\s*\/?>/gi, '\n')
+  s = s.replace(/<li[^>]*>/gi, '\n· ')
+  s = s.replace(/<\/(p|div|h[1-6]|ul|ol|table|blockquote)>/gi, '\n')
+  s = s.replace(/<\/li>/gi, '')
+  s = s.replace(/<[^>]+>/g, '')
+  s = s.replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&middot;/g, '·')
+  s = s
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line, i, arr) => line.length > 0 || (i > 0 && arr[i - 1].length > 0))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\n\n(?=· )/g, '\n')
+    .trim()
+  return s.slice(0, 2600)
+}
+
+/** 正文开头那行通常就是版本号，跟左边标签重复了，去掉（「平板版 v1.0.3。」这种前缀也摘掉） */
+function stripTagLine(notes: string, tag: string): string {
+  const esc = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const lines = notes.split('\n')
+  const first = (lines[0] ?? '').trim()
+  if (new RegExp(`^(#{1,6}\\s*)?${esc}[：:。.\\s]*$`).test(first)) lines.shift()
+  let s = lines.join('\n')
+  s = s.replace(new RegExp(`^[^\\n。：]{0,12}?${esc}[。.：:\\s]+`), '')
+  return s.replace(/^\n+/, '')
+}
+
 /** 简单限并发地跑一批任务 */
 async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(list.length)
@@ -645,11 +676,34 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise
   return out
 }
 
+/** release 正文也可能直接是 Markdown（API 给的就是），扒成能显示的多行纯文本 */
+function mdNotes(md: string): string {
+  let s = md.replace(/\r\n/g, '\n')
+  s = s.replace(/```[\s\S]*?```/g, '')
+  s = s.replace(/^#{1,6}\s+/gm, '')
+  s = s.replace(/^\s*[-*+]\s+/gm, '· ')
+  s = s.replace(/^\s*>\s*/gm, '')
+  s = s.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1')
+  s = s.replace(/`([^`]+)`/g, '$1')
+  s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  s = s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n')
+  return s.replace(/\n{3,}/g, '\n\n').trim().slice(0, 2600)
+}
+
+interface ApiRelease {
+  tag_name?: string
+  name?: string
+  published_at?: string
+  body?: string
+  assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>
+}
+
 /**
  * 列出某个平台的全部已发布版本。
  *
- * 还是走 atom + 资源页：一个 tag 一个资源页，一次把所有版本的直链和体积都扒下来，
- * 不吃 API 额度，直接复制就能用。
+ * 主路走 REST `releases?per_page=N`：一次请求就把所有版本的直链、体积、正文全拿到，
+ * 比 atom + 每版一个资源页快得多（9 个版本只要 1 次请求，不是 10 次）。
+ * 拿不到再退回 atom + 资源页的老路子。
  */
 export async function listReleases(which: ReleaseRepo, force = false): Promise<ReleaseList> {
   const repo = RELEASE_REPOS[which] ?? REPO
@@ -658,7 +712,48 @@ export async function listReleases(which: ReleaseRepo, force = false): Promise<R
   if (!force && hit && Date.now() - hit.at < ASSET_CACHE_MS) return hit.list
 
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 45_000)
+  const timer = setTimeout(() => ctl.abort(), 30_000)
+  const wantExe = which === 'pc'
+  try {
+    const json = await textOf(
+      `https://api.github.com/repos/${repo}/releases?per_page=${RELEASE_LIMIT}`,
+      ctl.signal,
+      'application/vnd.github+json'
+    )
+    if (json) {
+      const rels = (JSON.parse(json) as ApiRelease[]).map((r) => {
+        const tag = (r.tag_name ?? '').trim()
+        const usable = (r.assets ?? []).filter((a) => {
+          const name = a.name ?? ''
+          return wantExe ? /\.(exe|zip)$/i.test(name) : /\.apk$/i.test(name)
+        })
+        if (!tag || LEGACY_TAGS.has(tag) || !usable.length) return null
+        // 电脑端优先 exe（双击就能装），没有 exe 才退 zip
+        const pick = wantExe
+          ? usable.find((a) => /\.exe$/i.test(a.name ?? '')) ?? usable[0]
+          : usable[0]
+        return {
+          tag,
+          title: r.name || tag,
+          publishedAt: r.published_at ?? '',
+          size: pick.size ?? 0,
+          assetName: pick.name ?? '',
+          assetUrl: pick.browser_download_url ?? '',
+          kind: wantExe ? (/\.exe$/i.test(pick.name ?? '') ? 'exe' : 'zip') : 'apk',
+          notes: stripTagLine(mdNotes(r.body ?? ''), tag)
+        } as ReleaseItem
+      })
+      const items = rels.filter((x): x is ReleaseItem => Boolean(x)).slice(0, RELEASE_LIMIT)
+      if (items.length) {
+        const list: ReleaseList = { ok: true, repo, pageUrl: base.pageUrl, items }
+        releaseCache.set(repo, { at: Date.now(), list })
+        return list
+      }
+    }
+  } catch {
+    /* 走下面的老路子 */
+  }
+
   try {
     const xml = await textOf(
       `https://github.com/${repo}/releases.atom`,
@@ -672,20 +767,19 @@ export async function listReleases(which: ReleaseRepo, force = false): Promise<R
       .map((body) => ({
         tag: unescapeXml(body.match(/<id>[^<]*?Repository\/\d+\/([^<]+)<\/id>/)?.[1] ?? ''),
         title: unescapeXml(body.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ''),
-        publishedAt: body.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? ''
+        publishedAt: body.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? '',
+        notes: plainNotes(body.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] ?? '')
       }))
       .filter((e) => e.tag && !LEGACY_TAGS.has(e.tag))
       .slice(0, RELEASE_LIMIT)
     if (!meta.length) return { ...base, error: '这个仓库还没发版' }
 
-    const wantExe = which === 'pc'
     const picked = await mapLimit(meta, ASSET_CONCURRENCY, async (e) => {
       const assets = await assetsOfTag(repo, e.tag, ctl.signal)
       const usable = assets.filter((a) =>
         wantExe ? /\.(exe|zip)$/i.test(a.name) : /\.apk$/i.test(a.name)
       )
       if (!usable.length) return null
-      // 电脑端优先 exe（双击就能装），没有 exe 才退 zip
       const pick = wantExe
         ? usable.find((a) => /\.exe$/i.test(a.name)) ?? usable[0]
         : usable[0]
@@ -696,7 +790,8 @@ export async function listReleases(which: ReleaseRepo, force = false): Promise<R
         size: pick.size,
         assetName: pick.name,
         assetUrl: pick.href,
-        kind: wantExe ? (/\.exe$/i.test(pick.name) ? 'exe' : 'zip') : 'apk'
+        kind: wantExe ? (/\.exe$/i.test(pick.name) ? 'exe' : 'zip') : 'apk',
+        notes: stripTagLine(e.notes, e.tag)
       } as ReleaseItem
     })
 
