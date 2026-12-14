@@ -451,7 +451,7 @@ export function Player(): JSX.Element {
          控制条正好盖在画面下缘，鼠标停在画面下部就会被当成「还在操作」而不收。 */
       return Boolean(
         el?.closest(
-          '.pb-btn, .pb-prog, .player-top, .win-bar, .rate-menu, .rate-item, .dmx-panel, .drawer'
+          '.pb-btn, .pb-prog, .player-top, .win-bar, .rate-menu, .rate-item, .dmx-panel, .drawer, .ctx-menu'
         )
       )
     }
@@ -1353,6 +1353,9 @@ export function Player(): JSX.Element {
           if (!episode?.url) return
           void startDownload([{ name: episode.name, url: episode.url }])
         }}
+        dlTitle={detail?.name ?? nameFromUrl ?? ''}
+        dlEp={episode?.name ?? ''}
+        onOpenDl={() => navigate('/downloads')}
       />
 
       <div className="player-top">

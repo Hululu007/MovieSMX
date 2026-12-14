@@ -6370,3 +6370,75 @@ body.mx-idle .local-top {
 .ai-card-poster .poster img {
   object-fit: cover;
 }
+
+/* 底栏下载进度块：坐在下载按钮左边，窄条显示百分比 */
+.pb-dlchip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-width: 44px;
+  padding: 0 11px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #cfe0ff;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pb-dlchip:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.pb-dlchip > span {
+  transform: translateY(2px);
+}
+
+.pb-dlchip > i {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.pb-dlchip > i > b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent, #3b82f6);
+  transition: width 0.35s ease;
+}
+
+.pb-dlchip.is-done {
+  color: #6ee7a8;
+  background: rgba(52, 211, 153, 0.12);
+}
+
+.pb-dlchip.is-pause {
+  color: #f5c76a;
+  background: rgba(245, 199, 106, 0.12);
+}
+
+.pb-dlchip.is-pause > i > b {
+  background: #f5c76a;
+}
+
+.pb-dlchip.is-error {
+  color: #f79090;
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.pb-dlchip.is-wait {
+  color: #b9c2d0;
+}
+

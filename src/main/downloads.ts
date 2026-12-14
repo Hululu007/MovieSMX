@@ -7,8 +7,10 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
+  rmdirSync,
   statSync,
   writeFileSync
 } from 'fs'
@@ -225,6 +227,17 @@ export function dlResume(id: string): void {
   pump()
 }
 
+/** 取消/删除后顺手清掉空的片名文件夹，别在下载目录里留一堆空壳 */
+function tidyDir(file?: string): void {
+  if (!file) return
+  const dir = path.dirname(file)
+  try {
+    if (!readdirSync(dir).length) rmdirSync(dir)
+  } catch {
+    /* 还有别的集在里面、或者没权限，就不动 */
+  }
+}
+
 export function dlCancel(id: string): void {
   const t = store.tasks.find((x) => x.id === id)
   if (!t) return
@@ -242,6 +255,7 @@ export function dlCancel(id: string): void {
     } catch {
       /* 删不掉算了 */
     }
+    tidyDir(t.file)
   }
   save()
   push(true)
@@ -262,6 +276,7 @@ export function dlRetry(id: string): void {
 
 export function dlRemove(id: string): void {
   const t = store.tasks.find((x) => x.id === id)
+  const file = t?.file
   if (t) {
     const rt = runs.get(id)
     if (rt) {
@@ -270,6 +285,7 @@ export function dlRemove(id: string): void {
     }
   }
   store.tasks = store.tasks.filter((x) => x.id !== id)
+  if (!store.tasks.some((x) => x.title === t?.title)) tidyDir(file)
   save()
   push(true)
 }
