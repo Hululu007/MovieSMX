@@ -80,14 +80,15 @@ export interface PlayerBarProps {
   epOpen: boolean
   onPrev: () => void
   onNext: () => void
-  onToggleDm: () => void
-  onOpenDmSet: () => void
-  onToggleShift: () => void
+  /** 本地播放没有弹幕、也没有在线选集/下载：这些回调不传就把对应按钮整个不画 */
+  onToggleDm?: () => void
+  onOpenDmSet?: () => void
+  onToggleShift?: () => void
   /** 右键下移按钮：弹「要不要留一条黑条」的那个小菜单 */
-  onShiftContext: (e: ReactMouseEvent<HTMLButtonElement>) => void
-  onOpenEp: () => void
+  onShiftContext?: (e: ReactMouseEvent<HTMLButtonElement>) => void
+  onOpenEp?: () => void
   /** 下载当前这一集 */
-  onDownload: () => void
+  onDownload?: () => void
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -359,77 +360,87 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
         <span className="pb-grow" />
 
-        <button
-          type="button"
-          className={`pb-btn pb-ep${p.epOpen ? ' is-on' : ''}`}
-          onClick={p.onOpenEp}
-          {...tip('选集')}
-        >
-          <Glyph name="layers" size={16} weight={1.7} />
-          <span>选集</span>
-        </button>
+        {p.onOpenEp ? (
+          <button
+            type="button"
+            className={`pb-btn pb-ep${p.epOpen ? ' is-on' : ''}`}
+            onClick={p.onOpenEp}
+            {...tip('选集')}
+          >
+            <Glyph name="layers" size={16} weight={1.7} />
+            <span>选集</span>
+          </button>
+        ) : null}
 
-        <button type="button" className="pb-btn pb-dl" onClick={p.onDownload} {...tip('下载这一集')}>
-          <Glyph name="down" size={18} weight={1.8} />
-        </button>
+        {p.onDownload ? (
+          <button type="button" className="pb-btn pb-dl" onClick={p.onDownload} {...tip('下载这一集')}>
+            <Glyph name="down" size={18} weight={1.8} />
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          className={`pb-btn pb-dm${p.dmOn ? '' : ' is-off'}`}
-          onClick={p.onToggleDm}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            p.onOpenDmSet()
-          }}
-          {...tip('弹幕开关（右键打开弹幕设置）')}
-        >
-          <span className="mx-dm-ic">
-            <i>弹</i>
-            <em className={`mx-dm-flag switch${p.dmOn ? '' : ' is-hidden'}`}>
-              {p.dmOn ? (
-                <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="currentColor" strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m5 12.5 4.5 4.5L19 7" />
+        {p.onToggleDm ? (
+          <button
+            type="button"
+            className={`pb-btn pb-dm${p.dmOn ? '' : ' is-off'}`}
+            onClick={p.onToggleDm}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              p.onOpenDmSet?.()
+            }}
+            {...tip('弹幕开关（右键打开弹幕设置）')}
+          >
+            <span className="mx-dm-ic">
+              <i>弹</i>
+              <em className={`mx-dm-flag switch${p.dmOn ? '' : ' is-hidden'}`}>
+                {p.dmOn ? (
+                  <svg viewBox="0 0 24 24" width={10} height={10} fill="none" stroke="currentColor" strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m5 12.5 4.5 4.5L19 7" />
+                  </svg>
+                ) : null}
+              </em>
+            </span>
+          </button>
+        ) : null}
+
+        {p.onOpenDmSet ? (
+          <button
+            type="button"
+            className="pb-btn pb-dmset"
+            onClick={p.onOpenDmSet}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              p.onOpenDmSet?.()
+            }}
+            {...tip('弹幕设置')}
+          >
+            <span className="mx-dm-ic gear">
+              <i>弹</i>
+              <em className="mx-dm-flag gear">
+                <svg viewBox="0 0 24 24" width={12.5} height={12.5} fill="currentColor">
+                  <path d={GEAR_PATH} />
                 </svg>
-              ) : null}
-            </em>
-          </span>
-        </button>
+              </em>
+            </span>
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          className="pb-btn pb-dmset"
-          onClick={p.onOpenDmSet}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            p.onOpenDmSet()
-          }}
-          {...tip('弹幕设置')}
-        >
-          <span className="mx-dm-ic gear">
-            <i>弹</i>
-            <em className="mx-dm-flag gear">
-              <svg viewBox="0 0 24 24" width={12.5} height={12.5} fill="currentColor">
-                <path d={GEAR_PATH} />
-              </svg>
-            </em>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`pb-btn pb-shift${p.shift ? ' is-on' : ''}`}
-          onClick={() => p.onToggleShift()}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            p.onShiftContext(e)
-          }}
-          {...tip('画面下移（给弹幕让位，右键选底栏）')}
-        >
-          <Glyph name="shift" size={18} weight={1.7} />
-        </button>
+        {p.onToggleShift ? (
+          <button
+            type="button"
+            className={`pb-btn pb-shift${p.shift ? ' is-on' : ''}`}
+            onClick={() => p.onToggleShift?.()}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              p.onShiftContext?.(e)
+            }}
+            {...tip('画面下移（给弹幕让位，右键选底栏）')}
+          >
+            <Glyph name="shift" size={18} weight={1.7} />
+          </button>
+        ) : null}
 
         <button
           type="button"

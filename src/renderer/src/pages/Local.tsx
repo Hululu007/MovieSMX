@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import type { LocalFolder } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime } from '@/lib/format'
 
 /** 最近播过的本地文件：只在渲染层存，跟着软件走、不上云 */
@@ -73,6 +74,8 @@ export function Local(): JSX.Element {
 
   const stageRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<Artplayer | null>(null)
+  /* 底栏（自研的那条）要拿到 art 实例才能读进度、拖进度、切倍速、全屏，所以留一份到 state */
+  const [art, setArt] = useState<Artplayer | null>(null)
   const [started, setStarted] = useState(false)
   const lastSave = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -131,6 +134,70 @@ export function Local(): JSX.Element {
     document.body.classList.remove('mx-idle')
   }, [paramPath])
 
+  /* 跟在线播放页一样：静置 2.8 秒上下栏一起淡掉，动一下鼠标回来。
+     指针压在能点的东西上就不收，否则点完按钮一松手栏就没了。 */
+  useEffect(() => {
+    if (!paramPath) return
+    let timer = 0
+    let lastX = -1
+    let lastY = -1
+    const IDLE = 2800
+    const overUi = (): boolean => {
+      if (lastX < 0) return false
+      const el = document.elementFromPoint(lastX, lastY)
+      return Boolean(
+        el?.closest('.pb-btn, .pb-prog, .player-bar, .local-top, .local-rail, .win-bar, .rate-menu')
+      )
+    }
+    const hide = (): void => {
+      /* 倍速菜单挂在底栏里，底栏一收菜单就跟着废，开着就别收 */
+      if (document.querySelector('.player-bar.is-rate-open')) {
+        timer = window.setTimeout(hide, 800)
+        return
+      }
+      if (overUi()) {
+        timer = window.setTimeout(hide, 800)
+        return
+      }
+      document.body.classList.add('mx-idle')
+    }
+    const wake = (e?: MouseEvent): void => {
+      if (e && e.clientX >= 0) {
+        lastX = e.clientX
+        lastY = e.clientY
+      }
+      document.body.classList.remove('mx-idle')
+      window.clearTimeout(timer)
+      timer = window.setTimeout(hide, IDLE)
+    }
+    const leave = (): void => {
+      lastX = -1
+      lastY = -1
+      wake()
+    }
+    wake()
+    const onMove = (e: Event): void => wake(e as MouseEvent)
+    const onAny = (): void => wake()
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('pointerdown', onAny)
+    window.addEventListener('wheel', onAny, { passive: true })
+    window.addEventListener('keydown', onAny)
+    document.addEventListener('mouseleave', leave)
+    document.addEventListener('play', onAny, true)
+    document.addEventListener('pause', onAny, true)
+    return () => {
+      window.clearTimeout(timer)
+      document.body.classList.remove('mx-idle')
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('pointerdown', onAny)
+      window.removeEventListener('wheel', onAny)
+      window.removeEventListener('keydown', onAny)
+      document.removeEventListener('mouseleave', leave)
+      document.removeEventListener('play', onAny, true)
+      document.removeEventListener('pause', onAny, true)
+    }
+  }, [paramPath])
+
   /* 挂播放器：换文件就整套重建，比改 url 稳（Artplayer 换源会留着上一条的错误状态） */
   useEffect(() => {
     const el = stageRef.current
@@ -153,6 +220,7 @@ export function Local(): JSX.Element {
       lang: 'zh-CN'
     })
     artRef.current = art
+    setArt(art)
 
     /* 上次看到哪：离结尾不到 10 秒就当看完了，从头开始 */
     const saved = readPos(current.path)
@@ -216,6 +284,7 @@ export function Local(): JSX.Element {
     return () => {
       art.destroy(false)
       artRef.current = null
+      setArt(null)
     }
     // current 变了才重建
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -379,6 +448,28 @@ export function Local(): JSX.Element {
           </div>
         </div>
       ) : null}
+
+      {/* 底栏跟在线播放页是同一条（components/PlayerBar），本地没有弹幕/下载，
+          那些按钮不传回调就不画 */}
+      <PlayerBar
+        art={art}
+        dock={false}
+        shift={false}
+        dmOn={false}
+        dmText=""
+        prev={index > 0 ? index - 1 : -1}
+        next={index < files.length - 1 ? index + 1 : -1}
+        epOpen={rail}
+        onPrev={() => {
+          const f = files[index - 1]
+          if (f) pick(f.path)
+        }}
+        onNext={() => {
+          const f = files[index + 1]
+          if (f) pick(f.path)
+        }}
+        onOpenEp={() => setRail((v) => !v)}
+      />
 
       {rail && files.length ? (
         <aside className="local-rail">
