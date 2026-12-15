@@ -603,7 +603,7 @@ export function Settings(): JSX.Element {
                 ))}
               </div>
               <span className="muted kv-hint">
-                在画面上按住鼠标左键约半秒就按这个倍速放，松手回原速 —— 跳过一段没用剧情很顺手。
+                在画面上按住鼠标左键约半秒就按这个倍速放，按着时左右移动鼠标可线性调速（0.1×～3×，往右更快、往左更慢），松手回原速。底部会显示当前倍速。
               </span>
             </div>
           </div>

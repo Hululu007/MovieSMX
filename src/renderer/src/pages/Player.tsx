@@ -170,6 +170,8 @@ export function Player(): JSX.Element {
   const [error, setError] = useState('')
   const [retryTick, setRetryTick] = useState(0)
   const [hint, setHint] = useState('')
+  /** 长按调速时浮在底部的小倍速胶囊（空串 = 不显示） */
+  const [holdPill, setHoldPill] = useState('')
   /** 自动换源时给 loading 页一句人话，别让人对着黑屏猜 */
   const [swapNote, setSwapNote] = useState('')
   const [drawer, setDrawer] = useState(false)
@@ -1187,42 +1189,87 @@ export function Player(): JSX.Element {
       armWatchdog()
 
       /*
-       * 长按画面快进：按住 420ms 开始按设定的倍速（默认 2×）放，松手回到原来的倍速。
-       * 只认画面上的左键，底栏按钮、进度条、顶栏这些地方不参与，
-       * 短按（<420ms）什么都不做，所以不会跟点击、双击冲突。
+       * 长按画面调速：
+       * 按住约 350ms 开始进「长按态」，从设置里的基准倍速起放；
+       * 按住时左右移动鼠标线性调速（0.1× ~ 3×，往右快、往左慢），
+       * 底下浮一个小胶囊实时显示当前倍速，松手回到原来的倍速。
+       *
+       * 松手时那个 click 一定要吞掉：Artplayer 的区域是「点一下暂停/播放」，
+       * 不吞就变成「长按快进 → 松手直接暂停」。
        */
+      const RATE_MIN = 0.1
+      const RATE_MAX = 3
       let holdTimer = 0
       let holding = false
       let restoreRate = 1
+      let holdFromX = 0
+      /** 刚刚结束一次长按：紧接着的那个 click 是长按的尾巴，得拦掉 */
+      let swallowClick = false
+
+      const putRate = (raw: number): void => {
+        const v = art?.video
+        if (!v) return
+        const rate = Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(raw * 10) / 10))
+        v.playbackRate = rate
+        setHoldPill(rate.toFixed(1))
+      }
+
       const startHold = (e: PointerEvent): void => {
         if (e.button !== 0) return
         const t = e.target as HTMLElement | null
         if (t?.closest('.pb-btn, .pb-prog, .player-bar, .player-top, .win-bar, .drawer, .ctx-menu')) return
-        const rate = settingsRef.current.holdRate ?? 2
+        const v = art?.video
+        // 暂停着的时候长按没有意义（也没有画面在动），直接交给原来的点击逻辑
+        if (!v || v.paused) return
+        holdFromX = e.clientX
         holdTimer = window.setTimeout(() => {
-          const v = art?.video
-          if (!v || v.paused) return
+          const cur = art?.video
+          if (!cur || cur.paused) return
           holding = true
-          restoreRate = v.playbackRate || 1
-          v.playbackRate = rate
-          setHint(`长按 ${rate}× 快进中 · 松手恢复`)
-        }, 420)
+          restoreRate = cur.playbackRate || 1
+          putRate(settingsRef.current.holdRate ?? 2)
+        }, 350)
       }
+
+      const moveHold = (e: PointerEvent): void => {
+        if (!holding) return
+        // 每 180px 差 1 倍速：从 2× 往右 180px 到 3×，往左 340px 到 0.1×
+        putRate((settingsRef.current.holdRate ?? 2) + (e.clientX - holdFromX) / 180)
+      }
+
       const endHold = (): void => {
         window.clearTimeout(holdTimer)
         if (!holding) return
         holding = false
+        swallowClick = true
         const v = art?.video
         if (v) v.playbackRate = restoreRate
-        setHint('')
+        setHoldPill('')
+        // 松手后的 click 一般几十毫秒内就到，留一点余量再放开
+        window.setTimeout(() => {
+          swallowClick = false
+        }, 300)
       }
+
+      /** 捕获阶段把长按尾巴的那个 click 拦掉，别让它冒到 Artplayer 的「点击暂停」上 */
+      const clickGuard = (e: MouseEvent): void => {
+        if (!swallowClick) return
+        e.stopPropagation()
+        e.preventDefault()
+      }
+
       stage.addEventListener('pointerdown', startHold)
+      window.addEventListener('pointermove', moveHold)
       window.addEventListener('pointerup', endHold)
       window.addEventListener('pointercancel', endHold)
+      stage.addEventListener('click', clickGuard, true)
       art.on('destroy', () => {
         stage.removeEventListener('pointerdown', startHold)
+        window.removeEventListener('pointermove', moveHold)
         window.removeEventListener('pointerup', endHold)
         window.removeEventListener('pointercancel', endHold)
+        stage.removeEventListener('click', clickGuard, true)
+        setHoldPill('')
       })
     }
 
@@ -1746,6 +1793,12 @@ export function Player(): JSX.Element {
       ) : null}
 
       {hint ? <div className="player-hint">{hint}</div> : null}
+      {holdPill ? (
+        <div className="hold-rate-pill" aria-live="polite">
+          <b>{holdPill}×</b>
+          <i>左右移动调速 · 松手恢复</i>
+        </div>
+      ) : null}
       {error ? (
         <div className="player-error">
           <span className="pe-row">
