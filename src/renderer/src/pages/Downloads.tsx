@@ -57,6 +57,8 @@ export function Downloads(): JSX.Element {
   const [ff, setFf] = useState<FfState>({ installed: false })
   const [ffBusy, setFfBusy] = useState(false)
   const [err, setErr] = useState('')
+  /** 只看已完成：当离线片库用 */
+  const [offlineOnly, setOfflineOnly] = useState(false)
 
   const refresh = useCallback(() => {
     void window.api.dl.list().then((s) => setState(s ?? { dir: '', tasks: [] }))
@@ -77,6 +79,7 @@ export function Downloads(): JSX.Element {
   const groups = useMemo(() => {
     const map = new Map<string, DlTask[]>()
     for (const t of state.tasks) {
+      if (offlineOnly && t.status !== 'done') continue
       const key = `${t.title}__${t.year ?? ''}`
       const arr = map.get(key) ?? []
       arr.push(t)
@@ -88,6 +91,16 @@ export function Downloads(): JSX.Element {
       year: list[0].year ?? '',
       list: list.slice().sort((a, b) => a.createdAt - b.createdAt)
     }))
+  }, [state.tasks, offlineOnly])
+
+  /* 离线片库的账：完成了几集、占多大 */
+  const offline = useMemo(() => {
+    const done = state.tasks.filter((t) => t.status === 'done')
+    return {
+      eps: done.length,
+      bytes: done.reduce((n, t) => n + (t.total || t.done || 0), 0),
+      titles: new Set(done.map((t) => t.title)).size
+    }
   }, [state.tasks])
 
   const activeCount = state.tasks.filter((t) => t.status === 'run' || t.status === 'wait').length
@@ -124,6 +137,21 @@ export function Downloads(): JSX.Element {
           </div>
         </div>
         <div className="dl-head-tools">
+          {offline.eps ? (
+            <span className="dl-badge-offline" title="已下载的片子都存在这里，断网也能看">
+              离线片库 · {offline.titles} 部 / {offline.eps} 集 · {fmtSize(offline.bytes)}
+            </span>
+          ) : null}
+          {offline.eps ? (
+            <button
+              type="button"
+              className={`dl-act${offlineOnly ? ' is-on' : ''}`}
+              title="只显示已经下完的，当离线片库浏览"
+              onClick={() => setOfflineOnly((v) => !v)}
+            >
+              {offlineOnly ? '看全部任务' : '只看已下完'}
+            </button>
+          ) : null}
           {activeCount > 0 ? <span className="dl-badge-run">{activeCount} 个在队列里</span> : null}
           <button type="button" className="dl-act" onClick={() => void pickDir()}>
             改目录

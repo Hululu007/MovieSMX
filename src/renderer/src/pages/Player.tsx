@@ -22,6 +22,9 @@ import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
 import { recordHistory, updateSettings, useStore } from '@/store'
 
+/** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大），hlsLoader 直接读这个 */
+let HLS_BUF = 30
+
 /** m3u8 走 hls.js，并带上 Referer（不少 CDN 会校验来源） */
 function hlsLoader(referer?: string) {
   return function play(video: HTMLVideoElement, url: string, art: Artplayer): void {
@@ -36,7 +39,8 @@ function hlsLoader(referer?: string) {
       return
     }
     const hls = new Hls({
-      maxBufferLength: 30,
+      maxBufferLength: HLS_BUF,
+      maxMaxBufferLength: Math.max(HLS_BUF * 2, 60),
       manifestLoadingTimeOut: 15000,
       manifestLoadingMaxRetry: 3,
       levelLoadingMaxRetry: 4,
@@ -214,6 +218,11 @@ export function Player(): JSX.Element {
   /** 播放器事件回调里读设置，别依赖闭包里的旧值 */
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+
+  /* 缓冲档位是模块级变量，hlsLoader 在建 Hls 时读它；设置一变就同步过去 */
+  useEffect(() => {
+    HLS_BUF = settings.bufSec ?? 30
+  }, [settings.bufSec])
 
   /** 记一次站点成败；顺带把账本刷进 state，抽屉里的读数跟着变 */
   const recordHealth = useCallback((id: string, ok: boolean, ms = 0): void => {
@@ -1176,13 +1185,82 @@ export function Player(): JSX.Element {
       })
       art.on('video:pause', unmarkPlaying)
       armWatchdog()
+
+      /*
+       * 长按画面快进：按住 420ms 开始按设定的倍速（默认 2×）放，松手回到原来的倍速。
+       * 只认画面上的左键，底栏按钮、进度条、顶栏这些地方不参与，
+       * 短按（<420ms）什么都不做，所以不会跟点击、双击冲突。
+       */
+      let holdTimer = 0
+      let holding = false
+      let restoreRate = 1
+      const startHold = (e: PointerEvent): void => {
+        if (e.button !== 0) return
+        const t = e.target as HTMLElement | null
+        if (t?.closest('.pb-btn, .pb-prog, .player-bar, .player-top, .win-bar, .drawer, .ctx-menu')) return
+        const rate = settingsRef.current.holdRate ?? 2
+        holdTimer = window.setTimeout(() => {
+          const v = art?.video
+          if (!v || v.paused) return
+          holding = true
+          restoreRate = v.playbackRate || 1
+          v.playbackRate = rate
+          setHint(`长按 ${rate}× 快进中 · 松手恢复`)
+        }, 420)
+      }
+      const endHold = (): void => {
+        window.clearTimeout(holdTimer)
+        if (!holding) return
+        holding = false
+        const v = art?.video
+        if (v) v.playbackRate = restoreRate
+        setHint('')
+      }
+      stage.addEventListener('pointerdown', startHold)
+      window.addEventListener('pointerup', endHold)
+      window.addEventListener('pointercancel', endHold)
+      art.on('destroy', () => {
+        stage.removeEventListener('pointerdown', startHold)
+        window.removeEventListener('pointerup', endHold)
+        window.removeEventListener('pointercancel', endHold)
+      })
+    }
+
+    /* 起播前预检（设置里可开）：先探一下地址通不通，不通直接换源，省得干等转圈 */
+    const probe = async (url: string): Promise<boolean> => {
+      try {
+        const ctl = new AbortController()
+        const timer = window.setTimeout(() => ctl.abort(), 6000)
+        const res = await fetch(url, { method: 'GET', signal: ctl.signal, cache: 'no-store' })
+        window.clearTimeout(timer)
+        return res.ok || res.status === 206
+      } catch {
+        return false
+      }
+    }
+
+    const mountChecked = (url: string): void => {
+      if (settingsRef.current.preverify !== true || !/^https?:/i.test(url)) {
+        mount(url)
+        return
+      }
+      void probe(url).then((ok) => {
+        if (!alive) return
+        if (ok) {
+          mount(url)
+          return
+        }
+        void tryAutoSwap('地址预检没通').then((swapped) => {
+          if (!swapped && alive) setError('这个地址预检不通，换个片源试试')
+        })
+      })
     }
 
     window.api
       .resolve(episode.url, referer)
       .then((r) => {
         if (!alive) return
-        if (r.ok && r.url) mount(r.url)
+        if (r.ok && r.url) mountChecked(r.url)
         else {
           const msg = r.error ?? '这个地址没能解析出可播地址'
           void tryAutoSwap(msg).then((swapped) => {

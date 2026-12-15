@@ -564,6 +564,88 @@ export function Settings(): JSX.Element {
             </div>
           </div>
           <div className="kv">
+            <div className="kv-key">缓冲档位</div>
+            <div className="kv-value">
+              <div className="seg seg-sm" role="group" aria-label="HLS 缓冲">
+                {[
+                  { v: 30, label: '标准 30 秒' },
+                  { v: 60, label: '大 60 秒' },
+                  { v: 120, label: '超大 120 秒' }
+                ].map((o) => (
+                  <button
+                    key={o.v}
+                    type="button"
+                    className={(settings.bufSec ?? 30) === o.v ? 'on' : ''}
+                    onClick={() => updateSettings({ bufSec: o.v })}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <span className="muted kv-hint">
+                分片流（m3u8）往前预取多少秒。跑 4K 高码率老卡的话调大；网络差调大也更容易被拖慢。
+              </span>
+            </div>
+          </div>
+          <div className="kv">
+            <div className="kv-key">长按倍速</div>
+            <div className="kv-value">
+              <div className="seg seg-sm" role="group" aria-label="长按倍速">
+                {[2, 3].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={(settings.holdRate ?? 2) === r ? 'on' : ''}
+                    onClick={() => updateSettings({ holdRate: r })}
+                  >
+                    {r}×
+                  </button>
+                ))}
+              </div>
+              <span className="muted kv-hint">
+                在画面上按住鼠标左键约半秒就按这个倍速放，松手回原速 —— 跳过一段没用剧情很顺手。
+              </span>
+            </div>
+          </div>
+          <div className="kv">
+            <div className="kv-key">起播前预检片源</div>
+            <div className="kv-value">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.preverify === true}
+                aria-label="起播前预检片源"
+                title={settings.preverify ? '预检片源：开' : '预检片源：关'}
+                className={`switch${settings.preverify ? ' on' : ''}`}
+                onClick={() => updateSettings({ preverify: settings.preverify !== true })}
+              >
+                <span />
+              </button>
+              <span className="muted kv-hint">
+                开了之后先探一下地址通不通再起播，死链直接换下一个源；关着就是直接起播，最快。默认关。
+              </span>
+            </div>
+          </div>
+          <div className="kv">
+            <div className="kv-key">海报规格角标</div>
+            <div className="kv-value">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.specBadges !== false}
+                aria-label="海报规格角标"
+                title={settings.specBadges !== false ? '规格角标：开' : '规格角标：关'}
+                className={`switch${settings.specBadges !== false ? ' on' : ''}`}
+                onClick={() => updateSettings({ specBadges: settings.specBadges === false })}
+              >
+                <span />
+              </button>
+              <span className="muted kv-hint">
+                海报角上标 4K / HDR / 杜比视界 / 蓝光 这些规格，按片名和备注认，认不出就不标。
+              </span>
+            </div>
+          </div>
+          <div className="kv">
             <div className="kv-key">快捷键</div>
             <div className="kv-value muted">
               空格 播放/暂停 · ← → 快退/快进 · ↑ ↓ 音量 · F 全屏 · Esc 返回 · / 搜索

@@ -19,7 +19,7 @@ import type {
 } from '@shared/types'
 import { detailSite, listClasses, listSite, searchSite, fetchText } from './cms'
 import { isAdult } from '@shared/adult'
-import { curatedOf } from '@shared/curated'
+import { curatedOf, CURATED, curatedRank } from '@shared/curated'
 import type { CuratedCat } from '@shared/curated'
 import { loadLive } from './live'
 import { PRESET_LIVE, PRESET_SITES } from './preset'
@@ -47,7 +47,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuSpeed: 150,
   danmakuNoOverlap: true,
   danmakuMerge: true,
-  mediaSession: false
+  mediaSession: false,
+  bufSec: 30,
+  preverify: false,
+  holdRate: 2,
+  specBadges: true
 }
 
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)
@@ -575,6 +579,72 @@ export async function curatedPicks(bucket: CatKey, n = 12, salt = 0): Promise<Vo
     }
     return out.slice(0, n)
   })
+}
+
+/**
+ * 「精选口碑好片」整页：五个榜单的片名混在一起抽一批，跨类混排。
+ * 分类页顶上那条精选是按分类抽的，这里要的是一屏「名作墙」，
+ * 所以候选池更大（电影/剧集/纪录片/综艺/动画一起抽），出来按片单名气排序。
+ *
+ * 注意：空结果不缓存。软件刚起来那阵采集站最忙，一次没搜到就锁 30 分钟的话，
+ * 用户点进来只会看到「没抽到」，得让它点「换一批」就能重试。
+ */
+const MIX_TTL = 30 * 60_000
+const mixCache = new Map<string, { at: number; data: Vod[] }>()
+
+export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
+  const sites = activeSites().slice(0, 6)
+  if (!sites.length) return []
+  const slot = Math.floor(Date.now() / (10 * 60_000))
+  const seed = slot * 37 + salt * 911
+  const key = `mix:${n}:${seed}`
+  const hit = mixCache.get(key)
+  if (hit && Date.now() - hit.at < MIX_TTL) return hit.data
+
+  const want = shuffled(CURATED, seed).slice(0, Math.min(CURATED.length, Math.max(n * 2, 36)))
+  const out: Vod[] = []
+  const taken = new Set<string>()
+  const dead = new Set<string>()
+
+  const pick = async (name: string, useSites: typeof sites): Promise<void> => {
+    for (const site of useSites) {
+      if (dead.has(site.id)) continue
+      try {
+        const list = await searchSite(site, name, 4000)
+        const ok = list.filter((v) => v.pic && !isAdult(v))
+        const got =
+          ok.find((v) => nameKey(v.name) === nameKey(name)) ?? ok.find((v) => nameHit(v.name, name))
+        if (!got) continue
+        const nk = nameKey(got.name)
+        if (taken.has(nk)) return
+        taken.add(nk)
+        out.push(got)
+        return
+      } catch {
+        dead.add(site.id)
+      }
+    }
+  }
+
+  // 第一轮：三个站、六个一批，别一次把采集站打满
+  for (let i = 0; i < want.length && out.length < n; i += 6) {
+    await Promise.all(want.slice(i, i + 6).map((it) => pick(it.name, sites.slice(0, 3))))
+  }
+  // 一轮下来太少（多半是被限流了）：歇一下，用前两个站再补一轮
+  if (out.length < Math.ceil(n * 0.5)) {
+    await new Promise((r) => setTimeout(r, 900))
+    dead.clear()
+    const rest = want.filter((it) => !taken.has(nameKey(it.name)))
+    for (let i = 0; i < rest.length && out.length < n; i += 4) {
+      await Promise.all(rest.slice(i, i + 4).map((it) => pick(it.name, sites.slice(0, 2))))
+    }
+  }
+
+  // 名气优先：片单里排得越靠前，页面上越靠前
+  out.sort((a, b) => curatedRank(a.name) - curatedRank(b.name))
+  const result = out.slice(0, n)
+  if (result.length) mixCache.set(key, { at: Date.now(), data: result })
+  return result
 }
 
 /** 五个榜单：预热就按这个顺序来 */

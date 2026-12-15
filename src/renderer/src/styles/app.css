@@ -781,6 +781,57 @@ a.section-more:hover {
   width: 152px;
   flex: 0 0 152px;
   display: block;
+  position: relative;
+}
+
+/* 海报左上角的规格角标：4K / HDR / 杜比视界 / 蓝光，小窄条，别抢封面 */
+.spec-badges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.spec-badge {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: 0.2px;
+  font-weight: 600;
+  color: #eaf2ff;
+  background: rgba(12, 16, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+}
+
+.spec-badge.is-uhd {
+  color: #0b1220;
+  background: rgba(250, 204, 21, 0.92);
+  border-color: transparent;
+}
+
+.spec-badge.is-dovi {
+  color: #0b1220;
+  background: rgba(167, 139, 250, 0.94);
+  border-color: transparent;
+}
+
+.spec-badge.is-hdr {
+  color: #0b1220;
+  background: rgba(125, 211, 252, 0.92);
+  border-color: transparent;
+}
+
+.spec-badge.is-atmos {
+  color: #0b1220;
+  background: rgba(74, 222, 128, 0.9);
+  border-color: transparent;
 }
 
 .vod-card .poster {
@@ -4154,6 +4205,12 @@ body.mx-menu .pb-btn[data-tip]::after {
   padding-top: 4px;
 }
 
+/* 「精选口碑好片」整页：一面名作墙 */
+.picks-page {
+  padding-top: 6px;
+  padding-bottom: 26px;
+}
+
 .pick-head {
   display: flex;
   align-items: baseline;
@@ -5849,6 +5906,22 @@ body.mx-idle .local-top {
   color: var(--tx-3);
   font-size: 12.5px;
   margin-right: 2px;
+}
+
+/* 离线片库那一条读数：绿一点，跟排队中的提示区分开 */
+.dl-badge-offline {
+  color: #4ade80;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+}
+
+.dl-act.is-on {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.4);
+  background: rgba(74, 222, 128, 0.1);
 }
 .dl-ff {
   display: flex;

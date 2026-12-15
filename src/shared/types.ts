@@ -306,6 +306,14 @@ export interface AppSettings {
    * 开了之后片名、封面、进度会出现在系统那边，耳机上的播放暂停键也能用。
    */
   mediaSession?: boolean
+  /** HLS 前向缓冲秒数：30 标准 / 60 大 / 120 超大（高码率 4K 用大的不卡） */
+  bufSec?: number
+  /** 起播前先验证地址能不能通（默认关：直接起播最快） */
+  preverify?: boolean
+  /** 画面上长按时的倍速，默认 2 */
+  holdRate?: number
+  /** 海报上显示 4K/HDR/杜比 这类规格角标，默认开 */
+  specBadges?: boolean
 }
 
 /** 一个站点的播放健康度：成功/失败次数、平均首帧耗时、最近一次成败时间 */
@@ -582,6 +590,8 @@ export const IPC = {
   categoryReseed: 'cat:reseed',
   /** 精选片单：按豆瓣高分/公认好片的名单去各站现搜，摆在分类页最前 */
   curated: 'cat:curated',
+  /** 精选口碑好片整页：五个榜单混合抽取 */
+  curatedMix: 'cat:curatedMix',
   search: 'search:query',
   searchChunk: 'search:chunk',
   detail: 'detail:get',
