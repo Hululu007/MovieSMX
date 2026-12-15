@@ -37,6 +37,7 @@ import {
 } from './downloads'
 import { ffInstall, ffRemove, ffState } from './ffmpeg'
 import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
+import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -336,4 +337,17 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.aiChat, (_e, payload: { messages: AiTurn[]; tools?: unknown[] }) =>
     aiChat(payload ?? { messages: [] })
   )
+
+  // ---- 云同步（百度同步盘这类本地目录）
+  ipcMain.handle(IPC.syncNow, () => syncNow())
+  ipcMain.handle(IPC.syncStatus, () => ({ ...syncStatus(), last: lastSync() }))
+  ipcMain.handle(IPC.syncPickDir, async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择同步目录（网盘里那个文件夹）',
+      defaultPath: syncDirOf() || undefined,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }
+    return setSyncDir(r.filePaths[0])
+  })
 }

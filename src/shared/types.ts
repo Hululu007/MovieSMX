@@ -314,7 +314,55 @@ export interface AppSettings {
   holdRate?: number
   /** 海报上显示 4K/HDR/杜比 这类规格角标，默认开 */
   specBadges?: boolean
+  /** 云同步目录（百度同步盘这类本地文件夹），空串=没设 */
+  syncDir?: string
+  /** 自动云同步：开机和定时各跑一次 */
+  syncOn?: boolean
+  /** 自动同步间隔（分钟），默认 10 */
+  syncMins?: number
+  /** 上次同步时间戳 */
+  syncAt?: number
+  /** 氛围光强度 0 关 / 1 轻 / 2 强 */
+  ambient?: number
+  /** 面板毛玻璃质感 */
+  glass?: boolean
+  /** 首页副标题文案（空串=不显示） */
+  homeSub?: string
+  /** 首页网格列数，0=按窗口自适应 */
+  homeCols?: number
+  /** 首页模块：精选口碑好片页签 */
+  modPicks?: boolean
+  /** 首页模块：分类页顶部的精选推荐排 */
+  modPickRow?: boolean
+  /** 首页模块：漫威 / DC 页签 */
+  modIp?: boolean
+  /** 最小化时缩到托盘 */
+  trayMin?: boolean
 }
+
+/** 云同步一次的结果 */
+export interface SyncResult {
+  ok: boolean
+  /** 同步目录 */
+  dir?: string
+  /** 同步时间 */
+  at?: number
+  /** 从云目录并入本机的条数（历史/收藏/订阅/弹幕映射合计） */
+  pulled?: number
+  /** 推上云的条数 */
+  pushed?: number
+  error?: string
+}
+
+/** 托盘菜单要知道的「现在在放什么」 */
+export interface NowPlaying {
+  title: string
+  sub?: string
+  playing: boolean
+}
+
+/** 托盘菜单发回来的动作 */
+export type TrayCommand = 'play' | 'pause' | 'next' | 'prev'
 
 /** 一个站点的播放健康度：成功/失败次数、平均首帧耗时、最近一次成败时间 */
 export interface SiteHealth {
@@ -666,5 +714,15 @@ export const IPC = {
   aiConfig: 'ai:config',
   aiConfigSet: 'ai:config-set',
   aiModels: 'ai:models',
-  aiChat: 'ai:chat'
+  aiChat: 'ai:chat',
+  /** 云同步（百度同步盘目录）：立即同步 / 查状态 / 选目录 / 同步完成的推送 */
+  syncNow: 'sync:now',
+  syncStatus: 'sync:status',
+  syncPickDir: 'sync:pick-dir',
+  syncDone: 'sync:done',
+  /** 托盘：关窗行为读写 / 界面上报在放什么 / 托盘菜单发回的动作 */
+  trayCloseGet: 'tray:close-get',
+  trayCloseSet: 'tray:close-set',
+  trayMedia: 'tray:media',
+  trayCommand: 'tray:command'
 } as const

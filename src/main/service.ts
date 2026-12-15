@@ -31,6 +31,11 @@ export interface Library {
   history: HistoryItem[]
   favorites: FavoriteItem[]
   migratedAt?: number
+  /**
+   * 删除墓碑：键是 `h|站点|片id|线路|集` 或 `f|站点|片id`，值是删除时间。
+   * 多设备靠云同步合并时，没有墓碑的话「这台删掉的，会被那台的旧数据复活」。
+   */
+  tombstones?: Record<string, number>
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -51,7 +56,18 @@ const DEFAULT_SETTINGS: AppSettings = {
   bufSec: 30,
   preverify: false,
   holdRate: 2,
-  specBadges: true
+  specBadges: true,
+  syncDir: 'D:\\BaiduSyncdisk\\MovieSMX',
+  syncOn: false,
+  syncMins: 10,
+  ambient: 1,
+  glass: true,
+  homeSub: '挑一部片，或者按口碑先看排在前面的那些',
+  homeCols: 0,
+  modPicks: true,
+  modPickRow: true,
+  modIp: true,
+  trayMin: false
 }
 
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)
@@ -59,17 +75,45 @@ const subStore = new JsonFile<Subscription[]>('subs.json', [])
 const libStore = new JsonFile<Library>('library.json', { history: [], favorites: [] })
 
 export function getSettings(): AppSettings {
-  return settingsStore.get()
+  // 老存档里没有后加的字段：读的时候用默认值补齐，别让界面拿到 undefined
+  return { ...DEFAULT_SETTINGS, ...settingsStore.get() }
 }
 
 export function setSettings(patch: Partial<AppSettings>): AppSettings {
-  const next = { ...settingsStore.get(), ...patch }
+  // 基线用补过默认值的那份：不然改了任意一项，其他新字段会在界面上变回 undefined
+  const next = { ...getSettings(), ...patch }
   settingsStore.set(next)
   return next
 }
 
 export function info(): AppInfo {
   return { version: app.getVersion(), userData: dataDir(), platform: process.platform }
+}
+
+/* ------------------------------------------------------- 给云同步用的读写口 */
+
+/** 片库原始结构（历史 + 收藏 + 墓碑），同步模块要拿它做双向合并 */
+export function getLibrary(): Library {
+  return libStore.get()
+}
+
+export function applyLibrary(lib: Library): void {
+  libStore.set(lib)
+}
+
+/** 订阅原始列表（同步合并用） */
+export function getSubsRaw(): Subscription[] {
+  return subStore.get()
+}
+
+export function applySubs(list: Subscription[]): void {
+  subStore.set(list)
+}
+
+export function flushStores(): void {
+  libStore.flush()
+  subStore.flush()
+  settingsStore.flush()
 }
 
 /* -------------------------------------------------------------- 订阅管理 */
@@ -792,14 +836,34 @@ export function recordHistory(item: HistoryItem): HistoryItem[] {
 }
 
 export function removeHistory(siteId: string, vodId: string): HistoryItem[] {
-  return libStore.update((lib) => ({
-    ...lib,
-    history: lib.history.filter((h) => !(h.siteId === siteId && h.vodId === vodId))
-  })).history
+  return libStore.update((lib) => {
+    const now = Date.now()
+    const tombs = { ...(lib.tombstones ?? {}) }
+    for (const h of lib.history) {
+      if (h.siteId === siteId && h.vodId === vodId) {
+        // 墓碑一定要比被删那条「更新」：别的设备时钟快一点也不会把它复活
+        tombs[`h|${h.siteId}|${h.vodId}|${h.lineIndex}|${h.epIndex}`] =
+          Math.max(now, h.updatedAt ?? 0) + 1
+      }
+    }
+    return {
+      ...lib,
+      tombstones: tombs,
+      history: lib.history.filter((h) => !(h.siteId === siteId && h.vodId === vodId))
+    }
+  }).history
 }
 
 export function clearHistory(): void {
-  libStore.update((lib) => ({ ...lib, history: [] }))
+  libStore.update((lib) => {
+    const now = Date.now()
+    const tombs = { ...(lib.tombstones ?? {}) }
+    for (const h of lib.history) {
+      tombs[`h|${h.siteId}|${h.vodId}|${h.lineIndex}|${h.epIndex}`] =
+        Math.max(now, h.updatedAt ?? 0) + 1
+    }
+    return { ...lib, tombstones: tombs, history: [] }
+  })
 }
 
 export function favorites(): FavoriteItem[] {
@@ -818,10 +882,16 @@ export function addFavorite(item: FavoriteItem): FavoriteItem[] {
 }
 
 export function removeFavorite(siteId: string, vodId: string): FavoriteItem[] {
-  libStore.update((lib) => ({
-    ...lib,
-    favorites: lib.favorites.filter((f) => !(f.siteId === siteId && f.vodId === vodId))
-  }))
+  libStore.update((lib) => {
+    const hit = lib.favorites.find((f) => f.siteId === siteId && f.vodId === vodId)
+    // 同历史：墓碑要比被删那条更新，才能压住别的设备上时钟偏快的那份
+    const at = Math.max(Date.now(), hit?.addedAt ?? 0) + 1
+    return {
+      ...lib,
+      tombstones: { ...(lib.tombstones ?? {}), [`f|${siteId}|${vodId}`]: at },
+      favorites: lib.favorites.filter((f) => !(f.siteId === siteId && f.vodId === vodId))
+    }
+  })
   return favorites()
 }
 

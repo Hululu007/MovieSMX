@@ -20,10 +20,20 @@ import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
 import { init, useStore } from '@/store'
 
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex ?? '').trim())
+  if (!m) return [59, 130, 246]
+  let h = m[1]
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = parseInt(h, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
 function Layout(): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
   const toastText = useStore((s) => s.toast)
+  const settings = useStore((s) => s.settings)
   const inPlayer = /^\/play\//.test(location.pathname)
   /* 本地视频播放中也是满屏画面：?p= 有值就按播放态处理，侧栏和顶栏让位 */
   const inLocalPlay =
@@ -34,6 +44,26 @@ function Layout(): JSX.Element {
   useEffect(() => {
     warmCategoryFeeds()
   }, [])
+
+  /*
+   * 主题色 / 氛围光 / 毛玻璃：设置一改立刻落到 :root 上，
+   * 全站都用 var(--accent) 这一套变量，不用逐个组件传色值。
+   */
+  useEffect(() => {
+    const root = document.documentElement
+    const [r, g, b] = hexToRgb(settings.accent || '#3b82f6')
+    root.style.setProperty('--accent', settings.accent || '#3b82f6')
+    root.style.setProperty('--accent-dim', `rgba(${r}, ${g}, ${b}, 0.18)`)
+    root.style.setProperty('--accent-line', `rgba(${r}, ${g}, ${b}, 0.5)`)
+    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.10)`)
+    const amb = Number(settings.ambient ?? 1)
+    const glowA = amb === 0 ? 0 : amb === 2 ? 0.2 : 0.09
+    const glowB = amb === 0 ? 0 : amb === 2 ? 0.1 : 0.05
+    root.style.setProperty('--ambient-a', glowA > 0 ? `rgba(${r}, ${g}, ${b}, ${glowA})` : 'transparent')
+    root.style.setProperty('--ambient-b', glowB > 0 ? `rgba(${r}, ${g}, ${b}, ${glowB})` : 'transparent')
+    root.dataset.ambient = String(amb)
+    root.dataset.glass = settings.glass === false ? 'off' : 'on'
+  }, [settings.accent, settings.ambient, settings.glass])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；

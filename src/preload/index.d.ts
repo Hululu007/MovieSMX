@@ -33,7 +33,10 @@ import type {
   UpdateProgress,
   Vod,
   VodBundle,
-  VodDetail
+  VodDetail,
+  NowPlaying,
+  SyncResult,
+  TrayCommand
 } from '@shared/types'
 
 declare global {
@@ -167,6 +170,21 @@ declare global {
         setConfig: (patch: { baseUrl?: string; model?: string; apiKey?: string }) => Promise<AiConfig>
         models: () => Promise<{ ok: boolean; models: string[]; error?: string }>
         chat: (payload: { messages: AiTurn[]; tools?: unknown[] }) => Promise<AiChatResult>
+      }
+      /** 云同步：百度同步盘这类本地目录，进度/收藏/订阅/弹幕映射双向合并 */
+      sync: {
+        now: () => Promise<SyncResult>
+        status: () => Promise<SyncResult & { files?: string[]; last: SyncResult }>
+        pickDir: () => Promise<{ ok: boolean; canceled?: boolean; dir?: string; error?: string }>
+        /** 同步完成（含自动同步）后主进程推过来，界面据此刷新片库 */
+        onDone: (fn: (r: SyncResult) => void) => () => void
+      }
+      /** 托盘：关窗行为 + 上报正在播放 + 接托盘菜单的播放控制 */
+      tray: {
+        closeGet: () => Promise<'ask' | 'tray' | 'quit'>
+        closeSet: (action: 'ask' | 'tray' | 'quit') => Promise<'ask' | 'tray' | 'quit'>
+        media: (np: NowPlaying) => void
+        onCommand: (fn: (cmd: TrayCommand) => void) => () => void
       }
       update: {
         check: () => Promise<UpdateInfo>

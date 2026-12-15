@@ -250,6 +250,35 @@ function savePick(key: string, animeId: number, animeTitle: string): void {
   }
 }
 
+/** 弹幕库同步（31）用：把用户挑过的映射整份交出去 */
+export function getAllPicks(): Record<string, Pick> {
+  loadPicks()
+  const out: Record<string, Pick> = {}
+  for (const [k, v] of pickCache) out[k] = v
+  return out
+}
+
+/** 云同步合并回来的映射整份写回来，同时落盘 */
+export function applyPicks(map: Record<string, Pick>): number {
+  loadPicks()
+  let added = 0
+  for (const [k, v] of Object.entries(map ?? {})) {
+    if (!k || !v || typeof v.animeId !== 'number') continue
+    const old = pickCache.get(k)
+    if (!old) added += 1
+    if (!old || (v.at ?? 0) > (old.at ?? 0)) pickCache.set(k, v)
+  }
+  try {
+    mkdirSync(dataDir(), { recursive: true })
+    const obj: Record<string, Pick> = {}
+    for (const [k, v] of pickCache) obj[k] = v
+    writeFileSync(pickFile(), JSON.stringify(obj, null, 1), 'utf8')
+  } catch {
+    /* 写不进去也不影响这次播放 */
+  }
+  return added
+}
+
 /** 撤销手动指定：这部片回到自动匹配 */
 export function forgetPick(name: string): boolean {
   loadPicks()

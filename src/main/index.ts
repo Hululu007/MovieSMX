@@ -2,12 +2,14 @@ import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } from 'ele
 import { mkdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { IPC } from '@shared/types'
+import type { NowPlaying, TrayCommand } from '@shared/types'
 import { registerIpc, isPlayMode } from './ipc'
 import { installImageCache, registerImageScheme } from './covers'
 import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
 import { dlState, initDownloads, setDlPush } from './downloads'
 import { ensureDanmakuService } from './danmakuService'
-import { migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from './service'
+import { getSettings, migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from './service'
+import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
 import { JsonFile } from './store'
 
@@ -100,6 +102,7 @@ export function answerClose(action: 'exit' | 'tray', remember: boolean): void {
   if (remember) {
     winState().update((cur) => ({ ...cur, closeAction: action === 'exit' ? 'quit' : 'tray' }))
     winState().flush()
+    refreshTrayMenu()
   }
   if (action === 'exit') {
     quitting = true
@@ -107,6 +110,68 @@ export function answerClose(action: 'exit' | 'tray', remember: boolean): void {
     return
   }
   hideToTray()
+}
+
+/** 托盘菜单要知道「现在在放什么」：界面每换一集 / 暂停就推一次 */
+let nowPlaying: NowPlaying = { title: '', playing: false }
+
+function sendTray(cmd: TrayCommand): void {
+  if (!win || win.isDestroyed()) return
+  win.webContents.send(IPC.trayCommand, cmd)
+}
+
+/** 关闭行为：ask 每次问、tray 缩到托盘、quit 直接退出（存在 window.json 里） */
+function closeAction(): 'ask' | 'tray' | 'quit' {
+  return winState().get().closeAction ?? 'ask'
+}
+
+function setCloseAction(next: 'ask' | 'tray' | 'quit'): void {
+  winState().update((cur) => ({ ...cur, closeAction: next }))
+  winState().flush()
+  refreshTrayMenu()
+}
+
+let trayMenu: Menu | null = null
+
+function refreshTrayMenu(): void {
+  if (!tray) return
+  const act = closeAction()
+  const np = nowPlaying
+  const has = Boolean(np.title)
+  trayMenu = Menu.buildFromTemplate([
+    {
+      label: has ? `正在播放：${np.title}${np.sub ? ` · ${np.sub}` : ''}` : 'MovieSMX · 待机中',
+      enabled: false
+    },
+    { type: 'separator' },
+    { label: '显示窗口', click: () => showWindow() },
+    {
+      label: np.playing ? '暂停' : '播放',
+      enabled: has,
+      click: () => sendTray(np.playing ? 'pause' : 'play')
+    },
+    { label: '下一集', enabled: has, click: () => sendTray('next') },
+    { label: '上一集', enabled: has, click: () => sendTray('prev') },
+    { type: 'separator' },
+    {
+      label: '点关闭时',
+      submenu: [
+        { label: '每次问我', type: 'radio', checked: act === 'ask', click: () => setCloseAction('ask') },
+        { label: '缩到托盘', type: 'radio', checked: act === 'tray', click: () => setCloseAction('tray') },
+        { label: '直接退出', type: 'radio', checked: act === 'quit', click: () => setCloseAction('quit') }
+      ]
+    },
+    { type: 'separator' },
+    {
+      label: '退出 MovieSMX',
+      click: () => {
+        quitting = true
+        app.quit()
+      }
+    }
+  ])
+  tray.setContextMenu(trayMenu)
+  tray.setToolTip(has ? `MovieSMX · ${np.title}` : 'MovieSMX')
 }
 
 function createTray(): void {
@@ -117,33 +182,7 @@ function createTray(): void {
   const img = nativeImage.createFromPath(iconPath)
   tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img)
   tray.setToolTip('MovieSMX')
-
-  const buildMenu = (): Menu => {
-    const toTray = (winState().get().closeAction ?? 'ask') === 'tray'
-    return Menu.buildFromTemplate([
-      { label: '显示 MovieSMX', click: () => showWindow() },
-      { type: 'separator' },
-      {
-        label: '点关闭时缩到托盘',
-        type: 'checkbox',
-        checked: toTray,
-        click: (item) => {
-          const next = item.checked ? 'tray' : 'quit'
-          winState().update((cur) => ({ ...cur, closeAction: next }))
-          winState().flush()
-        }
-      },
-      { label: '每次关闭都问我', click: () => {
-          winState().update((cur) => ({ ...cur, closeAction: 'ask' }))
-          winState().flush()
-          tray?.setContextMenu(buildMenu())
-        } },
-      { type: 'separator' },
-      { label: '退出', click: () => app.quit() }
-    ])
-  }
-
-  tray.setContextMenu(buildMenu())
+  refreshTrayMenu()
   tray.on('click', () => showWindow())
   tray.on('double-click', () => showWindow())
   console.log('[tray] ready', iconPath)
@@ -219,6 +258,10 @@ function createWindow(): void {
   }
   win.on('resize', laterSave)
   win.on('move', laterSave)
+  /* 最小化就收到托盘（设置里开），任务栏别留个占位 */
+  win.on('minimize', () => {
+    if (getSettings().trayMin === true) hideToTray()
+  })
   win.on('close', (e) => {
     saveBounds()
     winState().flush()
@@ -277,6 +320,20 @@ function createWindow(): void {
   ipcMain.handle(IPC.winCloseAnswer, (_e, action: 'exit' | 'tray', remember: boolean) =>
     answerClose(action, remember)
   )
+  // ---- 托盘：关窗行为读写 + 界面报「在放什么」
+  ipcMain.handle(IPC.trayCloseGet, () => closeAction())
+  ipcMain.handle(IPC.trayCloseSet, (_e, action: 'ask' | 'tray' | 'quit') => {
+    setCloseAction(action === 'tray' || action === 'quit' ? action : 'ask')
+    return closeAction()
+  })
+  ipcMain.on(IPC.trayMedia, (_e, np: NowPlaying) => {
+    nowPlaying = {
+      title: String(np?.title ?? ''),
+      sub: String(np?.sub ?? ''),
+      playing: np?.playing === true
+    }
+    refreshTrayMenu()
+  })
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -310,6 +367,27 @@ if (!gotLock) {
       win.webContents.send(IPC.dlEvent, dlState())
     })
     initDownloads()
+    // 云同步：同步完把新片库推给界面；开了自动同步就开机跑一次，之后按间隔跑
+    setSyncPush(() => {
+      if (!win || win.isDestroyed()) return
+      win.webContents.send(IPC.syncDone, lastSync())
+    })
+    const autoSync = (): void => {
+      const st = getSettings()
+      if (st.syncOn !== true) return
+      if (!String(st.syncDir ?? '').trim()) return
+      void syncNow()
+    }
+    setTimeout(autoSync, 6000)
+    // 自动同步的间隔是设置里的 syncMins，这里 5 分钟醒一次，按设置判断该不该真跑
+    setInterval(() => {
+      const st = getSettings()
+      if (st.syncOn !== true) return
+      const mins = Math.max(2, Number(st.syncMins ?? 10))
+      const at = Number(st.syncAt ?? 0)
+      if (Date.now() - at < mins * 60_000) return
+      void syncNow()
+    }, 5 * 60_000)
     // 弹幕服务不在线就顺手拉起来，界面不用等它；
     // 刚开机那一下没起来（解压、杀毒扫描都会拖）就隔一会儿再拉，最多补 3 次
     const warmDanmaku = (tries = 0): void => {

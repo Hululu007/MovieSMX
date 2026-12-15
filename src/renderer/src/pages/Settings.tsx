@@ -5,6 +5,7 @@ import { QrCode } from '@/components/QrCode'
 import type { ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
 import {
   addSub,
+  loadLibrary,
   loadSubs,
   removeSub,
   syncAll,
@@ -591,7 +592,7 @@ export function Settings(): JSX.Element {
             <div className="kv-key">长按倍速</div>
             <div className="kv-value">
               <div className="seg seg-sm" role="group" aria-label="长按倍速">
-                {[2, 3].map((r) => (
+                {[2, 3, 4, 5].map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -603,7 +604,7 @@ export function Settings(): JSX.Element {
                 ))}
               </div>
               <span className="muted kv-hint">
-                在画面上按住鼠标左键约半秒就按这个倍速放，按着时左右移动鼠标可线性调速（0.1×～3×，往右更快、往左更慢），松手回原速。底部会显示当前倍速。
+                在画面上按住鼠标左键约半秒就按这个倍速放，按着时左右移动鼠标可线性调速（0.1×～5×，往右更快、往左更慢），松手回原速。底部会显示当前倍速。
               </span>
             </div>
           </div>
@@ -652,6 +653,38 @@ export function Settings(): JSX.Element {
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">外观与氛围</h3>
+          <span className="section-more muted">主题色、背景氛围光、面板质感，全站立即生效</span>
+        </div>
+        <LookPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">首页</h3>
+          <span className="section-more muted">模块开关、每行几列、顶部副标题</span>
+        </div>
+        <HomePanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">云同步</h3>
+          <span className="section-more muted">进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用</span>
+        </div>
+        <SyncPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">托盘</h3>
+          <span className="section-more muted">关窗口时留在托盘，托盘菜单里也能控制播放</span>
+        </div>
+        <TrayPanel />
       </section>
 
       <section className="section">
@@ -1010,3 +1043,372 @@ function AiPanel(): JSX.Element {
   )
 }
 
+
+/* ------------------------------------------------ 外观与氛围 / 首页 / 云同步 / 托盘 */
+
+const THEMES: { name: string; v: string }[] = [
+  { name: '经典蓝', v: '#3b82f6' },
+  { name: '暮光紫', v: '#8b5cf6' },
+  { name: '暖阳橙', v: '#f97316' },
+  { name: '森林绿', v: '#22c55e' },
+  { name: '玫瑰粉', v: '#ec4899' },
+  { name: '赛博青', v: '#06b6d4' },
+  { name: '冰川灰', v: '#94a3b8' }
+]
+
+function LookPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const accent = settings.accent || '#3b82f6'
+  return (
+    <div className="panel">
+      <div className="kv kv-col">
+        <div className="kv-key">主题色</div>
+        <div className="kv-value">
+          <div className="theme-row">
+            {THEMES.map((t) => (
+              <button
+                key={t.v}
+                type="button"
+                title={t.name}
+                aria-label={`主题色 ${t.name}`}
+                className={`theme-dot${accent.toLowerCase() === t.v ? ' on' : ''}`}
+                style={{ background: t.v }}
+                onClick={() => updateSettings({ accent: t.v })}
+              >
+                <span>{t.name}</span>
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">按钮、选中态、进度条、链接跟着换色，播放画面不受影响。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">背景氛围光</div>
+        <div className="kv-value">
+          <div className="seg seg-sm" role="group" aria-label="背景氛围光">
+            {[
+              { v: 0, label: '关' },
+              { v: 1, label: '轻' },
+              { v: 2, label: '强' }
+            ].map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                className={(settings.ambient ?? 1) === o.v ? 'on' : ''}
+                onClick={() => updateSettings({ ambient: o.v })}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">侧栏和内容区背后的一层主题色柔光，关掉就是纯黑背景。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">面板毛玻璃</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.glass !== false}
+            aria-label="面板毛玻璃"
+            title={settings.glass !== false ? '毛玻璃：开' : '毛玻璃：关'}
+            className={`switch${settings.glass !== false ? ' on' : ''}`}
+            onClick={() => updateSettings({ glass: settings.glass === false })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">卡片、弹窗、菜单用半透明磨砂底；关掉是实心深灰。</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HomePanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const [sub, setSub] = useState(settings.homeSub ?? '')
+  useEffect(() => {
+    setSub(settings.homeSub ?? '')
+  }, [settings.homeSub])
+
+  return (
+    <div className="panel">
+      <div className="kv kv-col">
+        <div className="kv-key">首页副标题</div>
+        <div className="kv-value">
+          <div className="cookie-row">
+            <input
+              className="input"
+              type="text"
+              maxLength={40}
+              placeholder="留空就不显示"
+              value={sub}
+              onChange={(e) => setSub(e.target.value)}
+              onBlur={() => updateSettings({ homeSub: sub.trim() })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') updateSettings({ homeSub: sub.trim() })
+              }}
+            />
+            <button type="button" className="btn btn-sm" onClick={() => updateSettings({ homeSub: sub.trim() })}>
+              保存
+            </button>
+          </div>
+          <span className="muted kv-hint">显示在分类栏上面那行小字，最多 40 个字。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">每行卡片数</div>
+        <div className="kv-value">
+          <div className="seg seg-sm" role="group" aria-label="每行卡片数">
+            {[0, 4, 5, 6, 7, 8].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={(settings.homeCols ?? 0) === n ? 'on' : ''}
+                onClick={() => updateSettings({ homeCols: n })}
+              >
+                {n === 0 ? '自适应' : `${n} 列`}
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">窗口宽的时候固定列数，海报会更大；自适应是跟着窗口宽窄走。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">精选口碑好片页签</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.modPicks !== false}
+            aria-label="精选口碑好片页签"
+            className={`switch${settings.modPicks !== false ? ' on' : ''}`}
+            onClick={() => updateSettings({ modPicks: settings.modPicks === false })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">分类栏最前面那个「精选口碑好片」整页；关掉就从电影开始。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">分类页精选推荐排</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.modPickRow !== false}
+            aria-label="分类页精选推荐排"
+            className={`switch${settings.modPickRow !== false ? ' on' : ''}`}
+            onClick={() => updateSettings({ modPickRow: settings.modPickRow === false })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">每个分类顶部那一排名作，关掉就只留下面的完整列表。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">漫威 / DC 页签</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.modIp !== false}
+            aria-label="漫威DC页签"
+            className={`switch${settings.modIp !== false ? ' on' : ''}`}
+            onClick={() => updateSettings({ modIp: settings.modIp === false })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">不看这两个系列就关掉，分类栏能短一截。</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function fmtAt(ts?: number): string {
+  if (!ts) return '还没同步过'
+  const d = new Date(ts)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function SyncPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [stat, setStat] = useState<{ dir?: string; files?: string[]; at?: number; error?: string }>({})
+
+  const refresh = useCallback(async () => {
+    try {
+      const s = await window.api.sync.status()
+      setStat(s)
+    } catch {
+      /* 读不到就空着 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  async function run(): Promise<void> {
+    setBusy(true)
+    setNote('')
+    try {
+      const r = await window.api.sync.now()
+      if (!r.ok) {
+        setNote(r.error ?? '同步失败')
+      } else {
+        await loadLibrary()
+        setNote(`同步完成 · 并入 ${r.pulled ?? 0} 条 · 本机共 ${r.pushed ?? 0} 条`)
+      }
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function pick(): Promise<void> {
+    const r = await window.api.sync.pickDir()
+    if (r.ok && r.dir) {
+      updateSettings({ syncDir: r.dir })
+      setNote(`同步目录已改为 ${r.dir}`)
+      await refresh()
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">同步目录</div>
+        <div className="kv-value">
+          <div className="cookie-row">
+            <input className="input" readOnly value={settings.syncDir ?? ''} placeholder="还没选目录" />
+            <button type="button" className="btn btn-sm" onClick={() => void pick()}>
+              选择
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void run()}>
+              {busy ? <span className="spin" /> : <Icon name="refresh" size={13} />} 立刻同步
+            </button>
+          </div>
+          <span className="muted kv-hint">
+            指到网盘里的一个文件夹就行（百度同步盘 / OneDrive / 坚果云都一样），里面会生成
+            library.json（进度 + 收藏）、subs.json（订阅）、danmaku-pick.json（弹幕映射）。多台机器指同一个目录就自动对齐。
+          </span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">自动同步</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.syncOn === true}
+            aria-label="自动同步"
+            className={`switch${settings.syncOn === true ? ' on' : ''}`}
+            onClick={() => updateSettings({ syncOn: settings.syncOn !== true })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">开机跑一次，之后按下面的间隔自动合并；关着也能随时点「立刻同步」。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">同步间隔</div>
+        <div className="kv-value">
+          <div className="seg seg-sm" role="group" aria-label="同步间隔">
+            {[5, 10, 30].map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={(settings.syncMins ?? 10) === m ? 'on' : ''}
+                onClick={() => updateSettings({ syncMins: m })}
+              >
+                {m} 分钟
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">状态</div>
+        <div className="kv-value muted selectable">
+          {stat.error ? stat.error : `上次同步：${fmtAt(settings.syncAt ?? stat.at)}`}
+          {stat.files?.length ? ` · 云目录里已有 ${stat.files.length} 个文件` : ''}
+        </div>
+      </div>
+      {note ? <div className="bk-note selectable">{note}</div> : null}
+      <div className="kv">
+        <div className="kv-key">说明</div>
+        <div className="kv-value muted">
+          双向合并，不会互相覆盖：同一集取进度更新的那份，删掉的会记墓碑防止被旧数据复活；
+          订阅按接口地址去重，本机的开关状态优先。
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TrayPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const [close, setClose] = useState<'ask' | 'tray' | 'quit'>('ask')
+
+  useEffect(() => {
+    void window.api.tray.closeGet().then(setClose)
+  }, [])
+
+  async function setAction(a: 'ask' | 'tray' | 'quit'): Promise<void> {
+    setClose(await window.api.tray.closeSet(a))
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">点关闭时</div>
+        <div className="kv-value">
+          <div className="seg seg-sm" role="group" aria-label="点关闭时">
+            {[
+              { v: 'ask' as const, label: '每次问我' },
+              { v: 'tray' as const, label: '缩到托盘' },
+              { v: 'quit' as const, label: '直接退出' }
+            ].map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                className={close === o.v ? 'on' : ''}
+                onClick={() => void setAction(o.v)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">托盘里也有同一个开关，两边改的是同一个设置。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">最小化也收到托盘</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.trayMin === true}
+            aria-label="最小化到托盘"
+            className={`switch${settings.trayMin === true ? ' on' : ''}`}
+            onClick={() => updateSettings({ trayMin: settings.trayMin !== true })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">点最小化就藏到托盘，任务栏不留按钮；下东西的时候适合开着。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">托盘菜单</div>
+        <div className="kv-value muted">
+          托盘图标右键：显示窗口、播放/暂停、上一集/下一集、点关闭时的行为、退出。正在播放时鼠标悬停能看到片名。
+        </div>
+      </div>
+    </div>
+  )
+}

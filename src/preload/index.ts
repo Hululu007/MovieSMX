@@ -148,6 +148,29 @@ const api = {
     models: () => ipcRenderer.invoke(IPC.aiModels),
     chat: (payload: unknown) => ipcRenderer.invoke(IPC.aiChat, payload)
   },
+  /** 云同步：同步目录里的 library/subs/danmaku-pick 与本机双向合并 */
+  sync: {
+    now: () => ipcRenderer.invoke(IPC.syncNow),
+    status: () => ipcRenderer.invoke(IPC.syncStatus),
+    pickDir: () => ipcRenderer.invoke(IPC.syncPickDir),
+    onDone: (fn: (r: unknown) => void) => {
+      const handler = (_e: unknown, r: unknown): void => fn(r)
+      ipcRenderer.on(IPC.syncDone, handler)
+      return () => ipcRenderer.off(IPC.syncDone, handler)
+    }
+  },
+  /** 托盘：关窗行为 + 上报在放什么 + 接菜单发回的动作 */
+  tray: {
+    closeGet: () => ipcRenderer.invoke(IPC.trayCloseGet),
+    closeSet: (action: 'ask' | 'tray' | 'quit') => ipcRenderer.invoke(IPC.trayCloseSet, action),
+    media: (np: { title: string; sub?: string; playing: boolean }) =>
+      ipcRenderer.send(IPC.trayMedia, np),
+    onCommand: (fn: (cmd: 'play' | 'pause' | 'next' | 'prev') => void) => {
+      const handler = (_e: unknown, cmd: 'play' | 'pause' | 'next' | 'prev'): void => fn(cmd)
+      ipcRenderer.on(IPC.trayCommand, handler)
+      return () => ipcRenderer.off(IPC.trayCommand, handler)
+    }
+  },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),

@@ -876,6 +876,47 @@ export function Player(): JSX.Element {
     return clear
   }, [settings.mediaSession, detail?.name, detail?.siteName, detail?.pic, episode?.name, prev, next, lineIndex, goTo, nameFromUrl, art])
 
+  /* ---------------- 托盘驻留（43） ----------------
+   * 播到哪一集、是不是暂停着，都实时报给主进程：托盘 tooltip 能看到片名，
+   * 右键菜单里能直接暂停 / 上一集 / 下一集，不用把窗口叫回前台。
+   */
+  const [trayPlaying, setTrayPlaying] = useState(false)
+
+  useEffect(() => {
+    const a = art
+    if (!a) return
+    const onPlay = (): void => setTrayPlaying(true)
+    const onPause = (): void => setTrayPlaying(false)
+    a.on('video:play', onPlay)
+    a.on('video:pause', onPause)
+    setTrayPlaying(!a.video.paused)
+    return () => {
+      a.off('video:play', onPlay)
+      a.off('video:pause', onPause)
+    }
+  }, [art])
+
+  useEffect(() => {
+    const title = detail?.name ?? nameFromUrl ?? ''
+    window.api.tray.media({ title, sub: episode?.name ?? '', playing: trayPlaying })
+  }, [detail?.name, nameFromUrl, episode?.name, trayPlaying])
+
+  // 离开播放页：托盘里那条「正在播放」要清掉，否则菜单还挂着上一部片
+  useEffect(() => {
+    return () => {
+      window.api.tray.media({ title: '', playing: false })
+    }
+  }, [])
+
+  useEffect(() => {
+    return window.api.tray.onCommand((cmd) => {
+      if (cmd === 'play') void artRef.current?.play()
+      else if (cmd === 'pause') artRef.current?.pause()
+      else if (cmd === 'next' && next >= 0) goTo(lineIndex, next)
+      else if (cmd === 'prev' && prev >= 0) goTo(lineIndex, prev)
+    })
+  }, [next, prev, lineIndex, goTo])
+
   /* 打开「换片源」抽屉时拉一次最新账本：别拿几分钟前的旧数字给人看 */
   useEffect(() => {
     if (!drawer || tab !== 'src') return
@@ -1198,7 +1239,7 @@ export function Player(): JSX.Element {
        * 不吞就变成「长按快进 → 松手直接暂停」。
        */
       const RATE_MIN = 0.1
-      const RATE_MAX = 3
+      const RATE_MAX = 5
       let holdTimer = 0
       let holding = false
       let restoreRate = 1
@@ -1233,8 +1274,8 @@ export function Player(): JSX.Element {
 
       const moveHold = (e: PointerEvent): void => {
         if (!holding) return
-        // 每 180px 差 1 倍速：从 2× 往右 180px 到 3×，往左 340px 到 0.1×
-        putRate((settingsRef.current.holdRate ?? 2) + (e.clientX - holdFromX) / 180)
+        // 每 120px 差 1 倍速：从 2× 往右 360px 到 5×，往左 230px 到 0.1×
+        putRate((settingsRef.current.holdRate ?? 2) + (e.clientX - holdFromX) / 120)
       }
 
       const endHold = (): void => {

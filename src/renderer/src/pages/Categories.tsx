@@ -201,10 +201,27 @@ export function Categories(): JSX.Element {
   /* 点「换一批」时让它变一下，「精选」那排跟着重抽 */
   const [pickNonce, setPickNonce] = useState(0)
   const ratings = useStore((s) => s.ratings)
+  const settings = useStore((s) => s.settings)
+
+  /* 首页自定义：模块开关决定显示哪些页签（设置里关掉的就不出现在分类栏） */
+  const chips = useMemo(
+    () =>
+      CHIPS.filter((c) => {
+        if (c.key === 'picks') return settings.modPicks !== false
+        if (c.key === 'marvel' || c.key === 'dc') return settings.modIp !== false
+        return true
+      }),
+    [settings.modPicks, settings.modIp]
+  )
+
+  // 当前页签被关掉了就落到「电影」，别停在一个看不见的分区上
+  useEffect(() => {
+    if (!chips.some((c) => c.key === cat)) setCat('movie')
+  }, [chips, cat])
 
   /* 精选：按口碑片单去各站现搜，摆在列表最前面 */
   useEffect(() => {
-    if (isIp(cat) || cat === 'picks') {
+    if (settings.modPickRow === false || isIp(cat) || cat === 'picks') {
       setPicks([])
       return
     }
@@ -521,10 +538,14 @@ export function Categories(): JSX.Element {
   }, [])
 
   return (
-    <div className="page page-cat">
+    <div
+      className="page page-cat"
+      data-cols={settings.homeCols ? String(settings.homeCols) : undefined}
+    >
+      {settings.homeSub ? <div className="home-sub">{settings.homeSub}</div> : null}
       <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
-          {CHIPS.map((c) => (
+          {chips.map((c) => (
             <button
               key={c.key}
               type="button"
@@ -641,7 +662,7 @@ export function Categories(): JSX.Element {
         </section>
       ) : null}
 
-      {cat !== 'picks' && !isIp(cat) && (picks.length > 0 || pickLoading) ? (
+      {cat !== 'picks' && !isIp(cat) && settings.modPickRow !== false && (picks.length > 0 || pickLoading) ? (
         <section className="pick-row" aria-label="精选口碑好片">
           <div className="pick-head">
             <b>精选 · 口碑好片</b>
