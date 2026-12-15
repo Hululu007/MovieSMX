@@ -34,6 +34,8 @@ const api = {
   play: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.play, siteId, vodId),
   others: (siteId: string, vodId: string, name: string) =>
     ipcRenderer.invoke(IPC.others, siteId, vodId, name),
+  allLines: (siteId: string, vodId: string, name: string) =>
+    ipcRenderer.invoke(IPC.allLines, siteId, vodId, name),
   danmaku: (name: string, epLabel: string, epIndex: number, merge?: boolean) =>
     ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex, merge),
   danmakuSearch: (keyword: string) => ipcRenderer.invoke(IPC.danmakuSearch, keyword),
@@ -74,6 +76,10 @@ const api = {
     removeFavorite: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.favRemove, siteId, vodId)
   },
   live: (refresh?: boolean) => ipcRenderer.invoke(IPC.live, refresh),
+  liveSpeed: (urls: string[]) => ipcRenderer.invoke(IPC.liveSpeed, urls),
+  liveImport: () => ipcRenderer.invoke(IPC.liveImport),
+  liveImportText: (content: string, name?: string) =>
+    ipcRenderer.invoke(IPC.liveImportText, content, name),
   /** 站点健康度：读全部账本、记一次播放成败 */
   stats: {
     get: () => ipcRenderer.invoke(IPC.statsGet),

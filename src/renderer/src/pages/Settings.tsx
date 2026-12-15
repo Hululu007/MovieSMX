@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
+import { THEMES } from '@/lib/themes'
 import type { ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
 import {
   addSub,
@@ -657,6 +658,14 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
+          <h3 className="section-title">弹幕源</h3>
+          <span className="section-more muted">最多 8 个地址，按优先顺序自动切换</span>
+        </div>
+        <DanmakuPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
           <h3 className="section-title">外观与氛围</h3>
           <span className="section-more muted">主题色、背景氛围光、面板质感，全站立即生效</span>
         </div>
@@ -1046,23 +1055,13 @@ function AiPanel(): JSX.Element {
 
 /* ------------------------------------------------ 外观与氛围 / 首页 / 云同步 / 托盘 */
 
-const THEMES: { name: string; v: string }[] = [
-  { name: '经典蓝', v: '#3b82f6' },
-  { name: '暮光紫', v: '#8b5cf6' },
-  { name: '暖阳橙', v: '#f97316' },
-  { name: '森林绿', v: '#22c55e' },
-  { name: '玫瑰粉', v: '#ec4899' },
-  { name: '赛博青', v: '#06b6d4' },
-  { name: '冰川灰', v: '#94a3b8' }
-]
-
 function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
   return (
     <div className="panel">
       <div className="kv kv-col">
-        <div className="kv-key">主题色</div>
+        <div className="kv-key">氛围主题</div>
         <div className="kv-value">
           <div className="theme-row">
             {THEMES.map((t) => (
@@ -1070,16 +1069,18 @@ function LookPanel(): JSX.Element {
                 key={t.v}
                 type="button"
                 title={t.name}
-                aria-label={`主题色 ${t.name}`}
-                className={`theme-dot${accent.toLowerCase() === t.v ? ' on' : ''}`}
-                style={{ background: t.v }}
+                aria-label={`氛围主题 ${t.name}`}
+                className={`theme-dot${accent.toLowerCase() === t.v.toLowerCase() ? ' on' : ''}`}
+                style={{ background: `linear-gradient(135deg, ${t.bg} 0 48%, ${t.v} 48% 100%)` }}
                 onClick={() => updateSettings({ accent: t.v })}
               >
                 <span>{t.name}</span>
               </button>
             ))}
           </div>
-          <span className="muted kv-hint">按钮、选中态、进度条、链接跟着换色，播放画面不受影响。</span>
+          <span className="muted kv-hint">
+            按钮、选中态、进度条换色，整个界面的底色和氛围光也跟着换；多出「深灰」（整体提亮的灰底）和「纯黑」（纯黑底、不带氛围光）。播放画面不受影响。
+          </span>
         </div>
       </div>
       <div className="kv">
@@ -1189,22 +1190,6 @@ function HomePanel(): JSX.Element {
             <span />
           </button>
           <span className="muted kv-hint">分类栏最前面那个「精选口碑好片」整页；关掉就从电影开始。</span>
-        </div>
-      </div>
-      <div className="kv">
-        <div className="kv-key">分类页精选推荐排</div>
-        <div className="kv-value">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.modPickRow !== false}
-            aria-label="分类页精选推荐排"
-            className={`switch${settings.modPickRow !== false ? ' on' : ''}`}
-            onClick={() => updateSettings({ modPickRow: settings.modPickRow === false })}
-          >
-            <span />
-          </button>
-          <span className="muted kv-hint">每个分类顶部那一排名作，关掉就只留下面的完整列表。</span>
         </div>
       </div>
       <div className="kv">
@@ -1407,6 +1392,142 @@ function TrayPanel(): JSX.Element {
         <div className="kv-key">托盘菜单</div>
         <div className="kv-value muted">
           托盘图标右键：显示窗口、播放/暂停、上一集/下一集、点关闭时的行为、退出。正在播放时鼠标悬停能看到片名。
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const DANMAKU_MAX = 8
+const DANMAKU_DEFAULT = 'http://127.0.0.1:9321'
+
+/** 多弹幕源：最多 8 个地址，按顺序优先，第一个连不上自动换下一个 */
+function DanmakuPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const bases = settings.danmakuBases?.length ? settings.danmakuBases : [DANMAKU_DEFAULT]
+  const [draft, setDraft] = useState('')
+  const [note, setNote] = useState('')
+
+  function save(list: string[]): void {
+    const clean: string[] = []
+    for (const raw of list) {
+      const v = raw.trim().replace(/\/+$/, '')
+      if (!/^https?:\/\//i.test(v)) continue
+      if (clean.includes(v)) continue
+      clean.push(v)
+    }
+    updateSettings({ danmakuBases: clean.slice(0, DANMAKU_MAX) })
+  }
+
+  function add(): void {
+    const v = draft.trim().replace(/\/+$/, '')
+    if (!v) return
+    if (!/^https?:\/\//i.test(v)) {
+      setNote('地址要以 http:// 或 https:// 开头')
+      return
+    }
+    if (bases.length >= DANMAKU_MAX) {
+      setNote(`最多 ${DANMAKU_MAX} 个弹幕源，先删掉一个再加`)
+      return
+    }
+    if (bases.includes(v)) {
+      setNote('这个地址已经在列表里了')
+      return
+    }
+    setNote('')
+    setDraft('')
+    save([...bases, v])
+  }
+
+  function move(i: number, dir: -1 | 1): void {
+    const j = i + dir
+    if (j < 0 || j >= bases.length) return
+    const next = [...bases]
+    const [item] = next.splice(i, 1)
+    next.splice(j, 0, item as string)
+    save(next)
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv kv-col">
+        <div className="kv-key">
+          弹幕源列表 <span className="muted fs-12">{bases.length} / {DANMAKU_MAX}</span>
+        </div>
+        <div className="kv-value">
+          <div className="dm-base-list">
+            {bases.map((b, i) => (
+              <div className="dm-base-row" key={b}>
+                <span className="dm-base-no">{i + 1}</span>
+                <input
+                  className="input"
+                  value={b}
+                  onChange={(e) => {
+                    const next = [...bases]
+                    next[i] = e.target.value
+                    updateSettings({ danmakuBases: next })
+                  }}
+                  onBlur={() => save(bases)}
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="上移（优先用上面的）"
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="下移"
+                  disabled={i === bases.length - 1}
+                  onClick={() => move(i, 1)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="删掉这个弹幕源"
+                  onClick={() => save(bases.filter((_, k) => k !== i))}
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="dm-base-add">
+            <input
+              className="input"
+              placeholder="http://127.0.0.1:9321（兼容 DanDanPlay v2 接口的弹幕服务）"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') add()
+              }}
+              spellCheck={false}
+            />
+            <button type="button" className="btn btn-sm btn-primary" onClick={add}>
+              添加
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setNote('')
+                save([DANMAKU_DEFAULT])
+              }}
+            >
+              恢复默认
+            </button>
+          </div>
+          {note ? <span className="muted fs-12 kv-hint">{note}</span> : null}
+          <span className="muted kv-hint">
+            按上面的顺序依次尝试，连不上就自动换下一个，上次成功的那个下次排最前。默认本机 127.0.0.1:9321；自建的 DanDanPlay 兼容服务把地址加进来就行。
+          </span>
         </div>
       </div>
     </div>

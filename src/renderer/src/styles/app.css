@@ -218,7 +218,7 @@ a {
   flex-direction: column;
   padding: 12px 9px 12px;
   border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, #101318, #0b0d10 62%);
+  background: linear-gradient(180deg, var(--sidebar-top, #111419), var(--bg) 62%);
 }
 
 .sidebar-brand {
@@ -2907,6 +2907,236 @@ body.mx-menu .pb-btn[data-tip]::after {
   border-color: var(--accent-line);
   background: var(--accent-dim);
   color: #cfe2ff;
+}
+
+/* ---- 直播：多线路 / 测速归类 / 独立导入 / 内置频道库 ---- */
+.live-head-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.live-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.live-import-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-import-text {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 11px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: inherit;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: none;
+  resize: vertical;
+}
+
+.live-import-text:focus {
+  border-color: var(--accent-line);
+}
+
+.live-import-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.live-bar .btn + .btn {
+  margin-left: 0;
+}
+
+.live-lines {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.live-line-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.live-line-btn.active {
+  background: var(--accent-dim);
+  border-color: var(--accent-line);
+  color: #fff;
+}
+
+.live-line-btn.g-fast {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.live-line-btn.g-dead {
+  opacity: 0.55;
+}
+
+.live-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.live-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.live-channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-ch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-ch-lines {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+.live-grade {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.live-grade.g-fast {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.live-grade.g-ok {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.live-grade.g-slow {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.live-grade.g-dead {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.live-group.builtin {
+  font-size: 12px;
+}
+
+/* ---- 详情页：线路聚合下拉 ---- */
+.line-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 2px 0 12px;
+}
+
+.line-pick-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.line-select {
+  height: 34px;
+  min-width: 300px;
+  max-width: min(520px, 100%);
+  padding: 0 10px;
+  font-size: 12.5px;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: inherit;
+  outline: none;
+}
+
+.line-select:focus {
+  border-color: var(--accent-line);
+}
+
+.line-pick-hint {
+  margin-left: auto;
+}
+
+/* ---- 设置：多弹幕源列表 ---- */
+.dm-base-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  width: 100%;
+}
+
+.dm-base-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dm-base-no {
+  width: 16px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.dm-base-row .input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.dm-base-add {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+  width: 100%;
+}
+
+.dm-base-add .input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: 12.5px;
 }
 
 /* ------------------------------------------------------------------ 设置 */

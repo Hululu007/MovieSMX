@@ -19,15 +19,7 @@ import { Player } from '@/pages/Player'
 import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
 import { init, useStore } from '@/store'
-
-function hexToRgb(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex ?? '').trim())
-  if (!m) return [59, 130, 246]
-  let h = m[1]
-  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
-  const n = parseInt(h, 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
+import { hexToRgb, themeFor } from '@/lib/themes'
 
 function Layout(): JSX.Element {
   const location = useLocation()
@@ -51,14 +43,21 @@ function Layout(): JSX.Element {
    */
   useEffect(() => {
     const root = document.documentElement
-    const [r, g, b] = hexToRgb(settings.accent || '#3b82f6')
-    root.style.setProperty('--accent', settings.accent || '#3b82f6')
+    const th = themeFor(settings.accent || '#3b82f6')
+    const [r, g, b] = hexToRgb(th.v)
+    root.style.setProperty('--accent', th.v)
     root.style.setProperty('--accent-dim', `rgba(${r}, ${g}, ${b}, 0.18)`)
     root.style.setProperty('--accent-line', `rgba(${r}, ${g}, ${b}, 0.5)`)
     root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.10)`)
+    // 整个界面的底色也跟着主题走：深灰 / 纯黑 / 各主题同色系深底
+    root.style.setProperty('--bg', th.bg)
+    root.style.setProperty('--bg-2', th.bg2)
+    root.style.setProperty('--bg-3', th.bg3)
+    root.style.setProperty('--sidebar-top', th.side)
     const amb = Number(settings.ambient ?? 1)
-    const glowA = amb === 0 ? 0 : amb === 2 ? 0.2 : 0.09
-    const glowB = amb === 0 ? 0 : amb === 2 ? 0.1 : 0.05
+    const mul = th.glowMul ?? 1
+    const glowA = (amb === 0 ? 0 : amb === 2 ? 0.2 : 0.09) * mul
+    const glowB = (amb === 0 ? 0 : amb === 2 ? 0.1 : 0.05) * mul
     root.style.setProperty('--ambient-a', glowA > 0 ? `rgba(${r}, ${g}, ${b}, ${glowA})` : 'transparent')
     root.style.setProperty('--ambient-b', glowB > 0 ? `rgba(${r}, ${g}, ${b}, ${glowB})` : 'transparent')
     root.dataset.ambient = String(amb)

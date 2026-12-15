@@ -7,21 +7,47 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DanmakuHit, DanmakuItem, DanmakuResult, DanmakuSourceStat } from '@shared/types'
 import { dataDir } from './store'
+import { getSettings } from './service'
 
 export type { DanmakuItem, DanmakuResult, DanmakuSourceStat }
 
-const BASE = process.env['SMX_DANMAKU_BASE'] ?? 'http://127.0.0.1:9321'
+/** 多弹幕源：最多 8 个地址，按设置里的优先顺序依次尝试 */
+const MAX_BASES = 8
+let lastGood = ''
+
+function normalizeBase(raw: string): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/\/+$/, '')
+}
+
+export function danmakuBases(): string[] {
+  const envBase = normalizeBase(process.env['SMX_DANMAKU_BASE'] ?? '')
+  const fromSet = (getSettings().danmakuBases ?? []).map(normalizeBase).filter(Boolean)
+  const all = [envBase, ...fromSet].filter(Boolean)
+  const uniq: string[] = []
+  for (const b of all) {
+    if (!/^https?:\/\//i.test(b)) continue
+    if (uniq.includes(b)) continue
+    uniq.push(b)
+    if (uniq.length >= MAX_BASES) break
+  }
+  return uniq.length ? uniq : ['http://127.0.0.1:9321']
+}
+
 /**
  * 多源合并时服务端要挨个去各平台把这一集的弹幕都拉一遍再合，
  * 冷缓存第一次经常要 40 秒上下，超时给足；命中缓存就几百毫秒。
  */
 const TIMEOUT = 70000
+/** 不是最后一个源时的单源超时：连不上就快点换下一个，别在死地址上干等 */
+const HOP_TIMEOUT = 8000
 
-async function getJson<T>(path: string): Promise<T> {
+async function getJsonOnce<T>(base: string, path: string, timeoutMs: number): Promise<T> {
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT)
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
-    const res = await fetch(`${BASE}${path}`, {
+    const res = await fetch(`${base}${path}`, {
       signal: ctl.signal,
       headers: { Accept: 'application/json' }
     })
@@ -30,6 +56,25 @@ async function getJson<T>(path: string): Promise<T> {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** 挨个弹幕源问，谁先给出合法 JSON 就用谁；上次成功的源排最前面 */
+async function getJson<T>(path: string): Promise<T> {
+  const all = danmakuBases()
+  const ordered = lastGood && all.includes(lastGood) ? [lastGood, ...all.filter((b) => b !== lastGood)] : all
+  let lastErr: unknown = null
+  for (let i = 0; i < ordered.length; i++) {
+    const base = ordered[i] as string
+    const timeout = i === ordered.length - 1 ? TIMEOUT : HOP_TIMEOUT
+    try {
+      const data = await getJsonOnce<T>(base, path, timeout)
+      lastGood = base
+      return data
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('所有弹幕源都没响应')
 }
 
 /** 「迷宫饭(2023)【日番】from bilibili」→「迷宫饭」 */

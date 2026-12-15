@@ -10,6 +10,7 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dataDir } from './store'
 
@@ -37,7 +38,9 @@ const MAX_FILES = 4000
  * 同时下载上限：18 个采集站分属不同域名，Chromium 的 6 连接限制是按 host 算的，
  * 所以这里可以放开到 22 条并行；同一 host 仍会被网络栈自己排队，不会把图床打死。
  */
-const MAX_DL = 22
+const MAX_DL = 36
+/** 缓存命中时不用每次都 utimes，隔一小时再摸一次就够了 */
+const TOUCH_GAP = 3600_000
 /** 图床有的一点就回，有的一直挂着，慢的要给足时间，不然好图会被误判成死图 */
 const DL_TIMEOUT = 12000
 /** 软失败（超时/抖动）锁多久：短一点，切回分类就能立刻重试，不至于一直缺图 */
@@ -61,38 +64,6 @@ type Fetched =
   | { ok: true; buf: Buffer; type: string }
   /** hard=图床明确拒绝（4xx），soft=超时/网络抖动，过一会儿还值得再试 */
   | { ok: false; hard: boolean }
-
-/** net.fetch 的 signal 在某些图床上不生效，这里用 race 兜底，保证一定按时退出（含读 body） */
-async function fetchImage(remote: string, referer: string | null): Promise<Fetched> {
-  const ctl = new AbortController()
-  let timer: NodeJS.Timeout | undefined
-  const headers: Record<string, string> = {
-    'user-agent': UA,
-    accept: 'image/avif,image/webp,image/apng,image/png,image/*,*/*;q=0.8'
-  }
-  if (referer) headers['referer'] = referer
-  const work = (async (): Promise<Fetched> => {
-    const res = await net.fetch(remote, { headers, signal: ctl.signal })
-    if (!res.ok) return { ok: false, hard: res.status >= 400 && res.status < 500 }
-    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (!buf.length) return { ok: false, hard: true }
-    return { ok: true, buf, type }
-  })()
-  const guard = new Promise<Fetched>((resolve) => {
-    timer = setTimeout(() => {
-      ctl.abort()
-      resolve({ ok: false, hard: false })
-    }, DL_TIMEOUT)
-  })
-  try {
-    return await Promise.race([work, guard])
-  } catch {
-    return { ok: false, hard: false }
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-}
 
 let cacheRoot = ''
 function cacheDir(): string {
@@ -215,45 +186,201 @@ function missResponse(reason: string): Response {
  * 同一张图正在下的时候别重复下。
  * 切分类瞬间几十张新图一起进来，同一片可能出现在多处（跨分类、跨站点），
  * 之前是各自排队各自下，队列一长就超时，一批图集体变黑。
+ * 现在 map 里存的是「这张图下完后的完整结果」，第一个请求走流式（见 streamOrWait），
+ * 同一时刻撞上来的请求就等它下完直接拿内存里的整图。
  */
 const inflight = new Map<string, Promise<Fetched | null>>()
 
-async function downloadOnce(remote: string, referer: string): Promise<Fetched | null> {
-  const running = inflight.get(remote)
-  if (running) return running
-  const task = (async (): Promise<Fetched | null> => {
-    // 有些图床开了防盗链：第一次不带 referer，失败了就拿图自己的域名再试一次
-    const tries: (string | null)[] = [referer || null]
-    try {
-      const origin = new URL(remote).origin
-      if (origin !== referer) tries.push(origin)
-    } catch {
-      /* ignore */
+/**
+ * 封面字节的内存 LRU（和 Marco 那套思路一致：最近看过的图直接从内存回，
+ * 不碰磁盘也不等主进程同步 IO）。切分类、来回翻页时封面秒出靠的就是这一层。
+ */
+const MEM_LIMIT = 96 * 1024 * 1024
+const memCache = new Map<string, { buf: Buffer; type: string }>()
+let memBytes = 0
+
+function memGet(key: string): { buf: Buffer; type: string } | undefined {
+  const hit = memCache.get(key)
+  if (!hit) return undefined
+  // 摸到队尾 = 最近用过
+  memCache.delete(key)
+  memCache.set(key, hit)
+  return hit
+}
+
+function memPut(key: string, buf: Buffer, type: string): void {
+  if (buf.byteLength > 12 * 1024 * 1024) return
+  const old = memCache.get(key)
+  if (old) {
+    memBytes -= old.buf.byteLength
+    memCache.delete(key)
+  }
+  memCache.set(key, { buf, type })
+  memBytes += buf.byteLength
+  while (memBytes > MEM_LIMIT && memCache.size > 1) {
+    const first = memCache.keys().next().value as string | undefined
+    if (first === undefined) break
+    const drop = memCache.get(first)
+    memCache.delete(first)
+    memBytes -= drop?.buf.byteLength ?? 0
+  }
+}
+
+type StreamOpen =
+  | {
+      ok: true
+      type: string
+      reader: ReadableStreamDefaultReader<Uint8Array>
+      first: Uint8Array
+      ctl: AbortController
+      timer: NodeJS.Timeout
     }
-    await takeSlot()
-    try {
-      for (const ref of tries) {
-        const t0 = Date.now()
-        const got = await fetchImage(remote, ref)
-        if (!got.ok) {
-          // 超时说明图床就是慢/死，换 referer 也一样慢，直接判死省时间
-          if (got.hard) return got
-          if (Date.now() - t0 > 3000) return got
-          continue
-        }
-        return got
-      }
-      return { ok: false, hard: false }
-    } finally {
-      freeSlot()
-    }
-  })()
-  inflight.set(remote, task)
+  | { ok: false; hard: boolean }
+
+/**
+ * 打开一条远程图片流，只等到「第一块字节」就返回。
+ * 老写法是等整张图下完再回给页面，图床稍微慢一点，封面就要多等一截才出现；
+ * 现在边下边回，浏览器拿到前几 KB 就能开始解码、逐行出图。
+ */
+async function openStream(remote: string, referer: string | null): Promise<StreamOpen> {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), DL_TIMEOUT)
+  const headers: Record<string, string> = {
+    'user-agent': UA,
+    accept: 'image/avif,image/webp,image/apng,image/png,image/*,*/*;q=0.8'
+  }
+  if (referer) headers['referer'] = referer
   try {
-    return await task
-  } finally {
+    const res = await net.fetch(remote, { headers, signal: ctl.signal })
+    if (!res.ok || !res.body) {
+      clearTimeout(timer)
+      ctl.abort()
+      return { ok: false, hard: res.status >= 400 && res.status < 500 }
+    }
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    const reader = res.body.getReader()
+    const first = await reader.read()
+    if (first.done || !first.value || !first.value.byteLength) {
+      clearTimeout(timer)
+      ctl.abort()
+      return { ok: false, hard: true }
+    }
+    return { ok: true, type, reader, first: first.value, ctl, timer }
+  } catch {
+    clearTimeout(timer)
+    return { ok: false, hard: false }
+  }
+}
+
+export type CoverStream =
+  | { ok: true; stream: ReadableStream<Uint8Array>; type: string }
+  | { ok: false; hard: boolean }
+
+/**
+ * 一张图只下一条流：第一个请求拿流式响应，同一时刻重复请求的其它封面
+ * 就等这条下完直接拿内存里的整张图（还是走本地缓存，不重复劳烦图床）。
+ */
+async function streamOrWait(remote: string, referer: string): Promise<Fetched | CoverStream> {
+  const running = inflight.get(remote)
+  if (running) return (await running) ?? { ok: false, hard: false }
+
+  let resolveDone!: (v: Fetched) => void
+  const done = new Promise<Fetched>((r) => {
+    resolveDone = r
+  })
+  inflight.set(remote, done)
+
+  const tries: (string | null)[] = [referer || null]
+  try {
+    const origin = new URL(remote).origin
+    if (origin !== referer) tries.push(origin)
+  } catch {
+    /* ignore */
+  }
+
+  await takeSlot()
+  let freed = false
+  const release = (): void => {
+    if (freed) return
+    freed = true
+    freeSlot()
     inflight.delete(remote)
   }
+
+  let lastHard = false
+  for (const ref of tries) {
+    const t0 = Date.now()
+    const started = await openStream(remote, ref)
+    if (!started.ok) {
+      lastHard = started.hard
+      // 硬拒（4xx）不再换 referer；快超时的也别继续拖，直接认输
+      if (started.hard || Date.now() - t0 > 3000) break
+      continue
+    }
+    const { reader, first, type, ctl, timer } = started
+    const chunks: Uint8Array[] = [first]
+    let settled = false
+    const finish = (ok: boolean, hard = false): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      release()
+      if (ok) {
+        const buf = Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength)))
+        const ext = MIME[type]
+        if (ext) {
+          writeFile(`${join(cacheDir(), hashOf(remote))}.${ext}`, buf).catch(() => {})
+        }
+        memPut(remote, buf, type)
+        resolveDone({ ok: true, buf, type })
+      } else {
+        try {
+          writeFileSync(join(cacheDir(), `${hashOf(remote)}.fail`), `${Date.now()} ${hard ? 'hard' : 'soft'}`)
+        } catch {
+          /* ignore */
+        }
+        resolveDone({ ok: false, hard })
+      }
+    }
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const r = await reader.read()
+          if (r.done) {
+            finish(true)
+            controller.close()
+            return
+          }
+          if (r.value && r.value.byteLength) {
+            chunks.push(r.value)
+            controller.enqueue(r.value)
+          }
+        } catch (e) {
+          try {
+            ctl.abort()
+          } catch {
+            /* ignore */
+          }
+          finish(false, false)
+          controller.error(e)
+        }
+      },
+      cancel() {
+        try {
+          ctl.abort()
+        } catch {
+          /* ignore */
+        }
+        finish(false, false)
+      }
+    })
+    return { ok: true, stream, type }
+  }
+
+  release()
+  const out: Fetched = { ok: false, hard: lastHard }
+  resolveDone(out)
+  return out
 }
 
 export function registerImageScheme(): void {
@@ -280,14 +407,20 @@ export function installImageCache(): void {
 
     const hit = cachedPath(remote)
     if (hit) {
+      const mem = memGet(remote)
+      if (mem) return imageResponse(mem.buf, mem.type)
       try {
         const ext = hit.slice(hit.lastIndexOf('.') + 1)
         const type = Object.keys(MIME).find((k) => MIME[k] === ext) ?? 'image/jpeg'
-        const body = readFileSync(hit)
-        // 摸一下 mtime：常看的图别因为「最久没访问」被清掉
+        // 异步读文件，不卡主进程；命中不阻塞其它封面的协议响应
+        const body = await readFile(hit)
+        memPut(remote, body, type)
+        // 摸一下 mtime（一小时一次）：常看的图别因为「最久没访问」被清掉
         try {
-          const now = new Date()
-          utimesSync(hit, now, now)
+          if (Date.now() - statSync(hit).mtimeMs > TOUCH_GAP) {
+            const now = new Date()
+            utimesSync(hit, now, now)
+          }
         } catch {
           /* ignore */
         }
@@ -310,6 +443,7 @@ export function installImageCache(): void {
         } catch {
           /* 写不进去也照常返回 */
         }
+        memPut(remote, body, type)
         return imageResponse(body, type)
       } catch {
         /* 读坏了就当没有，继续走网络 */
@@ -333,8 +467,16 @@ export function installImageCache(): void {
       /* ignore */
     }
 
-    const got = await downloadOnce(remote, referer)
+    const got = await streamOrWait(remote, referer)
     if (got && got.ok) {
+      // 流式：边下边回给页面，后台继续攒完整图落盘给下次命中缓存
+      if ('stream' in got) {
+        const type = got.type.startsWith('image/') ? got.type : 'image/jpeg'
+        return new Response(got.stream, {
+          status: 200,
+          headers: { 'content-type': type, 'cache-control': 'public, max-age=31536000, immutable' }
+        })
+      }
       const { buf, type } = got
       const ext = MIME[type]
       if (ext) {
@@ -344,7 +486,9 @@ export function installImageCache(): void {
           /* 写不进去也不影响这次显示 */
         }
       }
-      return imageResponse(buf, type.startsWith('image/') ? type : 'image/jpeg')
+      const real = type.startsWith('image/') ? type : 'image/jpeg'
+      memPut(remote, buf, real)
+      return imageResponse(buf, real)
     }
 
     // 所有尝试都失败：留个记号（硬失败记一天，软失败 8 秒后再给机会）

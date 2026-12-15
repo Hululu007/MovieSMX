@@ -32,6 +32,9 @@ extraResources:
   # 漫威 / DC 的海报（约 3.6MB）：这两个分类片子基本不变，带上就永远不缺图
   - from: build/ipcovers
     to: ipcovers
+  # 内置频道库：386 个分组、4500+ 频道（公开 iptv-org 列表整理），装完电视直播直接有内容
+  - from: build/live
+    to: live
 
 win:
   icon: build/icon.ico

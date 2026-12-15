@@ -79,6 +79,7 @@ declare global {
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>
       play: (siteId: string, vodId: string) => Promise<PlayPayload>
       others: (siteId: string, vodId: string, name: string) => Promise<Vod[]>
+      allLines: (siteId: string, vodId: string, name: string) => Promise<import('@shared/types').AllLineItem[]>
       danmaku: (
         name: string,
         epLabel: string,
@@ -116,6 +117,9 @@ declare global {
         removeFavorite: (siteId: string, vodId: string) => Promise<FavoriteItem[]>
       }
       live: (refresh?: boolean) => Promise<LiveGroup[]>
+      liveSpeed: (urls: string[]) => Promise<import('@shared/types').LiveSpeedItem[]>
+      liveImport: () => Promise<{ ok: boolean; added: number; groups: number; channels: number; errors?: string[] }>
+      liveImportText: (content: string, name?: string) => Promise<{ ok: boolean; added: number; groups: number; channels: number }>
       /** 站点健康度账本（换源按它排序） */
       stats: {
         get: () => Promise<SiteHealthMap>

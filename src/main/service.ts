@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type {
+  AllLineItem,
   AppInfo,
   AppSettings,
   CatKey,
@@ -10,6 +11,7 @@ import type {
   HistoryItem,
   HomeSection,
   LiveGroup,
+  LiveSpeedItem,
   PlayPayload,
   Site,
   Subscription,
@@ -21,7 +23,7 @@ import { detailSite, listClasses, listSite, searchSite, fetchText } from './cms'
 import { isAdult } from '@shared/adult'
 import { curatedOf, CURATED, curatedRank } from '@shared/curated'
 import type { CuratedCat } from '@shared/curated'
-import { loadLive } from './live'
+import { builtinLive, loadLive, parseLiveJson, parseLiveText } from './live'
 import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
 
@@ -65,9 +67,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   homeSub: '挑一部片，或者按口碑先看排在前面的那些',
   homeCols: 0,
   modPicks: true,
-  modPickRow: true,
   modIp: true,
-  trayMin: false
+  trayMin: false,
+  danmakuBases: ['http://127.0.0.1:9321']
 }
 
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)
@@ -804,6 +806,72 @@ export async function otherSources(siteId: string, vodId: string, name: string):
   }
 }
 
+/**
+ * 线路聚合：把这部片在本站和别的站的每一条播放线路都摊平，
+ * 详情页一个下拉就能看全所有来源、直接挑一条播。
+ * 别的站的线路要各自拉一次详情，限前 6 个站、单个最多等 6 秒，慢的站不拖累整个下拉。
+ */
+export async function allLines(siteId: string, vodId: string, name: string): Promise<AllLineItem[]> {
+  const out: AllLineItem[] = []
+  let cur: VodDetail | null = null
+  try {
+    cur = await detail(siteId, vodId)
+  } catch {
+    cur = null
+  }
+  if (cur) {
+    cur.lines.forEach((l, i) => {
+      out.push({
+        siteId,
+        siteName: cur!.siteName || siteId,
+        vodId,
+        lineIndex: i,
+        lineName: l.name || `线路${i + 1}`,
+        episodes: l.episodes.length,
+        current: true
+      })
+    })
+  }
+  const others = (await otherSources(siteId, vodId, name)).slice(0, 6)
+  const loaded = await Promise.all(
+    others.map((o) =>
+      Promise.race([
+        detail(o.siteId, o.vodId).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000))
+      ])
+    )
+  )
+  for (let k = 0; k < others.length; k++) {
+    const o = others[k] as Vod
+    const d = loaded[k]
+    if (!d || !d.lines.length) {
+      // 详情没拉回来也给它留一项：点进去播放页还会再试一次
+      out.push({
+        siteId: o.siteId,
+        siteName: o.siteName || o.siteId,
+        vodId: o.vodId,
+        lineIndex: 0,
+        lineName: '默认线路',
+        episodes: 0,
+        current: false
+      })
+      continue
+    }
+    d.lines.forEach((l, i) => {
+      out.push({
+        siteId: o.siteId,
+        siteName: o.siteName || o.siteId,
+        vodId: o.vodId,
+        lineIndex: i,
+        lineName: l.name || `线路${i + 1}`,
+        episodes: l.episodes.length,
+        current: false
+      })
+    })
+  }
+  return out
+}
+
 /* ------------------------------------------------------------------ 片库 */
 
 export function historyGroups(): HistoryGroup[] {
@@ -901,11 +969,12 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
   const key = 'live:all'
   if (refresh) cache.delete(key)
   return cached(key, 30 * 60_000, async () => {
+    // 46 内置频道库：386 个分组随包带走，永远排在最前面（不依赖网络订阅）
+    const groups: LiveGroup[] = builtinLive(true).map((g) => ({ name: g.name, channels: g.channels }))
     const sources = subStore
       .get()
       .filter((s) => s.enabled)
       .flatMap((s) => s.live)
-    const groups: LiveGroup[] = []
     for (const src of sources) {
       try {
         const parsed = await loadLive(src.url)
@@ -916,6 +985,113 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
     }
     return groups
   })
+}
+
+/**
+ * 48 独立导入：把一段 M3U / TXT / JSON 直播内容存成一个本地源，
+ * 在 subs.json 里挂成一条只有 live、没有站点点播的订阅，之后每次拉直播都算它一份。
+ */
+export function addLiveFromText(content: string, name?: string): { groups: number; channels: number; sub: Subscription } {
+  const text = String(content ?? '').replace(/^\uFEFF/, '')
+  const parsed = parseLiveText(text)
+  const remote = /^\s*[[{]/.test(text) ? parseLiveJson(text).remoteLives : []
+  if (!parsed.length && !remote.length) {
+    throw new Error('没认出有效的直播内容：支持 M3U（#EXTM3U）、TXT（频道名,地址）或 JSON（groups/channels/lives）')
+  }
+  const stamp = Date.now()
+  const baseName = (name ?? '').trim() || '本地直播源'
+  const dir = join(dataDir(), 'live-imports')
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch {
+    /* ignore */
+  }
+  const file = join(dir, `${stamp.toString(36)}-${Math.random().toString(36).slice(2, 6)}.${
+    /^\s*[[{]/.test(text) ? 'json' : /#EXTM3U|#EXTINF/i.test(text) ? 'm3u' : 'txt'
+  }`)
+  writeFileSync(file, text, 'utf8')
+  let live = parsed.length
+    ? [{ name: baseName, url: file }]
+    : remote.map((r) => ({ name: r.name || baseName, url: r.url }))
+  // 解析出 0 分组但只有远程地址：也把原文件留一份，方便用户看
+  const sub: Subscription = {
+    id: newId('sub'),
+    name: baseName,
+    url: file,
+    enabled: true,
+    sites: [],
+    live,
+    syncedAt: stamp
+  }
+  subStore.update((list) => [...list, sub])
+  const channels = parsed.reduce((n, g) => n + g.channels.length, 0)
+  return { groups: parsed.length, channels, sub }
+}
+
+/**
+ * 47 频道测速归类：对所有地址并发探一次，按首字节耗时分成
+ * fast(<800ms) / ok(<2500ms) / slow(能通但慢) / dead(不通或超时)。
+ */
+export async function liveSpeed(urls: string[]): Promise<LiveSpeedItem[]> {
+  const uniq = [...new Set((urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)))]
+  const out: LiveSpeedItem[] = []
+  let cursor = 0
+  const CONC = 12
+  async function one(u: string): Promise<LiveSpeedItem> {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 6000)
+    const t0 = Date.now()
+    try {
+      const res = await fetch(u, {
+        signal: ctl.signal,
+        redirect: 'follow',
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36',
+          accept: '*/*'
+        }
+      })
+      if (!res.ok) return { url: u, ms: -1, grade: 'dead' }
+      // 只要收到第一块字节就算通，立刻取消，别把整路直播流拉下来
+      try {
+        const reader = res.body?.getReader()
+        if (reader) {
+          await reader.read().catch(() => undefined)
+          void reader.cancel().catch(() => undefined)
+        }
+      } catch {
+        /* 拿不到 body 但响应头 OK 也算通 */
+      }
+      const ms = Date.now() - t0
+      const grade = ms < 800 ? 'fast' : ms < 2500 ? 'ok' : 'slow'
+      return { url: u, ms, grade }
+    } catch {
+      return { url: u, ms: -1, grade: 'dead' }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  async function worker(): Promise<void> {
+    while (cursor < uniq.length) {
+      const u = uniq[cursor++] as string
+      out.push(await one(u))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONC, Math.max(1, uniq.length)) }, () => worker()))
+  // 存一份最近结果到设置里，重开软件也能看到上次的归类
+  try {
+    const map: Record<string, number> = { ...(getSettings().liveSpeed ?? {}) }
+    for (const it of out) map[it.url] = it.ms
+    // 别让设置文件无限膨胀：超过 4000 条只留这次的
+    const keys = Object.keys(map)
+    if (keys.length > 4000) {
+      setSettings({ liveSpeed: Object.fromEntries(out.map((it) => [it.url, it.ms])) })
+    } else {
+      setSettings({ liveSpeed: map })
+    }
+  } catch {
+    /* ignore */
+  }
+  return out
 }
 
 /* -------------------------------------------------------------- 旧数据迁移 */

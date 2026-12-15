@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { DoubanComment, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
+import type { AllLineItem, DoubanComment, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
 import { lineLabel, metaLine, tidyText } from '@/lib/format'
@@ -25,6 +25,9 @@ export function Detail(): JSX.Element {
   const [payload, setPayload] = useState<PlayPayload | null>(null)
   const [others, setOthers] = useState<Vod[]>([])
   const [othersLoading, setOthersLoading] = useState(false)
+  /** 线路聚合：本站 + 别的站的全部线路，一个下拉看全 */
+  const [allLines, setAllLines] = useState<AllLineItem[]>([])
+  const [linesLoading, setLinesLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [lineIndex, setLineIndex] = useState(0)
   const [showFull, setShowFull] = useState(false)
@@ -39,6 +42,7 @@ export function Detail(): JSX.Element {
     setLoading(true)
     setPayload(null)
     setOthers([])
+    setAllLines([])
     setLineIndex(0)
     setShowFull(false)
     setMeta(null)
@@ -70,6 +74,18 @@ export function Detail(): JSX.Element {
             })
             .finally(() => {
               if (alive) setOthersLoading(false)
+            })
+
+          // 7 线路聚合：慢一点没关系，自己到了再填进下拉
+          setLinesLoading(true)
+          void window.api
+            .allLines(siteId, vodId, p.detail.name)
+            .then((list) => {
+              if (alive) setAllLines(list)
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              if (alive) setLinesLoading(false)
             })
         }
       })
@@ -330,6 +346,61 @@ export function Detail(): JSX.Element {
             {line ? `${lineLabel(line.name, lineIndex)} · ${line.episodes.length} 集` : ''}
           </span>
         </div>
+
+        {/* 7 线路聚合：所有来源的所有线路收进一个下拉，挑哪条播哪条 */}
+        {allLines.length > 1 || linesLoading ? (
+          <div className="line-pick">
+            <span className="line-pick-label">
+              <Icon name="list" size={14} /> 全部线路
+            </span>
+            <select
+              className="input line-select"
+              aria-label="全部线路"
+              value={`${siteId}|${vodId}|${Math.min(lineIndex, Math.max(0, lines.length - 1))}`}
+              disabled={linesLoading && allLines.length <= 1}
+              onChange={(e) => {
+                const [s, v, l] = e.target.value.split('|')
+                if (!s || !v) return
+                const li = Number(l) || 0
+                if (s === siteId && v === vodId) {
+                  setLineIndex(Math.min(li, Math.max(0, lines.length - 1)))
+                } else {
+                  const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
+                  navigate(
+                    `/play/${encodeURIComponent(s)}/${encodeURIComponent(v)}/${li}/0${q}`
+                  )
+                }
+              }}
+            >
+              {linesLoading && allLines.length <= 1 ? <option value="">正在汇总各站线路…</option> : null}
+              {Array.from(
+                allLines.reduce((m, it) => {
+                  const k = `${it.siteId}|${it.vodId}`
+                  const arr = m.get(k) ?? []
+                  arr.push(it)
+                  m.set(k, arr)
+                  return m
+                }, new Map<string, AllLineItem[]>())
+              ).map(([k, list]) => (
+                <optgroup
+                  key={k}
+                  label={`${list[0]?.siteName ?? ''}${list[0]?.current ? '（当前）' : ''}`}
+                >
+                  {list.map((it) => (
+                    <option key={`${k}|${it.lineIndex}`} value={`${it.siteId}|${it.vodId}|${it.lineIndex}`}>
+                      {it.siteName} · {it.lineName}
+                      {it.episodes ? `（${it.episodes} 集）` : ''}
+                      {it.current && it.lineIndex === lineIndex ? ' · 正在看' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <span className="muted fs-12 line-pick-hint">
+              {linesLoading ? '还在汇总别的站…' : `${allLines.length} 条线路 · ${new Set(allLines.map((x) => `${x.siteId}|${x.vodId}`)).size} 个来源`}
+            </span>
+          </div>
+        ) : null}
 
         <div className="chip-row">
           {lines.length

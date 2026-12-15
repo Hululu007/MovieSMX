@@ -332,12 +332,45 @@ export interface AppSettings {
   homeCols?: number
   /** 首页模块：精选口碑好片页签 */
   modPicks?: boolean
-  /** 首页模块：分类页顶部的精选推荐排 */
-  modPickRow?: boolean
   /** 首页模块：漫威 / DC 页签 */
   modIp?: boolean
   /** 最小化时缩到托盘 */
   trayMin?: boolean
+  /** 多弹幕源：弹幕服务地址列表，按优先顺序最多 8 个，第一个连不上自动切下一个 */
+  danmakuBases?: string[]
+  /** 直播测速归类：最近一次测速结果（url → 毫秒，-1=不通），只在本机用 */
+  liveSpeed?: Record<string, number>
+  /** 已加载过的内置频道库标记 */
+  liveBuiltinAt?: number
+}
+
+/** 直播频道的一条线路（一个频道名下可以有多条地址） */
+export interface LiveLine {
+  name: string
+  url: string
+}
+
+/** 详情页「全部线路」下拉里的一项 */
+export interface AllLineItem {
+  siteId: string
+  siteName: string
+  vodId: string
+  /** 在该片源里的线路序号 */
+  lineIndex: number
+  lineName: string
+  /** 本条线路的集数 */
+  episodes: number
+  /** 是否就是当前详情页所在的片源 */
+  current: boolean
+}
+
+/** 测速归类结果 */
+export interface LiveSpeedItem {
+  url: string
+  /** 毫秒；-1 = 不通/超时 */
+  ms: number
+  /** fast <800ms / ok <2500ms / slow 能通但慢 / dead 不通 */
+  grade: 'fast' | 'ok' | 'slow' | 'dead'
 }
 
 /** 云同步一次的结果 */
@@ -724,5 +757,11 @@ export const IPC = {
   trayCloseGet: 'tray:close-get',
   trayCloseSet: 'tray:close-set',
   trayMedia: 'tray:media',
-  trayCommand: 'tray:command'
+  trayCommand: 'tray:command',
+  /** 线路聚合：一部片全部片源的全部线路 */
+  allLines: 'detail:all-lines',
+  /** 直播：测速归类 / 导入本地文件 / 粘贴文本导入 */
+  liveSpeed: 'live:speed',
+  liveImport: 'live:import',
+  liveImportText: 'live:import-text'
 } as const

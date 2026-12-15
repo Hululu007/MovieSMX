@@ -1,4 +1,5 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
+import { readFileSync } from 'node:fs'
 import { IPC } from '@shared/types'
 import type {
   AiTurn,
@@ -206,6 +207,10 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.others, (_e, siteId: string, vodId: string, name: string) =>
     svc.otherSources(siteId, vodId, name)
   )
+  // 7 线路聚合：本站 + 别的站的全部线路，详情页下拉用
+  ipcMain.handle(IPC.allLines, (_e, siteId: string, vodId: string, name: string) =>
+    svc.allLines(siteId, vodId, name)
+  )
   ipcMain.handle(
     IPC.danmaku,
     (_e, name: string, epLabel: string, epIndex: number, merge = true) =>
@@ -255,6 +260,51 @@ export function registerIpc(win: BrowserWindow): void {
   // ---- 直播
   ipcMain.handle(IPC.live, (_e, refresh?: boolean) => svc.live(Boolean(refresh)))
   ipcMain.handle(IPC.liveRefresh, () => svc.live(true))
+  // 47 测速归类
+  ipcMain.handle(IPC.liveSpeed, (_e, urls: string[]) => svc.liveSpeed(Array.isArray(urls) ? urls : []))
+  // 48 独立导入：系统文件选择框（可多选）
+  ipcMain.handle(IPC.liveImport, async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '导入直播源（M3U / TXT / JSON）',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '直播源', extensions: ['m3u', 'm3u8', 'txt', 'json'] },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    })
+    if (r.canceled || !r.filePaths.length) return { ok: false, added: 0, groups: 0, channels: 0 }
+    let added = 0
+    let groups = 0
+    let channels = 0
+    const errors: string[] = []
+    for (const f of r.filePaths) {
+      try {
+        const text = readFileSync(f, 'utf8')
+        const name = f.split(/[\\/]/).pop()?.replace(/\.(m3u8?|txt|json)$/i, '') || '本地直播源'
+        const res = svc.addLiveFromText(text, name)
+        added += 1
+        groups += res.groups
+        channels += res.channels
+      } catch (err) {
+        errors.push(`${f.split(/[\\/]/).pop()}: ${(err as Error).message}`)
+      }
+    }
+    if (added) svc.live(true).catch(() => undefined)
+    return { ok: added > 0, added, groups, channels, errors }
+  })
+  // 48 粘贴文本 / 填 JSON 地址导入
+  ipcMain.handle(IPC.liveImportText, async (_e, content: string, name?: string) => {
+    const text = String(content ?? '')
+    const trimmed = text.trim()
+    if (/^https?:\/\//i.test(trimmed) && !/\n/.test(trimmed)) {
+      const res = svc.addLiveFromText(`{"lives":[{"name":${JSON.stringify(name || '远程直播源')},"url":${JSON.stringify(trimmed)}}]}`, name)
+      svc.live(true).catch(() => undefined)
+      return { ok: true, added: 1, groups: res.groups, channels: res.channels }
+    }
+    const res = svc.addLiveFromText(text, name)
+    svc.live(true).catch(() => undefined)
+    return { ok: true, added: 1, groups: res.groups, channels: res.channels }
+  })
 
   // ---- 站点健康度（换源排序用）
   ipcMain.handle(IPC.statsGet, () => getStats())

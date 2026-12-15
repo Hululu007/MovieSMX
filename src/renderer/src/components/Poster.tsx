@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
 import { altPics } from '@/lib/picFix'
@@ -48,9 +48,20 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
   const key = year !== undefined ? metaKeyOf(name, year) : ''
   const rating = useStore((s) => (key ? s.ratings[key] : undefined))
 
-  useEffect(() => {
+  /*
+   * 首屏这几排不等 IntersectionObserver 回调（它总在布局之后才派发，
+   * 等于每张封面都白白晚一两拍才发请求）。挂载时同步量一次位置，
+   * 在预取范围内就当场点亮，只有屏幕外的才交给 observer 管。
+   */
+  useLayoutEffect(() => {
     const el = box.current
     if (!el || near) return
+    const r = el.getBoundingClientRect()
+    const vh = window.innerHeight || 800
+    if (r.bottom > -1000 && r.top < vh + 1000) {
+      setNear(true)
+      return
+    }
     // 老环境没有 IntersectionObserver 就直接加载，不至于白屏
     if (typeof IntersectionObserver === 'undefined') {
       setNear(true)
