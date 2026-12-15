@@ -342,7 +342,8 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 176px 0 24px;
+  /* 右侧给窗口按钮让位：个性化(34) + 图钉(34) + 最小化/最大化/关闭(42×3) + 间隙 */
+  padding: 0 214px 0 24px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(16, 19, 24, 0.95), rgba(11, 13, 16, 0.88));
   backdrop-filter: saturate(160%) blur(14px);
@@ -1448,7 +1449,7 @@ a.section-more:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 150px 0 10px;
+  padding: 0 208px 0 10px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
   z-index: 50;
   /* 跟 Artplayer 的 --art-transition-duration: 0.2s 对齐，上下同一帧收完 */
@@ -2527,6 +2528,60 @@ body.mx-menu .pb-btn[data-tip]::after {
 
 .win-btn.pin.on {
   color: var(--accent);
+}
+
+/* 个性化（衣服图标）：浮层挂在按钮下方，靠右对齐 */
+.look-wrap {
+  position: relative;
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.look-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 372px;
+  padding: 12px 14px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--bg-2);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  z-index: 120;
+  -webkit-app-region: no-drag;
+}
+
+.look-pop-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.look-pop .panel {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.look-pop .kv {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.look-pop .kv:last-child {
+  border-bottom: 0;
+}
+
+.look-pop .kv-key {
+  flex: none;
 }
 
 .win-btn.pin.on:hover {
@@ -5860,7 +5915,7 @@ body.mx-menu .pb-btn[data-tip]::after {
   align-items: center;
   gap: 8px;
   /* 右边 174px 是窗口按钮的地盘（最小化/最大化/关闭在 z 60），不躲开会把三个按钮盖死 */
-  padding: 0 182px 0 10px;
+  padding: 0 218px 0 10px;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0));
   opacity: 1;
   transition: opacity 200ms var(--ease), transform 200ms var(--ease);

@@ -159,10 +159,9 @@ const OVERSEAS_GROUPS = 3
 const OVERSEAS_CHANNELS = 14
 
 /**
- * 内置频道库（随包带走的 JSON，386 个分组、4500+ 个频道，来自公开的 iptv-org 列表）：
- * 一半是「分类·xx」（News / Movies / Sports…），一半是「国家·xx」。
- * 后一半国外台源在境内大多连不上，默认只挂前几组做补充，不刷屏；
- * 设置里开了「内置频道库·国际频道」再把它们全放出来。
+ * 内置频道库（随包带走的 JSON，只含国内频道：央视 / 卫视 / 地方 / 影视 /
+ * 少儿 / 纪录科教 / 音乐戏曲，来自公开的国内直播列表）：
+ * 不依赖任何网络订阅，开机就能直接看。
  */
 export function builtinLive(all = false): LiveGroup[] {
   const candidates = [

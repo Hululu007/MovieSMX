@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { LookPanel } from './LookPop'
 
 /** 右上角三个窗口按钮：自绘，跟顶栏同一行；最左边多一枚图钉做置顶 */
 export function WinBar(): JSX.Element {
   const [maxed, setMaxed] = useState(false)
   const [pinned, setPinned] = useState(false)
+  /** 个性化（外观与氛围）浮层 */
+  const [lookOpen, setLookOpen] = useState(false)
+  const lookRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void window.api.win.state().then((s) => {
@@ -17,8 +21,42 @@ export function WinBar(): JSX.Element {
     })
   }, [])
 
+  // 点浮层以外的地方 / 按 ESC 收起
+  useEffect(() => {
+    if (!lookOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (lookRef.current && !lookRef.current.contains(e.target as Node)) setLookOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setLookOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [lookOpen])
+
   return (
     <div className="win-bar">
+      <div className="look-wrap" ref={lookRef}>
+        <button
+          type="button"
+          className={`win-btn pin look${lookOpen ? ' on' : ''}`}
+          title="个性化（主题色 / 氛围光 / 毛玻璃）"
+          aria-expanded={lookOpen}
+          onClick={() => setLookOpen((v) => !v)}
+        >
+          <Icon name="shirt" size={14} />
+        </button>
+        {lookOpen ? (
+          <div className="look-pop">
+            <div className="look-pop-title">个性化</div>
+            <LookPanel />
+          </div>
+        ) : null}
+      </div>
       <button
         type="button"
         className={`win-btn pin${pinned ? ' on' : ''}`}

@@ -44,7 +44,7 @@ const TOUCH_GAP = 3600_000
 /** 图床有的一点就回，有的一直挂着，慢的要给足时间，不然好图会被误判成死图 */
 const DL_TIMEOUT = 12000
 /** 软失败（超时/抖动）锁多久：短一点，切回分类就能立刻重试，不至于一直缺图 */
-const SOFT_FAIL_TTL = 8_000
+const SOFT_FAIL_TTL = 2_000
 
 let running = 0
 const waiters: (() => void)[] = []
@@ -255,7 +255,8 @@ async function openStream(remote: string, referer: string | null): Promise<Strea
     if (!res.ok || !res.body) {
       clearTimeout(timer)
       ctl.abort()
-      return { ok: false, hard: res.status >= 400 && res.status < 500 }
+      // 只有明确的「图没了」（404/410）才锁一天；429/403/408 多是瞬时限流或防盗链抖动
+      return { ok: false, hard: res.status === 404 || res.status === 410 }
     }
     const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     const reader = res.body.getReader()
@@ -396,10 +397,13 @@ export function installImageCache(): void {
   protocol.handle(SCHEME, async (req) => {
     let remote = ''
     let referer = ''
+    let retry = 0
     try {
       const url = new URL(req.url)
       remote = url.searchParams.get('u') ?? ''
       referer = url.searchParams.get('r') ?? ''
+      // 页面重试时挂的 rt=N：跳过失败记号，真的再向图床要一次
+      retry = Number(url.searchParams.get('rt') ?? 0) || 0
     } catch {
       return new Response('bad url', { status: 400 })
     }
@@ -455,7 +459,7 @@ export function installImageCache(): void {
     // 超时/网络抖动往往几秒后就恢复了，只记 8 秒，否则一张图会被误判锁死很久。
     const failMark = join(cacheDir(), `${hashOf(remote)}.fail`)
     try {
-      if (existsSync(failMark)) {
+      if (retry <= 0 && existsSync(failMark)) {
         const info = readFileSync(failMark, 'utf8')
         const hard = info.includes('hard')
         const ttl = hard ? 86400_000 : SOFT_FAIL_TTL

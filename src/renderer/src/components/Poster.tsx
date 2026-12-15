@@ -123,8 +123,14 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
     if (!askedAlt.current && siteId && vodId) {
       askedAlt.current = true
       void altPics(name, siteId, vodId).then((list) => {
-        if (list.length) setAlts(list)
-        else setBroken(true)
+        if (list.length) {
+          // 别站的海报接在链尾：把游标推进到新链的第一张备用图，
+          // 否则 alts 写进来后游标还停在原来失败的直连地址上，备用图永远轮不到
+          setAlts(list)
+          setIdx(chain.length)
+        } else {
+          setBroken(true)
+        }
       })
       return
     }

@@ -647,7 +647,7 @@ export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
   const hit = mixCache.get(key)
   if (hit && Date.now() - hit.at < MIX_TTL) return hit.data
 
-  const want = shuffled(CURATED, seed).slice(0, Math.min(CURATED.length, Math.max(n * 2, 36)))
+  const want = shuffled(CURATED, seed).slice(0, Math.min(CURATED.length, Math.max(Math.ceil(n * 1.6), 36)))
   const out: Vod[] = []
   const taken = new Set<string>()
   const dead = new Set<string>()
@@ -672,9 +672,9 @@ export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
     }
   }
 
-  // 第一轮：三个站、六个一批，别一次把采集站打满
-  for (let i = 0; i < want.length && out.length < n; i += 6) {
-    await Promise.all(want.slice(i, i + 6).map((it) => pick(it.name, sites.slice(0, 3))))
+  // 第一轮：两个站、十六个一批，三批就能把一屏名作墙凑齐，不用干等十来秒
+  for (let i = 0; i < want.length && out.length < n; i += 16) {
+    await Promise.all(want.slice(i, i + 16).map((it) => pick(it.name, sites.slice(0, 2))))
   }
   // 一轮下来太少（多半是被限流了）：歇一下，用前两个站再补一轮
   if (out.length < Math.ceil(n * 0.5)) {
@@ -969,8 +969,22 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
   const key = 'live:all'
   if (refresh) cache.delete(key)
   return cached(key, 30 * 60_000, async () => {
-    // 46 内置频道库：386 个分组随包带走，永远排在最前面（不依赖网络订阅）
+    // 内置频道库：只含国内频道（央视/卫视/地方/影视/少儿/纪录/音乐），永远排在最前面
     const groups: LiveGroup[] = builtinLive(true).map((g) => ({ name: g.name, channels: g.channels }))
+    const baseOf = (name: string): string => {
+      const i = name.lastIndexOf('·')
+      return i >= 0 ? name.slice(i + 1) : name
+    }
+    // 订阅源里跟内置库重复的分组并进内置组，顺便清掉源的更新时间/纯剧集之类杂项
+    const alias: Record<string, string> = {
+      电影频道: '影视剧场',
+      儿童频道: '少儿动漫',
+      纪录频道: '纪录科教',
+      数字频道: '纪录科教',
+      音乐频道: '音乐戏曲'
+    }
+    const dropGroups = new Set(['更新时间', '解说频道', '春晚频道'])
+    const junk = /^(支持作者|更新时间|www\.|https?:)|^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}/
     const sources = subStore
       .get()
       .filter((s) => s.enabled)
@@ -978,7 +992,24 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
     for (const src of sources) {
       try {
         const parsed = await loadLive(src.url)
-        for (const g of parsed) groups.push({ name: `${src.name}·${g.name}`, channels: g.channels })
+        for (const g of parsed) {
+          let base = baseOf(g.name).trim()
+          base = alias[base] ?? base
+          if (dropGroups.has(base)) continue
+          const channels = g.channels.filter((c) => c.name && !junk.test(c.name))
+          if (!channels.length) continue
+          const mine = groups.find((x) => x.name === `内置频道库·${base}`)
+          if (mine) {
+            const seen = new Set(mine.channels.map((c) => c.url))
+            for (const c of channels) {
+              if (seen.has(c.url)) continue
+              seen.add(c.url)
+              mine.channels.push({ ...c })
+            }
+          } else {
+            groups.push({ name: `${src.name}·${base}`, channels })
+          }
+        }
       } catch {
         /* 单个直播源挂掉不影响别的 */
       }
