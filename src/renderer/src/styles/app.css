@@ -8628,19 +8628,13 @@ select:focus {
 }
 
 .sidebar-brand {
-  gap: 0;
-  padding: 0 0 16px;
-  justify-content: center;
-  transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out);
-}
-
-.sidebar:hover .sidebar-brand {
   gap: 9px;
-  padding: 0 5px 16px;
+  padding: 0 6px 16px;
   justify-content: flex-start;
 }
 
 .brand-text {
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 0;
   opacity: 0;
@@ -8657,39 +8651,29 @@ select:focus {
 
 .nav-item {
   height: 40px;
-  padding: 0;
-  gap: 0;
-  justify-content: center;
+  padding: 0 13px;
+  gap: 10px;
+  justify-content: flex-start;
   overflow: hidden;
   white-space: nowrap;
   border-radius: 10px;
-  transition:
-    background 160ms var(--ease),
-    color 160ms var(--ease),
-    padding 180ms var(--ease-out),
-    gap 180ms var(--ease-out);
-}
-
-.sidebar:hover .nav-item {
-  padding: 0 10px;
-  gap: 10px;
-  justify-content: flex-start;
-}
-
-.sidebar:not(:hover) .nav-item.active {
-  padding-left: 0;
-}
-
-.sidebar:hover .nav-item.active {
-  padding-left: 12px;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
 }
 
 .nav-item.active {
+  padding: 0 13px;
   background: linear-gradient(90deg, var(--accent-dim), transparent);
   color: var(--text);
 }
 
+.nav-item > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
 .nav-label {
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 0;
   opacity: 0;
