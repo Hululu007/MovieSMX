@@ -149,6 +149,18 @@ a {
   transition: background 260ms var(--ease);
 }
 
+/* 有底图时：主底色改半透，让 .app-backdrop 从底下透出来，
+ * 底图强度全在 --bg-op / --bg-key 罩层上控制，切换肉眼可见 */
+:root[data-bgimage='on'] body {
+  background: transparent;
+}
+:root[data-bgimage='on'] .app {
+  background:
+    radial-gradient(1000px 420px at 8% -12%, var(--ambient-a, rgba(59, 130, 246, 0.09)), transparent 62%),
+    radial-gradient(900px 380px at 102% -6%, var(--ambient-b, rgba(59, 130, 246, 0.05)), transparent 60%),
+    color-mix(in srgb, var(--bg) 62%, transparent);
+}
+
 /* 毛玻璃关掉：卡片/弹窗/菜单不再透背景，读起来更实 */
 :root[data-glass='off'] .panel,
 :root[data-glass='off'] .vod-card,
@@ -7448,15 +7460,16 @@ body.mx-idle .local-top {
   pointer-events: none;
 }
 
-/* 关键色罩层：black=深色罩压暗（默认），white=浅色罩提亮——跟随底图强度 */
+/* 关键色罩层：black=深色罩压暗（默认），white=浅色罩提亮——跟随底图强度，
+ * 强度越高罩越薄但保底 38%，界面文字始终可读 */
 .app-backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(var(--bg-key, 8, 10, 14), calc(1 - var(--bg-op, 0.45) * 0.9)),
-    rgba(var(--bg-key, 8, 10, 14), calc(1 - var(--bg-op, 0.45) * 0.65))
+    rgba(var(--bg-key, 8, 10, 14), calc(0.9 - var(--bg-op, 0.45) * 0.55)),
+    rgba(var(--bg-key, 8, 10, 14), calc(0.62 - var(--bg-op, 0.45) * 0.4))
   );
 }
 
@@ -7669,8 +7682,8 @@ body.mx-idle .local-top {
 :root[data-light='on'] .app-backdrop::after {
   background: linear-gradient(
     180deg,
-    rgba(var(--bg-key, 255, 255, 255), calc(1 - var(--bg-op, 0.45) * 0.85)),
-    rgba(var(--bg-key, 255, 255, 255), calc(1 - var(--bg-op, 0.45) * 0.55))
+    rgba(var(--bg-key, 255, 255, 255), calc(0.9 - var(--bg-op, 0.45) * 0.55)),
+    rgba(var(--bg-key, 255, 255, 255), calc(0.62 - var(--bg-op, 0.45) * 0.4))
   );
 }
 

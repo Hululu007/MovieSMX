@@ -27,7 +27,7 @@ const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
   { key: 'sakura', label: '樱粉', src: bgSakura }
 ]
 
-/** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 内置或本地底图（可临时关闭不清除）+ 模糊值 / 氛围光 / 毛玻璃。 */
+/** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 内置或本地底图（可临时关闭不清除）+ 模糊值 / 显示强度 / 关键色。 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
@@ -203,47 +203,6 @@ export function LookPanel(): JSX.Element {
             </div>
           </div>
           <span className="muted kv-hint">内置十张直接点选，或选本地图片；强度越大底图越明显，关键色决定整体压暗还是提亮；开关只隐藏不删除。</span>
-        </div>
-      </div>
-
-      <div className="kv">
-        <div className="kv-key">背景氛围光</div>
-        <div className="kv-value">
-          <div className="seg seg-sm" role="group" aria-label="背景氛围光">
-            {[
-              { v: 0, label: '关' },
-              { v: 1, label: '轻' },
-              { v: 2, label: '强' }
-            ].map((o) => (
-              <button
-                key={o.v}
-                type="button"
-                className={(settings.ambient ?? 1) === o.v ? 'on' : ''}
-                onClick={() => updateSettings({ ambient: o.v })}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <span className="muted kv-hint">界面背后的一层主题色柔光。</span>
-        </div>
-      </div>
-
-      <div className="kv">
-        <div className="kv-key">面板毛玻璃</div>
-        <div className="kv-value">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.glass !== false}
-            aria-label="面板毛玻璃"
-            title={settings.glass !== false ? '毛玻璃：开' : '毛玻璃：关'}
-            className={`switch${settings.glass !== false ? ' on' : ''}`}
-            onClick={() => updateSettings({ glass: settings.glass === false })}
-          >
-            <span />
-          </button>
-          <span className="muted kv-hint">卡片、弹窗、菜单用半透明磨砂底。</span>
         </div>
       </div>
     </div>

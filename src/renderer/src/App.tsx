@@ -22,6 +22,16 @@ import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
 import { init, useStore } from '@/store'
 import { hexToRgb, themeFor } from '@/lib/themes'
+import bgStars from '@/assets/bg-stars.jpg'
+import bgMist from '@/assets/bg-mist.jpg'
+import bgCity from '@/assets/bg-city.jpg'
+import bgSilk from '@/assets/bg-silk.jpg'
+import bgForest from '@/assets/bg-forest.jpg'
+import bgNebula from '@/assets/bg-nebula.jpg'
+import bgSunset from '@/assets/bg-sunset.jpg'
+import bgGold from '@/assets/bg-gold.jpg'
+import bgAurora from '@/assets/bg-aurora.jpg'
+import bgSakura from '@/assets/bg-sakura.jpg'
 
 function Layout(): JSX.Element {
   const location = useLocation()
@@ -76,17 +86,18 @@ function Layout(): JSX.Element {
     root.dataset.bgimage = bgRaw && bgOn ? 'on' : 'off'
     let bgCss = 'none'
     if (bgRaw && bgOn) {
+      // 内置底图：import 拿 Vite 哈希后的真实 URL（写死 assets/*.jpg 在打包后是 404）
       const builtin: Record<string, string> = {
-        star: 'assets/bg-stars.jpg',
-        mist: 'assets/bg-mist.jpg',
-        city: 'assets/bg-city.jpg',
-        silk: 'assets/bg-silk.jpg',
-        forest: 'assets/bg-forest.jpg',
-        nebula: 'assets/bg-nebula.jpg',
-        sunset: 'assets/bg-sunset.jpg',
-        gold: 'assets/bg-gold.jpg',
-        aurora: 'assets/bg-aurora.jpg',
-        sakura: 'assets/bg-sakura.jpg'
+        star: bgStars,
+        mist: bgMist,
+        city: bgCity,
+        silk: bgSilk,
+        forest: bgForest,
+        nebula: bgNebula,
+        sunset: bgSunset,
+        gold: bgGold,
+        aurora: bgAurora,
+        sakura: bgSakura
       }
       const key = bgRaw.toLowerCase()
       if (builtin[key]) {
@@ -107,9 +118,9 @@ function Layout(): JSX.Element {
       }
     }
     const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
-    // 强度 0~100 → 底图透明度：曲线让低档也能看出变化（0.10~0.75）
+    // 强度 0~100 → 底图透明度：0.15~0.95，中档就有明显变化
     const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
-    const bgOp = (0.1 + (strength / 100) * 0.65).toFixed(3)
+    const bgOp = (0.15 + (strength / 100) * 0.8).toFixed(3)
     root.style.setProperty('--bg-image', bgCss)
     root.style.setProperty('--bg-blur', `${blur}px`)
     root.style.setProperty('--bg-op', bgOp)
