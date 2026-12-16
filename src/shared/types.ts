@@ -365,8 +365,10 @@ export interface AppSettings {
   liveSpeed?: Record<string, number>
   /** 已加载过的内置频道库标记 */
   liveBuiltinAt?: number
-  /** 个性化背景底图（本地图片绝对路径，空=不用底图） */
+  /** 个性化背景底图（本地图片绝对路径或内置底图名 star/mist/city/silk，空=没选过底图） */
   bgImage?: string
+  /** 背景底图开关（false=临时关闭显示但保留所选底图，不清除） */
+  bgOn?: boolean
   /** 背景底图模糊值（px，0~30） */
   bgBlur?: number
 }

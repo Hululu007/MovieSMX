@@ -7531,6 +7531,51 @@ body.mx-idle .local-top {
   color: var(--text-3);
 }
 
+.bg-builtin-row {
+  display: flex;
+  gap: 8px;
+  margin: 2px 0 10px;
+}
+
+.bg-builtin-thumb {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  background: none;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.bg-builtin-thumb img {
+  display: block;
+  width: 100%;
+  height: 56px;
+  object-fit: cover;
+}
+
+.bg-builtin-thumb span {
+  position: absolute;
+  left: 6px;
+  bottom: 5px;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.bg-builtin-thumb:hover {
+  transform: translateY(-1px);
+}
+
+.bg-builtin-thumb.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .bg-pick-row {
   display: flex;
   align-items: center;
@@ -9103,7 +9148,9 @@ select:focus {
   -webkit-backdrop-filter: none;
 }
 
-/* ===== 顶栏+分类栏磨砂带（FrostBand 组件）：分段渐隐模糊，海报滚过时无硬边 ===== */
+/* ===== 顶栏+分类栏磨砂带（FrostBand 组件）：单元素 mask 渐隐，无分段无条纹 =====
+ * 模糊+饱和度整条恒定，用 mask 让效果本身连续渐隐到 0；
+ * 色调层 background 同曲线渐隐——两层共用同一条 (1-t²) 曲线。 */
 .frost-band {
   position: fixed;
   top: 0;
@@ -9111,17 +9158,16 @@ select:focus {
   right: 0;
   height: calc(58px + var(--catbar-h, 54px));
   z-index: 39;
-  display: none;
-  flex-direction: column;
   pointer-events: none;
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+  background: linear-gradient(180deg, rgba(26, 28, 32, 0.16) 0%, rgba(26, 28, 32, 0.08) 55%, rgba(26, 28, 32, 0) 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.998) 12.5%, rgba(0, 0, 0, 0.984) 25%, rgba(0, 0, 0, 0.938) 37.5%, rgba(0, 0, 0, 0.844) 50%, rgba(0, 0, 0, 0.688) 62.5%, rgba(0, 0, 0, 0.438) 75%, rgba(0, 0, 0, 0.063) 87.5%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.998) 12.5%, rgba(0, 0, 0, 0.984) 25%, rgba(0, 0, 0, 0.938) 37.5%, rgba(0, 0, 0, 0.844) 50%, rgba(0, 0, 0, 0.688) 62.5%, rgba(0, 0, 0, 0.438) 75%, rgba(0, 0, 0, 0.063) 87.5%, transparent 100%);
 }
 
 .app-main:has(.page-cat) ~ .frost-band {
-  display: flex;
-}
-
-.frost-band i {
-  flex: 1;
+  display: block;
 }
 
 /* 漫威 / DC：磨砂带向下加长覆盖子筛选行（电影/剧集/排序/系列聚合那一行），

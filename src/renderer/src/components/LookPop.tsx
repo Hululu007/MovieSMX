@@ -2,8 +2,20 @@ import { useState } from 'react'
 import { THEMES, themeFor } from '@/lib/themes'
 import { updateSettings, useStore } from '@/store'
 import { Icon } from '@/components/Icon'
+import bgStars from '@/assets/bg-stars.jpg'
+import bgMist from '@/assets/bg-mist.jpg'
+import bgCity from '@/assets/bg-city.jpg'
+import bgSilk from '@/assets/bg-silk.jpg'
 
-/** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 本地底图 + 模糊值 / 氛围光 / 毛玻璃。 */
+/** 内置底图：key 写进 settings.bgImage，与本地路径同一个字段。 */
+const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
+  { key: 'star', label: '夜空', src: bgStars },
+  { key: 'mist', label: '雾山', src: bgMist },
+  { key: 'city', label: '夜城', src: bgCity },
+  { key: 'silk', label: '流光', src: bgSilk }
+]
+
+/** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 内置或本地底图（可临时关闭不清除）+ 模糊值 / 氛围光 / 毛玻璃。 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
@@ -12,7 +24,13 @@ export function LookPanel(): JSX.Element {
   const [picking, setPicking] = useState(false)
   const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
   const bgImage = settings.bgImage || ''
-  const bgName = bgImage ? bgImage.split(/[\\/]/).pop() || bgImage : ''
+  const bgOn = settings.bgOn !== false
+  const isBuiltin = BUILTIN_BGS.some((b) => b.key === bgImage)
+  const bgName = isBuiltin
+    ? BUILTIN_BGS.find((b) => b.key === bgImage)?.label || ''
+    : bgImage
+      ? bgImage.split(/[\\/]/).pop() || bgImage
+      : ''
 
   async function chooseBg(): Promise<void> {
     if (picking) return
@@ -73,21 +91,49 @@ export function LookPanel(): JSX.Element {
       <div className="kv kv-col">
         <div className="kv-key">背景底图</div>
         <div className="kv-value">
+          <div className="bg-builtin-row">
+            {BUILTIN_BGS.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                className={`bg-builtin-thumb${bgImage === b.key ? ' on' : ''}`}
+                title={`内置底图：${b.label}`}
+                aria-pressed={bgImage === b.key}
+                onClick={() => updateSettings({ bgImage: b.key, bgOn: true })}
+              >
+                <img src={b.src} alt={b.label} />
+                <span>{b.label}</span>
+              </button>
+            ))}
+          </div>
           <div className="bg-pick-row">
             <button type="button" className="btn btn-sm" disabled={picking} onClick={() => void chooseBg()}>
-              <Icon name="file" size={13} /> {bgImage ? '更换图片' : '选择本地图片'}
+              <Icon name="file" size={13} /> {bgImage && !isBuiltin ? '更换图片' : '选择本地图片'}
             </button>
             {bgImage ? (
               <button
                 type="button"
+                role="switch"
+                aria-checked={bgOn}
+                aria-label="显示背景底图"
+                title={bgOn ? '底图：显示中，点击临时关闭（不删除）' : '底图：已关闭，点击恢复显示'}
+                className={`switch${bgOn ? ' on' : ''}`}
+                onClick={() => updateSettings({ bgOn: !bgOn })}
+              >
+                <span />
+              </button>
+            ) : null}
+            {bgImage && !isBuiltin ? (
+              <button
+                type="button"
                 className="btn btn-sm"
-                title="去掉背景底图"
-                onClick={() => updateSettings({ bgImage: '' })}
+                title="去掉自定义底图"
+                onClick={() => updateSettings({ bgImage: '', bgOn: true })}
               >
                 清除
               </button>
             ) : null}
-            <span className="bg-pick-name muted" title={bgImage || '还没选底图'}>
+            <span className="bg-pick-name muted" title={bgName || '还没选底图'}>
               {bgName || '未设置'}
             </span>
           </div>
@@ -101,12 +147,12 @@ export function LookPanel(): JSX.Element {
               max={30}
               step={1}
               value={blur}
-              disabled={!bgImage}
+              disabled={!bgImage || !bgOn}
               onChange={(e) => updateSettings({ bgBlur: Number(e.target.value) })}
             />
             <span className="bg-blur-val">{blur}px</span>
           </div>
-          <span className="muted kv-hint">选一张本地图片铺在整个软件后面，拖滑杆调模糊程度（0=清晰，越大越柔）。</span>
+          <span className="muted kv-hint">内置四张直接点选，或选一张本地图片铺在软件后面；开关只隐藏不删除，模糊随时调（0=清晰）。</span>
         </div>
       </div>
 

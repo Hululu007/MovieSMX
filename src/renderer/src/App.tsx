@@ -69,28 +69,41 @@ function Layout(): JSX.Element {
     root.dataset.glass = settings.glass === false ? 'off' : 'on'
     root.dataset.light = th.light ? 'on' : 'off'
 
-    // 个性化底图：本地图片路径转成 file:// URL，模糊值写进 CSS 变量
+    // 个性化底图：内置底图名（star/mist/city/silk）→ 包内 assets；本地图片路径 → file:// URL。
+    // bgOn=false 时只临时关闭显示，不清空所选底图。
     const bgRaw = String(settings.bgImage ?? '').trim()
-    root.dataset.bgimage = bgRaw ? 'on' : 'off'
+    const bgOn = settings.bgOn !== false
+    root.dataset.bgimage = bgRaw && bgOn ? 'on' : 'off'
     let bgCss = 'none'
-    if (bgRaw) {
-      let norm = bgRaw.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
-      if (/^[a-zA-Z]:\//.test(norm)) norm = '/' + norm
-      else if (!norm.startsWith('/')) norm = '/' + norm
-      try {
-        const safe = norm
-          .split('/')
-          .map((seg, i) => (i <= 2 ? seg : encodeURIComponent(seg)))
-          .join('/')
-        bgCss = `url("${'file://' + safe}")`
-      } catch {
-        bgCss = 'none'
+    if (bgRaw && bgOn) {
+      const builtin: Record<string, string> = {
+        star: 'assets/bg-stars.jpg',
+        mist: 'assets/bg-mist.jpg',
+        city: 'assets/bg-city.jpg',
+        silk: 'assets/bg-silk.jpg'
+      }
+      const key = bgRaw.toLowerCase()
+      if (builtin[key]) {
+        bgCss = `url("${builtin[key]}")`
+      } else {
+        let norm = bgRaw.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+        if (/^[a-zA-Z]:\//.test(norm)) norm = '/' + norm
+        else if (!norm.startsWith('/')) norm = '/' + norm
+        try {
+          const safe = norm
+            .split('/')
+            .map((seg, i) => (i <= 2 ? seg : encodeURIComponent(seg)))
+            .join('/')
+          bgCss = `url("${'file://' + safe}")`
+        } catch {
+          bgCss = 'none'
+        }
       }
     }
     const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
     root.style.setProperty('--bg-image', bgCss)
     root.style.setProperty('--bg-blur', `${blur}px`)
-  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgBlur])
+  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；
@@ -116,7 +129,7 @@ function Layout(): JSX.Element {
 
   return (
     <div className={`app${bare ? ' app-player' : ''}`}>
-      {!bare && settings.bgImage ? <div className="app-backdrop" aria-hidden /> : null}
+      {!bare && settings.bgImage && settings.bgOn !== false ? <div className="app-backdrop" aria-hidden /> : null}
       {!bare ? <Sidebar /> : null}
       <main className="app-main">
         {!bare ? <TopBar /> : null}
