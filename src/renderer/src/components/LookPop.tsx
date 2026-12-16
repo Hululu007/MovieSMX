@@ -46,6 +46,7 @@ export function LookPanel(): JSX.Element {
   const strength = clampNum(settings.bgStrength, 100, 0, 100)
   const brightness = clampNum(settings.bgBrightness, 50, 0, 100)
   const contrast = clampNum(settings.bgContrast, 0, -100, 100)
+  const textLevel = clampNum(settings.textBrightness, 50, 0, 100)
   const bgImage = settings.bgImage || ''
   const bgOn = settings.bgOn !== false
   const isBuiltin = BUILTIN_BGS.some((b) => b.key === bgImage)
@@ -243,6 +244,20 @@ export function LookPanel(): JSX.Element {
               onChange={(e) => updateSettings({ bgContrast: Number(e.target.value) })}
             />
             <span className="bg-blur-val">{contrast > 0 ? `+${contrast}` : contrast}</span>
+          </div>
+          <div className="bg-blur-row">
+            <span className="bg-blur-label">文字亮度</span>
+            <input
+              type="range"
+              className="bg-blur-range"
+              aria-label="文字亮度"
+              min={0}
+              max={100}
+              step={1}
+              value={textLevel}
+              onChange={(e) => updateSettings({ textBrightness: Number(e.target.value) })}
+            />
+            <span className="bg-blur-val">{textLevel}%</span>
           </div>
         </div>
       </div>

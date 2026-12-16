@@ -152,8 +152,10 @@ export function Player(): JSX.Element {
   const lineIndex = Number(line) || 0
   const epIndex = Number(ep) || 0
   const navigate = useNavigate()
+  const location = useLocation()
   /** 片名可以从 URL 带过来：源站整个挂了也有名字去别的站找 */
-  const nameFromUrl = new URLSearchParams(useLocation().search).get('n') ?? ''
+  const nameFromUrl = new URLSearchParams(location.search).get('n') ?? ''
+  const navState = location.state
 
   const history = useStore((s) => s.history)
   const subs = useStore((s) => s.subs)
@@ -263,8 +265,16 @@ export function Player(): JSX.Element {
   const prev = epIndex > 0 ? epIndex - 1 : -1
   const next = currentLine && epIndex < currentLine.episodes.length - 1 ? epIndex + 1 : -1
   const shiftOn = Boolean(settings.danmakuShift)
-  /** 底栏那行弹幕计数：「本集共有 1284 条弹幕（来源为 B站）」，没数据就不占位 */
-  const dmText = dm?.ok ? `本集共有 ${dm.count} 条弹幕（来源为 ${dmSrcText}）` : ''
+  /** 底栏弹幕按钮左侧的小字：有数据报条数，加载中提示，没弹幕/没源也明确说明 */
+  const dmText = !detail?.name || !episode?.name
+    ? ''
+    : !dm
+      ? '弹幕加载中…'
+      : dm.ok
+        ? dm.count > 0
+          ? `本片共 ${dm.count} 条弹幕`
+          : '本片无弹幕源'
+        : '本片无弹幕源'
 
   /** 下载：抽屉里勾了哪几集（下标），以及加进队列后的一句提示 */
   const [dlSel, setDlSel] = useState<number[]>([])
@@ -568,7 +578,8 @@ export function Player(): JSX.Element {
     lineIndex,
     epIndex,
     name: '',
-    navigate
+    navigate,
+    state: navState
   })
   swapMeta.current = {
     others,
@@ -577,7 +588,8 @@ export function Player(): JSX.Element {
     lineIndex,
     epIndex,
     name: detail?.name ?? saved?.name ?? nameFromUrl,
-    navigate
+    navigate,
+    state: navState
   }
 
   const tryAutoSwap = async (reason: string): Promise<boolean> => {
@@ -607,7 +619,7 @@ export function Player(): JSX.Element {
       const q = m.name ? `?n=${encodeURIComponent(m.name)}` : ''
       m.navigate(
         `/play/${encodeURIComponent(cand.siteId)}/${encodeURIComponent(cand.vodId)}/${m.lineIndex}/${m.epIndex}${q}`,
-        { replace: true }
+        { replace: true, state: m.state }
       )
       return true
     } catch {
@@ -659,16 +671,20 @@ export function Player(): JSX.Element {
   useEffect(() => {
     if (!detail) return
     if (lineIndex >= lines.length) {
-      navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/0/0`, { replace: true })
+      navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/0/0`, {
+        replace: true,
+        state: navState
+      })
       return
     }
     const n = currentLine?.episodes.length ?? 0
     if (n && epIndex >= n) {
       navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/${lineIndex}/${n - 1}`, {
-        replace: true
+        replace: true,
+        state: navState
       })
     }
-  }, [detail, lines.length, lineIndex, currentLine, epIndex, navigate, siteId, vodId])
+  }, [detail, lines.length, lineIndex, currentLine, epIndex, navState, navigate, siteId, vodId])
 
   /* 弹幕：跟着片名 + 集数去本机弹幕库找 */
   useEffect(() => {
@@ -791,12 +807,27 @@ export function Player(): JSX.Element {
 
   const goTo = useCallback(
     (li: number, ei: number): void => {
-      navigate(
-        `/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/${li}/${ei}`
-      )
+      navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/${li}/${ei}`, {
+        replace: true,
+        state: navState
+      })
     },
-    [navigate, siteId, vodId]
+    [navState, navigate, siteId, vodId]
   )
+
+  /** 点顶栏片名去影片详情页；从详情页点进来的直接退回去，不重复压一层历史 */
+  const openDetail = useCallback(() => {
+    const fromDetail = Boolean((navState as { fromDetail?: boolean } | null)?.fromDetail)
+    const idx = Number((window.history.state as { idx?: number } | null)?.idx ?? 0)
+    if (fromDetail && idx > 0) {
+      navigate(-1)
+      return
+    }
+    navigate(`/detail/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}`, {
+      state: detail ?? undefined,
+      replace: true
+    })
+  }, [detail, navState, navigate, siteId, vodId])
 
   /* ---------------- 系统媒体控制 ----------------
    * 开关在设置里，默认关。
@@ -970,7 +1001,7 @@ export function Player(): JSX.Element {
             `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}${
               nm ? `?n=${encodeURIComponent(nm)}` : ''
             }`,
-            { replace: true }
+            { replace: true, state: navState }
           )
       })
     })
@@ -1555,10 +1586,11 @@ export function Player(): JSX.Element {
         <button type="button" className="player-back" title="返回（Esc）" onClick={() => navigate(-1)}>
           <Icon name="left" size={20} />
         </button>
-        <div className="player-title">
+        <button type="button" className="player-title" title="查看影片详情" onClick={openDetail}>
           <span className="pt-name">{detail?.name ?? nameFromUrl ?? (error ? '加载失败' : '加载中')}</span>
           <span className="pt-sub">{episode?.name ?? ''}</span>
-        </div>
+          <Icon name="chevron-right" size={14} className="pt-arrow" />
+        </button>
       </div>
 
       {dlTip ? <div className="dl-tip">{dlTip}</div> : null}
@@ -1876,7 +1908,7 @@ export function Player(): JSX.Element {
                     `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}${
                       nm ? `?n=${encodeURIComponent(nm)}` : ''
                     }`,
-                    { replace: true }
+                    { replace: true, state: navState }
                   )
                 }}
               >
@@ -2029,7 +2061,8 @@ export function Player(): JSX.Element {
                     key={`${o.siteId}-${o.vodId}`}
                     onClick={() =>
                       navigate(
-                        `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}`
+                        `/play/${encodeURIComponent(o.siteId)}/${encodeURIComponent(o.vodId)}/0/${epIndex}`,
+                        { replace: true, state: navState }
                       )
                     }
                   >

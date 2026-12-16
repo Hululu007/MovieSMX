@@ -1907,13 +1907,14 @@ body.mx-menu .pb-btn[data-tip]::after {
 
 /* 「本集共有 1284 条弹幕（来源为 B站）」*/
 .pb-dmtext {
-  max-width: 42vw;
+  max-width: 26vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
   letter-spacing: 0.2px;
   color: rgba(233, 237, 245, 0.62);
+  margin-right: 2px;
 }
 
 /* 音量：hover 才把滑杆撑出来，平时只占一个键的位置 */
@@ -2644,6 +2645,24 @@ body.mx-menu .pb-btn[data-tip]::after {
   align-items: baseline;
   gap: 8px;
   overflow: hidden;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s var(--ease);
+}
+
+.player-title:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.player-title:hover .pt-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .pt-name {
@@ -2659,6 +2678,18 @@ body.mx-menu .pb-btn[data-tip]::after {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.62);
   white-space: nowrap;
+}
+
+.pt-arrow {
+  align-self: center;
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.5);
+  transition: transform 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.player-title:hover .pt-arrow {
+  color: #fff;
+  transform: translateX(2px);
 }
 
 .player-hint,
@@ -6876,12 +6907,23 @@ body.mx-idle .local-top {
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background: var(--bg-2);
-  transition: border-color 0.16s var(--ease), transform 0.18s var(--ease-out);
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease), transform 0.18s var(--ease-out), background 0.16s var(--ease);
 }
 
 .ai-card:hover {
-  border-color: var(--line-2);
+  border-color: var(--accent-line);
+  background: var(--surface-panel);
   transform: translateY(-1px);
+}
+
+.ai-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-card:hover .ai-card-name {
+  color: var(--accent);
 }
 
 .ai-card-poster {
@@ -7168,6 +7210,79 @@ body.mx-idle .local-top {
 }
 
 
+/* 底栏下载按钮：圆形进度环（默认低调细环，下载中蓝色进度沿圆周走） */
+.pb-btn.pb-dlring {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.pb-dl-svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.pb-dl-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 2;
+  transition: stroke 0.18s ease;
+}
+
+.pb-dl-arc {
+  fill: none;
+  stroke: var(--accent, #3b82f6);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 18px 18px;
+  transition: stroke-dashoffset 0.35s ease, stroke 0.2s ease, opacity 0.2s ease;
+}
+
+.pb-btn.pb-dlring:hover .pb-dl-track {
+  stroke: rgba(255, 255, 255, 0.3);
+}
+
+.pb-dl-arrow {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+.pb-dlring.is-wait .pb-dl-arc {
+  opacity: 0.55;
+}
+
+.pb-dlring.is-pause .pb-dl-arc {
+  stroke: #f5c76a;
+}
+.pb-dlring.is-pause .pb-dl-arrow {
+  color: #f5c76a;
+}
+
+.pb-dlring.is-error .pb-dl-arc,
+.pb-dlring.is-cancel .pb-dl-arc {
+  stroke: #f79090;
+}
+.pb-dlring.is-error .pb-dl-arrow,
+.pb-dlring.is-cancel .pb-dl-arrow {
+  color: #f79090;
+}
+
+.pb-dlring.is-done .pb-dl-arc {
+  stroke: #6ee7a8;
+}
+.pb-dlring.is-done .pb-dl-arrow {
+  color: #6ee7a8;
+}
 /* 播放页右侧下载抽屉：盖在画面上，播放器不卸载 */
 .dlp-mask {
   position: fixed;
@@ -10413,4 +10528,22 @@ select:focus {
   .follow-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* 侧栏直接透出全屏个性化背景与全局亮度/对比度，不再铺独立底色 */
+.sidebar,
+.sidebar.expanded,
+:root[data-light='on'] .sidebar,
+:root[data-light='on'] .sidebar.expanded {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 白底/浅色主题下卡片保持纯海报+文字，不要卡片外层白底和四边白边 */
+:root[data-light='on'] .vod-card,
+:root[data-light='on'] .vod-card:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
 }

@@ -465,7 +465,9 @@ export function Detail(): JSX.Element {
   const playFrom = (li: number, ep: number): void => {
     // 带上片名：万一这个源进详情就挂了，播放页还能拿它去别的站找回这部片
     const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
-    navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/${li}/${ep}${q}`)
+    navigate(`/play/${encodeURIComponent(siteId)}/${encodeURIComponent(vodId)}/${li}/${ep}${q}`, {
+      state: { fromDetail: true }
+    })
   }
 
   const intro = tidyText(db?.intro ?? '') || tidyText(detail.content)
@@ -730,7 +732,8 @@ export function Detail(): JSX.Element {
                 } else {
                   const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
                   navigate(
-                    `/play/${encodeURIComponent(s)}/${encodeURIComponent(v)}/${li}/0${q}`
+                    `/play/${encodeURIComponent(s)}/${encodeURIComponent(v)}/${li}/0${q}`,
+                    { state: { fromDetail: true } }
                   )
                 }
               }}
@@ -849,7 +852,8 @@ export function Detail(): JSX.Element {
                 onClick={() => {
                   const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
                   navigate(
-                    `/play/${encodeURIComponent(other.siteId)}/${encodeURIComponent(other.vodId)}/0/0${q}`
+                    `/play/${encodeURIComponent(other.siteId)}/${encodeURIComponent(other.vodId)}/0/0${q}`,
+                    { state: { fromDetail: true } }
                   )
                 }}
               >

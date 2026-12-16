@@ -216,7 +216,28 @@ export async function listClasses(
     .filter((c) => c.id && c.name)
 }
 
-/** 搜索一个站点：detail 与 videolist 两个参数并行发，谁先拿到结果用谁（慢站不拖时间） */
+function normSearchText(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/**
+ * 有些采集站的 ac=detail / ac=videolist 不认 wd，无论搜什么都会吐回同一批「最近更新」。
+ * 搜索接口返回后按片名、别名、演员、导演、分类、年份做一次关键词核对，把这类假命中挡掉。
+ */
+function matchesKeyword(v: Vod, wd: string): boolean {
+  const q = normSearchText(wd)
+  if (!q) return true
+  const hay = normSearchText([v.name, v.sub, v.actor, v.director, v.typeName, v.year].filter(Boolean).join(' '))
+  if (hay.includes(q)) return true
+  const tokens = wd
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(normSearchText)
+    .filter(Boolean)
+  return tokens.length > 1 && tokens.every((t) => hay.includes(t))
+}
+
+/** 搜索一个站点：videolist 与 detail 两个参数并行发，合并去重后再过滤假命中 */
 export async function searchSite(
   site: { id: string; name: string; api: string },
   wd: string,
@@ -230,11 +251,15 @@ export async function searchSite(
       .map((r) => toVod(r, site.id, site.name))
       .filter((v) => v.name && v.vodId)
   }
-  const both = await Promise.allSettled([one('detail'), one('videolist')])
+  const both = await Promise.allSettled([one('videolist'), one('detail')])
+  const merged = new Map<string, Vod>()
   for (const r of both) {
-    if (r.status === 'fulfilled' && r.value.length) return r.value
+    if (r.status !== 'fulfilled') continue
+    for (const v of r.value) {
+      if (!merged.has(v.vodId)) merged.set(v.vodId, v)
+    }
   }
-  return []
+  return [...merged.values()].filter((v) => matchesKeyword(v, wd))
 }
 
 /** 拉一个站点的最近更新（首页推荐用） */

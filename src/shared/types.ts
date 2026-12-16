@@ -441,6 +441,8 @@ export interface AppSettings {
   bgBrightness?: number
   /** 全局对比度 -100~100：0 原样，-100 最平，+100 最强 */
   bgContrast?: number
+  /** 文字亮度 0~100：0 纯黑，50 原样，100 纯白（作用于全站文字） */
+  textBrightness?: number
   /** 追剧提醒总开关（默认开） */
   followNotify?: boolean
   /** 追剧检查间隔（分钟），默认 30 */

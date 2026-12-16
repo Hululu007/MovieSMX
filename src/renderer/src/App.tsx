@@ -41,6 +41,16 @@ function clampNum(raw: unknown, fallback: number, min: number, max: number): num
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
 }
 
+/** 文字亮度：以主题原文字色为基准，50 原样，0 压到纯黑，100 提到纯白 */
+function textBrightnessColor(hex: string, level: number): string {
+  const [r, g, b] = hexToRgb(hex)
+  const t = clampNum(level, 50, 0, 100)
+  const k = Math.abs(t - 50) / 50
+  const target = t < 50 ? 0 : 255
+  const mix = (c: number): number => Math.round(c + (target - c) * k)
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`
+}
+
 function Layout(): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
@@ -87,6 +97,15 @@ function Layout(): JSX.Element {
     root.dataset.ambient = String(amb)
     root.dataset.glass = settings.glass === false ? 'off' : 'on'
     root.dataset.light = bgTh.light ? 'on' : 'off'
+    // 文字亮度：0 压到纯黑，50 保持主题原文字色，100 提到纯白
+    const textLevel = clampNum(settings.textBrightness, 50, 0, 100)
+    const baseText = bgTh.light
+      ? ['#111827', '#374151', '#6b7280', '#9ca3af']
+      : ['#f2f4f7', '#a7afbb', '#7b8492', '#58606c']
+    root.style.setProperty('--text', textBrightnessColor(baseText[0], textLevel))
+    root.style.setProperty('--text-2', textBrightnessColor(baseText[1], textLevel))
+    root.style.setProperty('--text-3', textBrightnessColor(baseText[2], textLevel))
+    root.style.setProperty('--text-4', textBrightnessColor(baseText[3], textLevel))
 
     // 个性化底图：内置底图名 → 包内 assets；本地图片路径 → file:// URL。
     // bgOn=false 时只临时关闭显示，不清空所选底图。
@@ -153,7 +172,8 @@ function Layout(): JSX.Element {
     settings.bgBlur,
     settings.bgStrength,
     settings.bgBrightness,
-    settings.bgContrast
+    settings.bgContrast,
+    settings.textBrightness
   ])
 
   // 点系统通知 / 托盘通知：直接进追剧页

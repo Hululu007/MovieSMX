@@ -3,13 +3,12 @@ import type { DlTask } from '@shared/types'
 import { Icon } from './Icon'
 
 /*
- * 底栏「下载」那组控件。
+ * 底栏「下载」按钮。
  *
- * 左边一块进度（跑起来才出现），右边是下载按钮本身——按钮同时是开关：
- * 没下过 → 点一下加入队列；正在下 → 点一下暂停；暂停中 → 点一下继续；
- * 下完了 → 只提示一句，不再重复建任务。
- * 进度块左键直接拉开右侧下载抽屉（抽屉里暂停/继续/删除/打开位置都有），
- * 不再挂自己的小菜单；也不跳页——跳页会把播放器卸掉，回来得重新缓冲。
+ * 圆形进度环样式：一圈细环 + 向下箭头，没下载时低调透明；
+ * 下载中蓝色进度沿圆环走，暂停/失败/完成分别换色，完成后显示对勾。
+ * 点击逻辑不变：没下过 → 加入队列；下载中 → 暂停；暂停 → 继续；
+ * 下完了 → 提示一句，不再重复建任务。右键始终打开右侧下载抽屉。
  */
 
 /** 队列里挑出「当前这一集」的那条：先按集名精确匹配，单片再按「正片/空」兜一下 */
@@ -77,18 +76,6 @@ export function DlControls(p: {
         : task.total > 0
           ? Math.min(99, Math.round((task.done / task.total) * 100))
           : 0
-  const text = !task
-    ? ''
-    : task.status === 'done'
-      ? '已下载'
-      : task.status === 'pause'
-        ? '已暂停'
-        : task.status === 'error'
-          ? '下载失败'
-          : task.status === 'wait'
-            ? '排队中'
-            : `${pct}%`
-  const showBar = !!task && (task.status === 'run' || task.status === 'wait' || task.status === 'pause')
 
   const toggle = async (): Promise<void> => {
     if (!task) {
@@ -110,57 +97,70 @@ export function DlControls(p: {
       p.onNotice?.('重新下载')
       return
     }
-    p.onNotice?.('这一集已经下好了，点左边进度可以看下载列表')
+    p.onNotice?.('这一集已经下好了，右键可以打开下载列表')
   }
 
   const dlTip = !task
-    ? '下载这一集'
+    ? '下载这一集（右键打开下载列表）'
     : task.status === 'run' || task.status === 'wait'
-      ? `下载中 ${pct}%（点一下暂停）`
+      ? `下载中 ${pct}%（点一下暂停，右键打开下载列表）`
       : task.status === 'pause'
         ? '已暂停（点一下继续）'
         : task.status === 'error'
           ? '下载失败（点一下重试）'
-          : '已下载'
+          : '已下载（右键打开下载列表）'
+
+  const status = task?.status ?? 'idle'
+  const ringR = 14.5
+  const ringC = 2 * Math.PI * ringR
 
   return (
-    <>
-      {task ? (
-        <button
-          type="button"
-          className={`pb-btn pb-dlchip is-${task.status}`}
-          aria-label={`下载进度 ${text}`}
-          // 左键点一下直接拉开右侧下载抽屉；右键只挡掉系统菜单
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => p.onOpenList()}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-          }}
+    <button
+      type="button"
+      className={`pb-btn pb-dlring is-${status}`}
+      aria-label={dlTip}
+      onClick={() => void toggle()}
+      // 右键下载按钮：直接划出下载抽屉，播放不中断
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        p.onOpenList()
+      }}
+      data-tip={dlTip}
+    >
+      <svg className="pb-dl-svg" width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+        <circle className="pb-dl-track" cx="18" cy="18" r={ringR} />
+        {task ? (
+          <circle
+            className="pb-dl-arc"
+            cx="18"
+            cy="18"
+            r={ringR}
+            strokeDasharray={ringC}
+            strokeDashoffset={ringC * (1 - pct / 100)}
+          />
+        ) : null}
+      </svg>
+      {task?.status === 'done' ? (
+        <Icon name="check" size={14} strokeWidth={2.8} className="pb-dl-arrow" />
+      ) : (
+        <svg
+          className="pb-dl-arrow"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
         >
-          <span>{text}</span>
-          {showBar ? (
-            <i>
-              <b style={{ width: `${pct}%` }} />
-            </i>
-          ) : null}
-        </button>
-      ) : null}
-
-      <button
-        type="button"
-        className={`pb-btn pb-dl${task && (task.status === 'run' || task.status === 'wait') ? ' is-on' : ''}`}
-        onClick={() => void toggle()}
-        // 右键下载按钮：直接划出下载抽屉，播放不中断
-        onContextMenu={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          p.onOpenList()
-        }}
-        data-tip={dlTip}
-      >
-        <Icon name="download" size={18} strokeWidth={1.8} />
-      </button>
-    </>
+          <path d="M12 4.8v9.8" />
+          <path d="m7.8 10.8 4.2 4.2 4.2-4.2" />
+          <path d="M7.5 19h9" />
+        </svg>
+      )}
+    </button>
   )
 }

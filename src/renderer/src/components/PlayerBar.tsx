@@ -399,22 +399,18 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           {playable ? fmtTime(dur) : '--:--'}
         </span>
 
-        {p.dmText ? <span className="pb-dmtext">{p.dmText}</span> : null}
 
         <span className="pb-grow" />
 
-        {p.onDownload ? (
-          <DlControls
-            title={p.dlTitle}
-            ep={p.dlEp}
-            onAdd={p.onDownload}
-            onNotice={p.onNotice}
-            onOpenList={() => p.onOpenDl?.()}
-          />
-        ) : null}
 
         {p.onToggleDm ? (
-          <button
+          <>
+            {p.dmText ? (
+              <span className="pb-dmtext" title="本片弹幕">
+                {p.dmText}
+              </span>
+            ) : null}
+            <button
             type="button"
             className={`pb-btn pb-dm${p.dmOn ? '' : ' is-off'}`}
             onClick={p.onToggleDm}
@@ -432,6 +428,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
               </em>
             </span>
           </button>
+          </>
         ) : null}
 
         {p.onOpenDmSet ? (
@@ -482,7 +479,17 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           {fmtRate(rate)}
         </button>
 
-        {/* 选集挨着全屏放最右边，下载在最左边，中间是弹幕那几个 */}
+        {/* 下载挨着选集左侧，选集挨着全屏放最右边，中间是弹幕那几个 */}
+        {p.onDownload ? (
+          <DlControls
+            title={p.dlTitle}
+            ep={p.dlEp}
+            onAdd={p.onDownload}
+            onNotice={p.onNotice}
+            onOpenList={() => p.onOpenDl?.()}
+          />
+        ) : null}
+
         {p.onOpenEp ? (
           <button
             type="button"

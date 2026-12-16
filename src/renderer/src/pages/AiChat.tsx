@@ -364,6 +364,14 @@ export function AiChat(): JSX.Element {
     [nav]
   )
 
+  /** 点卡片主体进详情页；播放 / 下载按钮各自拦住冒泡 */
+  const openCard = useCallback(
+    (v: Vod) => {
+      nav(`/detail/${encodeURIComponent(v.siteId)}/${encodeURIComponent(v.vodId)}`, { state: v })
+    },
+    [nav]
+  )
+
   const dlCard = useCallback(async (v: Vod) => {
     try {
       const payload = await window.api.play(v.siteId, v.vodId)
@@ -493,7 +501,21 @@ export function AiChat(): JSX.Element {
               {it.bundles.map((b) => {
                 const v = b.items[0]
                 return (
-                  <div className="ai-card" key={`${v.siteId}-${v.vodId}`}>
+                  <div
+                    className="ai-card"
+                    key={`${v.siteId}-${v.vodId}`}
+                    role="button"
+                    tabIndex={0}
+                    title="查看详情"
+                    onClick={() => openCard(v)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        openCard(v)
+                      }
+                    }}
+                  >
                     <div className="ai-card-poster">
                       <Poster src={b.pic} name={b.name} year={b.year} siteId={v.siteId} vodId={v.vodId} />
                     </div>
@@ -508,10 +530,24 @@ export function AiChat(): JSX.Element {
                         {b.items.length > 1 ? `${b.items.length} 个源` : v.siteName}
                       </div>
                       <div className="ai-card-act">
-                        <button type="button" className="ai-mini primary" onClick={() => playCard(v)}>
+                        <button
+                          type="button"
+                          className="ai-mini primary"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            playCard(v)
+                          }}
+                        >
                           <Icon name="play" size={11} /> 播放
                         </button>
-                        <button type="button" className="ai-mini" onClick={() => void dlCard(v)}>
+                        <button
+                          type="button"
+                          className="ai-mini"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void dlCard(v)
+                          }}
+                        >
                           <Icon name="download" size={11} /> 下载
                         </button>
                       </div>

@@ -38,6 +38,7 @@ const initial: State = {
     bgStrength: 100,
     bgBrightness: 50,
     bgContrast: 0,
+    textBrightness: 50,
     homeLimit: 18,
     autoNext: true,
     danmaku: true,
