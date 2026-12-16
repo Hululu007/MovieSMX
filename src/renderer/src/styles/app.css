@@ -8997,19 +8997,19 @@ select:focus {
 
 /* ===== 本轮外观微调：顶栏与分类栏背景衔接、按钮不受渐变影响、搜索框更透 ===== */
 
-/* ===== 顶栏 + 分类栏融合为一条磨砂带 =====
- * 单个带 mask 的 backdrop-filter 元素在 Chromium 里 mask 裁不掉模糊输出，
- * 条底是一条硬边，海报滚过去就看到分层。改由 App 渲染的 .frost-band
- * （固定层，五小段、模糊半径逐段衰减）负责模糊，顶栏和分类栏只画颜色。 */
+/* ===== 顶栏 + 分类栏融合为一条磨砂带（方案A：单层） =====
+ * 颜色与模糊都由 App 渲染的 .frost-band（固定层，16 段、同曲线同步衰减）
+ * 一条画完：顶部 16% 色 → 底部纯透明。顶栏和分类栏自身不再画底色，
+ * 整条 0~112px 从窗口顶连续渐变到纯透明，两层交界不存在。 */
 .app-main:has(.page-cat) .topbar,
 :root[data-light='on'] .app-main:has(.page-cat) .topbar {
-  background: var(--sticky-bg) !important;
+  background: transparent !important;
   border-bottom-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-/* 分类栏的渐变只画在 ::before 背景层上，分类按钮和工具按钮保持原样不被淡出 */
+/* 分类栏自身无底色；颜色/模糊全在 .frost-band 上，按钮浮在渐变上方 */
 .cat-bar {
   background: transparent;
   box-shadow: none;
@@ -9018,26 +9018,7 @@ select:focus {
 }
 
 .cat-bar::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  /* 颜色层同样按多段平滑衰减到纯透明，与磨砂带的模糊渐隐同节奏，
-   * 不再用 mask 截断（mask 会造成第二条硬切边），也去掉底部 1px 描线 */
-  background: linear-gradient(
-    to bottom,
-    var(--sticky-bg) 0%,
-    color-mix(in srgb, var(--sticky-bg) 86%, transparent) 16%,
-    color-mix(in srgb, var(--sticky-bg) 70%, transparent) 32%,
-    color-mix(in srgb, var(--sticky-bg) 54%, transparent) 48%,
-    color-mix(in srgb, var(--sticky-bg) 40%, transparent) 62%,
-    color-mix(in srgb, var(--sticky-bg) 27%, transparent) 75%,
-    color-mix(in srgb, var(--sticky-bg) 15%, transparent) 88%,
-    transparent 100%
-  );
-  -webkit-mask-image: none;
-  mask-image: none;
+  content: none;
 }
 
 .cat-bar > * {
@@ -9053,10 +9034,7 @@ select:focus {
 }
 
 .page-cat.is-ip .cat-bar::before {
-  background: var(--sticky-bg);
-  box-shadow: none;
-  -webkit-mask-image: none;
-  mask-image: none;
+  content: none;
 }
 
 /* 侧边栏展开态：轻微半透明磨砂，不再是一块近乎实心的底板 */
@@ -9142,11 +9120,12 @@ select:focus {
   flex: 1;
 }
 
-/* 漫威 / DC：分类栏是实底，整条模糊保持满强度，与下方筛选栏的毛玻璃衔接
- * （分段模糊由 FrostBand 组件内联设置，这里用 !important 覆盖） */
+/* 漫威 / DC：整条实色 + 满强度模糊（覆盖 FrostBand 内联的颜色渐变和模糊衰减），
+ * 与下方筛选栏的毛玻璃衔接 */
 .app-main:has(.page-cat.is-ip) ~ .frost-band i {
   backdrop-filter: blur(22px) saturate(1.2) !important;
   -webkit-backdrop-filter: blur(22px) saturate(1.2) !important;
+  background: color-mix(in srgb, var(--sticky-bg) 100%) !important;
 }
 
 /* ===== 自绘滚动轨（ScrollRail 组件）：起点放在分类栏下面，不与「换一批」那一行重叠 ===== */
