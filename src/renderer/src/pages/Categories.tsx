@@ -560,8 +560,8 @@ export function Categories(): JSX.Element {
             </>
           ) : isIp(cat) ? null : (
             <>
-              <span className="cat-sort-label">排序</span>
-              <div className="seg seg-sm" role="group" aria-label="排序方式">                {SORTS.map((s) => (
+              <div className="seg seg-sm" role="group" aria-label="排序方式">
+                {SORTS.map((s) => (
                   <button
                     key={s.key}
                     type="button"
@@ -606,15 +606,7 @@ export function Categories(): JSX.Element {
       ) : null}
 
       {cat === 'picks' ? (
-        <section
-          className={`picks-page${mixLoading && mix.length ? ' is-refreshing' : ''}`}
-          aria-label="精选口碑好片"
-        >
-          {mixLoading && mix.length ? (
-            <div className="picks-progress" aria-hidden>
-              <span />
-            </div>
-          ) : null}
+        <section className="picks-page" aria-label="精选口碑好片">
           {mix.length ? (
             <div className="home-grid cat-grid">
               {mix.map((vod) => (
@@ -641,11 +633,6 @@ export function Categories(): JSX.Element {
               </button>
             </div>
           )}
-          {mixLoading && mix.length ? (
-            <div className="picks-refreshing">
-              <span className="spin" /> 正在换一批…
-            </div>
-          ) : null}
         </section>
       ) : null}
 
