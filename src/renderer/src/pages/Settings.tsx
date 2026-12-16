@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
-import type { ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
+import { AiPanel } from '@/components/AiPanel'
+import type { P2POffer, P2PPeer, ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
 import {
   addSub,
+  checkFollows,
   loadLibrary,
   loadSubs,
   removeSub,
   syncAll,
   syncSub,
   toggleSub,
+  toggleSubHidden,
   updateSettings,
   useStore
 } from '@/store'
@@ -482,6 +486,7 @@ export function Settings(): JSX.Element {
                     {sub.name}
                     <span className="tag">{sub.sites.length} 站点</span>
                     {sub.live.length ? <span className="tag">{sub.live.length} 直播</span> : null}
+                    {sub.hidden ? <span className="tag">隐私隐藏</span> : null}
                     {sub.error ? <span className="tag tag-error">有错误</span> : null}
                   </div>
                   <div className="sub-url" title={sub.url || '（从旧版导入）'}>
@@ -489,6 +494,14 @@ export function Settings(): JSX.Element {
                   </div>
                 </div>
                 <div className="sub-actions">
+                  <button
+                    type="button"
+                    className={`btn btn-sm${sub.hidden ? ' btn-primary' : ''}`}
+                    title={sub.hidden ? '取消隐藏：恢复正常搜索和首页显示' : '隐藏到隐私空间：平时不参与搜索和首页'}
+                    onClick={() => void toggleSubHidden(sub.id, !sub.hidden)}
+                  >
+                    <Icon name="lock" size={13} /> {sub.hidden ? '取消隐藏' : '隐藏'}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -673,6 +686,14 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
+          <h3 className="section-title">追剧提醒</h3>
+          <span className="section-more muted">软件运行期间定时检查新集，系统通知 + 侧栏红点</span>
+        </div>
+        <FollowPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
           <h3 className="section-title">云同步</h3>
           <span className="section-more muted">进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用</span>
         </div>
@@ -784,10 +805,38 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
-          <h3 className="section-title">AI 搜剧</h3>
-          <span className="section-more muted">用你自己的大模型接口，说一句片名就去找、去播、去下</span>
+          <h3 className="section-title">AI 找片</h3>
+          <span className="section-more muted">BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下</span>
         </div>
         <AiPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">隐私空间</h3>
+          <span className="section-more muted">独立片库 + 隐藏订阅，密码保护</span>
+        </div>
+        <div className="panel">
+          <div className="kv">
+            <div className="kv-key">隐私空间</div>
+            <div className="kv-value ai-cfg-row">
+              <Link className="btn btn-sm" to="/privacy">
+                <Icon name="lock" size={13} /> 进入隐私空间
+              </Link>
+              <span className="muted kv-hint">
+                在「我的订阅」里点「隐藏」就能把订阅收进隐私空间；平时不参与搜索和首页，解锁后只在这里找片。
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">局域网互传</h3>
+          <span className="section-more muted">同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效</span>
+        </div>
+        <P2PPanel />
       </section>
 
       <section className="section">
@@ -865,187 +914,186 @@ export function Settings(): JSX.Element {
   )
 }
 
-/** AI 搜剧的配置面板：key 存主进程，这里只管填和测 */
-function AiPanel(): JSX.Element {
-  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com')
-  const [model, setModel] = useState('deepseek-chat')
-  const [apiKey, setApiKey] = useState('')
-  const [hasKey, setHasKey] = useState(false)
-  const [keyHint, setKeyHint] = useState('')
+/* ------------------------------------------------ 外观与氛围 / 首页 / 云同步 / 托盘 */
+/* ------------------------------------------------ 首页 / 云同步 / 托盘 */
+
+function P2PPanel(): JSX.Element {
+  const [offer, setOffer] = useState<P2POffer | null>(null)
+  const [status, setStatus] = useState<{ active: boolean; code?: string; expiresAt?: number; files?: { id: string; name: string; size: number }[] }>({ active: false })
+  const [now, setNow] = useState(Date.now())
+  const [code, setCode] = useState('')
+  const [peer, setPeer] = useState<P2PPeer | null>(null)
+  const [picked, setPicked] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState('')
-  const [models, setModels] = useState<string[]>([])
 
-  const load = useCallback(async () => {
-    const c = await window.api.ai.config()
-    setBaseUrl(c.baseUrl)
-    setModel(c.model)
-    setHasKey(c.hasKey)
-    setKeyHint(c.keyHint ?? '')
+  const refresh = useCallback(async () => {
+    try {
+      const s = await window.api.p2p.status()
+      setStatus(s)
+      if (s.active) setOffer({ ok: true, code: s.code, expiresAt: s.expiresAt, files: s.files })
+      else setOffer(null)
+    } catch {
+      /* ignore */
+    }
   }, [])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void refresh()
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [refresh])
 
-  async function save(withKey: boolean): Promise<void> {
-    setBusy('save')
+  const remain = status.expiresAt ? Math.max(0, Math.floor((status.expiresAt - now) / 1000)) : 0
+  const mmss = `${String(Math.floor(remain / 60)).padStart(2, '0')}:${String(remain % 60).padStart(2, '0')}`
+
+  // 倒计时归零后主进程里的接收码也过期了：立刻刷新状态，回到「生成接收码」按钮
+  useEffect(() => {
+    if (status.active && status.expiresAt && now >= status.expiresAt) void refresh()
+  }, [now, status.active, status.expiresAt, refresh])
+
+  async function makeOffer(): Promise<void> {
+    setBusy('offer')
     setNote('')
     try {
-      const c = await window.api.ai.setConfig({
-        baseUrl,
-        model,
-        apiKey: withKey ? apiKey : undefined
-      })
-      setBaseUrl(c.baseUrl)
-      setModel(c.model)
-      setHasKey(c.hasKey)
-      setKeyHint(c.keyHint ?? '')
-      setApiKey('')
-      setNote(withKey ? '已保存，Key 加密存在本机' : '已保存')
-    } catch (err) {
-      setNote((err as Error).message)
+      const r = await window.api.p2p.offer()
+      if (!r.ok) setNote(r.error ?? '开启失败')
+      else setOffer(r)
+      await refresh()
     } finally {
       setBusy('')
     }
   }
 
-  async function pull(): Promise<void> {
-    setBusy('models')
+  async function findPeer(): Promise<void> {
+    if (!/^\d{6}$/.test(code.trim())) {
+      setNote('接收码是 6 位数字')
+      return
+    }
+    setBusy('find')
     setNote('')
+    setPeer(null)
     try {
-      const r = await window.api.ai.models()
-      if (!r.ok) {
-        setNote(r.error || '拉不到模型列表')
-        return
+      const r = await window.api.p2p.resolve(code.trim())
+      if (!r.ok) setNote(r.error ?? '没找到对方')
+      else {
+        setPeer(r)
+        setPicked((r.files ?? []).map((f) => f.id))
       }
-      setModels(r.models)
-      setNote(r.models.length ? `拉到 ${r.models.length} 个模型，点一下就能换上` : '这个接口没给模型列表')
     } finally {
       setBusy('')
     }
   }
 
-  async function test(): Promise<void> {
-    setBusy('test')
+  async function receive(): Promise<void> {
+    if (!peer) return
+    setBusy('receive')
     setNote('')
     try {
-      const r = await window.api.ai.chat({
-        messages: [
-          { role: 'system', content: '只回一个字：好' },
-          { role: 'user', content: '在吗' }
-        ]
-      })
-      setNote(r.ok ? `通了，模型回：${(r.content || '').slice(0, 20)}` : `不通：${r.error}`)
+      const r = await window.api.p2p.receive(code.trim(), picked)
+      if (!r.ok) setNote(r.error ?? '接收失败')
+      else setNote(`接收完成：${(r.saved ?? []).length} 个文件，已存到下载目录的「局域网接收」文件夹`)
+      setPeer(null)
     } finally {
       setBusy('')
     }
   }
 
   return (
-    <div className="panel">
+    <div className="panel p2p-panel">
       <div className="kv">
-        <div className="kv-key">接口地址</div>
-        <div className="kv-value ai-cfg-row">
-          <input
-            className="ai-cfg-input"
-            value={baseUrl}
-            spellCheck={false}
-            placeholder="https://api.deepseek.com"
-            onChange={(e) => setBaseUrl(e.target.value)}
-          />
-          <span className="muted kv-hint">填到域名就行，会自动补 /v1；中转站也能填</span>
-        </div>
-      </div>
-      <div className="kv">
-        <div className="kv-key">模型</div>
-        <div className="kv-value ai-cfg-row">
-          <input
-            className="ai-cfg-input"
-            value={model}
-            spellCheck={false}
-            placeholder="deepseek-chat"
-            onChange={(e) => setModel(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy !== '' || !hasKey}
-            title="按当前地址和 Key 问一次有哪些模型"
-            onClick={() => void pull()}
-          >
-            {busy === 'models' ? <span className="spin" /> : <Icon name="refresh" size={13} />} 拉取列表
-          </button>
-        </div>
-      </div>
-      {models.length ? (
-        <div className="kv">
-          <div className="kv-key">可选模型</div>
-          <div className="kv-value ai-model-chips">
-            {models.slice(0, 40).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`ai-chip sm${m === model ? ' on' : ''}`}
-                onClick={() => setModel(m)}
-              >
-                {m}
+        <div className="kv-key">发送（本机）</div>
+        <div className="kv-value p2p-row">
+          {status.active && status.code ? (
+            <>
+              <span className="p2p-code" title="把这 6 位数字告诉另一台电脑">
+                {status.code}
+              </span>
+              <span className="muted kv-hint">
+                5 分钟内有效 · 剩余 {mmss} · 共享本机已下载的 {status.files?.length ?? 0} 个视频
+              </span>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn btn-sm btn-primary" disabled={busy !== ''} onClick={() => void makeOffer()}>
+                {busy === 'offer' ? <span className="spin" /> : <Icon name="broadcast" size={13} />} 生成接收码
               </button>
+              <span className="muted kv-hint">只共享下载目录里已完成的视频；接收码 5 分钟后自动失效。</span>
+            </>
+          )}
+        </div>
+      </div>
+      {status.files?.length ? (
+        <div className="kv">
+          <div className="kv-key">正在共享</div>
+          <div className="kv-value muted p2p-files">
+            {status.files.map((f) => (
+              <span key={f.id} className="tag">
+                {f.name} · {fmtMb(f.size)}
+              </span>
             ))}
           </div>
         </div>
       ) : null}
       <div className="kv">
-        <div className="kv-key">API Key</div>
-        <div className="kv-value ai-cfg-row">
+        <div className="kv-key">接收（另一台电脑）</div>
+        <div className="kv-value p2p-row">
           <input
-            className="ai-cfg-input"
-            type="password"
-            value={apiKey}
-            spellCheck={false}
-            placeholder={hasKey ? `已保存 ${keyHint}（要换就直接覆盖）` : 'sk-...'}
-            onChange={(e) => setApiKey(e.target.value)}
+            className="ai-cfg-input p2p-input"
+            value={code}
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="输入对方的 6 位接收码"
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void findPeer()
+            }}
           />
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={busy !== ''}
-            onClick={() => void save(true)}
-          >
-            {busy === 'save' ? <span className="spin" /> : <Icon name="check" size={13} />} 保存
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy !== ''}
-            title="用现在的配置发一句话试试能不能通"
-            onClick={() => void test()}
-          >
-            {busy === 'test' ? <span className="spin" /> : <Icon name="chat" size={13} />} 测试
+          <button type="button" className="btn btn-sm" disabled={busy !== '' || code.length !== 6} onClick={() => void findPeer()}>
+            {busy === 'find' ? <span className="spin" /> : <Icon name="search" size={13} />} 查找
           </button>
         </div>
       </div>
-      <div className="kv">
-        <div className="kv-key">找片偏好</div>
-        <div className="kv-value muted">
-          默认 4K / 2160p 优先，其次 1080P 高码、蓝光、REMUX；HDR、杜比算加分。枪版、TS、TC、CAM、抢先版一律不推。
+      {peer?.ok ? (
+        <div className="kv">
+          <div className="kv-key">对方共享</div>
+          <div className="kv-value p2p-peer">
+            <div className="muted fs-12">来自 {peer.name} · {(peer.files ?? []).length} 个文件</div>
+            {(peer.files ?? []).map((f) => (
+              <label key={f.id} className="p2p-file">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(f.id)}
+                  onChange={(e) => {
+                    setPicked((prev) => (e.target.checked ? [...prev, f.id] : prev.filter((x) => x !== f.id)))
+                  }}
+                />
+                <span>{f.name}</span>
+                <span className="muted fs-12">{fmtMb(f.size)}</span>
+              </label>
+            ))}
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={busy !== '' || !picked.length}
+              onClick={() => void receive()}
+            >
+              {busy === 'receive' ? <span className="spin" /> : <Icon name="download" size={13} />} 接收选中（{picked.length}）
+            </button>
+          </div>
         </div>
-      </div>
+      ) : null}
       {note ? <div className="bk-note selectable">{note}</div> : null}
+      {offer && !status.active ? <div className="bk-note selectable">{offer.error ?? ''}</div> : null}
       <div className="kv">
         <div className="kv-key">说明</div>
         <div className="kv-value muted">
-          Key 只在主进程里加密保存（系统密钥环），不会写进日志也不会传给页面。搜片、开播、下载都在本机完成，
-          发给模型的只有你打的那句话和片名列表。
+          两台电脑都打开 MovieSMX、连同一个路由器/Wi-Fi 就能传；文件直接走局域网，不经外网。接收的文件保存在下载目录的「局域网接收」里。
         </div>
       </div>
     </div>
   )
 }
-
-
-/* ------------------------------------------------ 外观与氛围 / 首页 / 云同步 / 托盘 */
-/* ------------------------------------------------ 首页 / 云同步 / 托盘 */
 
 function HomePanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
@@ -1111,6 +1159,109 @@ function fmtAt(ts?: number): string {
   const d = new Date(ts)
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function FollowPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const follows = useStore((s) => s.follows)
+  const checking = useStore((s) => s.followChecking)
+  const [note, setNote] = useState('')
+  const enabled = settings.followNotify !== false
+  const updateCount = follows.filter((f) => Number(f.latestEpisodes) > Number(f.baselineEpisodes)).length
+  const lastCheck = follows.reduce((max, f) => Math.max(max, f.checkedAt || 0), 0)
+
+  async function runCheck(): Promise<void> {
+    setNote('')
+    if (!follows.length) {
+      setNote('还没追剧，先在详情页点「追剧」')
+      return
+    }
+    const r = await checkFollows()
+    if (!r) return
+    if (r.errors > 0) {
+      setNote(`检查完成：${r.updated} 部有更新，${r.errors} 部片源异常`)
+    } else {
+      setNote(r.updated > 0 ? `检查完成：${r.updated} 部有更新` : '检查完成：全部已追平')
+    }
+  }
+
+  async function testNotify(): Promise<void> {
+    setNote('')
+    try {
+      const ok = await window.api.follow.testNotify()
+      setNote(ok ? '已发送测试通知；如果没看到，请检查 Windows 系统通知设置' : '当前系统不支持桌面通知')
+    } catch {
+      setNote('发送测试通知失败')
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">追剧提醒</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            aria-label="追剧提醒"
+            className={`switch${enabled ? ' on' : ''}`}
+            onClick={() => updateSettings({ followNotify: !enabled })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">关掉后不再自动检查、也不弹系统通知；追剧页仍可手动点「检查更新」。</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">检查间隔</div>
+        <div className="kv-value">
+          <div className="seg seg-sm" role="group" aria-label="追剧检查间隔">
+            {[15, 30, 60].map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={(settings.followMins ?? 30) === m ? 'on' : ''}
+                disabled={!enabled}
+                onClick={() => updateSettings({ followMins: m })}
+              >
+                {m} 分钟
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">
+            软件打开、回到前台时各检查一次；开着期间按这个间隔检查。关闭软件后不会后台常驻检查。
+          </span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">当前状态</div>
+        <div className="kv-value">
+          <span className="muted selectable">
+            已追 {follows.length} 部{updateCount > 0 ? ` · ${updateCount} 部有更新` : ''} · 上次检查：
+            {lastCheck ? fmtAt(lastCheck) : '还没检查'}
+          </span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">通知测试</div>
+        <div className="kv-value">
+          <div className="cookie-row">
+            <button type="button" className="btn btn-sm btn-primary" disabled={checking} onClick={() => void runCheck()}>
+              {checking ? <span className="spin" /> : <Icon name="refresh" size={13} />} 立即检查更新
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void testNotify()}>
+              <Icon name="info" size={13} /> 发送测试通知
+            </button>
+          </div>
+          <span className="muted kv-hint">
+            片源暂时挂了只标记「片源异常」，不会误报更新；同一集只提醒一次，看到最新一集后自动清除更新标记。
+          </span>
+        </div>
+      </div>
+      {note ? <div className="bk-note selectable">{note}</div> : null}
+    </div>
+  )
 }
 
 function SyncPanel(): JSX.Element {

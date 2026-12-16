@@ -1,4 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type {
@@ -7,6 +8,9 @@ import type {
   AppSettings,
   CatKey,
   FavoriteItem,
+  FollowCheckResult,
+  FollowInput,
+  FollowItem,
   HistoryGroup,
   HistoryItem,
   HomeSection,
@@ -26,6 +30,7 @@ import type { CuratedCat } from '@shared/curated'
 import { builtinLive, loadLive, parseLiveJson, parseLiveText } from './live'
 import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
+import { followHasUpdate, parseEpisodeCount } from '@shared/follow'
 
 /* ------------------------------------------------------------------ 存储 */
 
@@ -42,6 +47,13 @@ export interface Library {
 
 const DEFAULT_SETTINGS: AppSettings = {
   accent: '#3b82f6',
+  bgColor: '#000000',
+  bgImage: 'aurora',
+  bgOn: true,
+  bgBlur: 0,
+  bgStrength: 100,
+  bgBrightness: 50,
+  bgContrast: 0,
   homeLimit: 18,
   autoNext: true,
   danmaku: true,
@@ -62,6 +74,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   syncDir: 'D:\\BaiduSyncdisk\\MovieSMX',
   syncOn: false,
   syncMins: 10,
+  followNotify: true,
+  followMins: 30,
   ambient: 1,
   glass: true,
   homeSub: '挑一部片，或者按口碑先看排在前面的那些',
@@ -75,6 +89,17 @@ const DEFAULT_SETTINGS: AppSettings = {
 const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTINGS)
 const subStore = new JsonFile<Subscription[]>('subs.json', [])
 const libStore = new JsonFile<Library>('library.json', { history: [], favorites: [] })
+const followStore = new JsonFile<FollowItem[]>('follows.json', [])
+
+interface PrivacyStore {
+  salt?: string
+  pinHash?: string
+  favorites: FavoriteItem[]
+  history: HistoryItem[]
+}
+const privacyStore = new JsonFile<PrivacyStore>('privacy.json', { favorites: [], history: [] })
+/** 隐私空间解锁状态只在本次运行有效，重启软件自动重新上锁 */
+let privacyUnlocked = false
 
 export function getSettings(): AppSettings {
   // 老存档里没有后加的字段：读的时候用默认值补齐，别让界面拿到 undefined
@@ -114,8 +139,10 @@ export function applySubs(list: Subscription[]): void {
 
 export function flushStores(): void {
   libStore.flush()
+  followStore.flush()
   subStore.flush()
   settingsStore.flush()
+  privacyStore.flush()
 }
 
 /* -------------------------------------------------------------- 订阅管理 */
@@ -186,6 +213,11 @@ export function toggleSub(id: string, enabled: boolean): Subscription[] {
   return subStore.update((list) => list.map((s) => (s.id === id ? { ...s, enabled } : s)))
 }
 
+/** D37 隐私空间：把某个订阅设为隐藏（平时不参与搜索和首页，只在隐私空间解锁后可见） */
+export function setSubHidden(id: string, hidden: boolean): Subscription[] {
+  return subStore.update((list) => list.map((s) => (s.id === id ? { ...s, hidden: hidden || undefined } : s)))
+}
+
 export async function syncSub(id: string): Promise<Subscription> {
   const sub = subStore.get().find((s) => s.id === id)
   if (!sub) throw new Error('订阅不存在')
@@ -220,13 +252,36 @@ export async function syncAll(): Promise<Subscription[]> {
   return subStore.get()
 }
 
-/** 所有启用的站点 */
+/** 所有启用的站点（D37：隐藏订阅不参与日常搜索/首页） */
 export function activeSites(): Site[] {
   return subStore
     .get()
-    .filter((s) => s.enabled)
+    .filter((s) => s.enabled && !s.hidden)
     .flatMap((s) => s.sites)
     .filter((s) => s.enabled)
+}
+
+/** 只属于隐藏订阅的站点（隐私空间专用） */
+function hiddenSites(): Site[] {
+  return subStore
+    .get()
+    .filter((s) => s.enabled && s.hidden)
+    .flatMap((s) => s.sites)
+    .filter((s) => s.enabled)
+}
+
+/** 详情/播放找站点：正常站点随时可用；隐藏订阅只有隐私空间解锁后才能访问 */
+function usableSite(siteId: string): Site | undefined {
+  const normal = activeSites().find((s) => s.id === siteId)
+  if (normal) return normal
+  if (privacyUnlocked) return hiddenSites().find((s) => s.id === siteId)
+  return undefined
+}
+
+/** 只存在于隐藏订阅里的站点：这些站点的旧收藏/历史不能出现在外面的片库 */
+function hiddenOnlySiteIds(): Set<string> {
+  const visible = new Set(activeSites().map((s) => s.id))
+  return new Set(hiddenSites().filter((s) => !visible.has(s.id)).map((s) => s.id))
 }
 
 /* ------------------------------------------------------------------ 缓存 */
@@ -841,7 +896,7 @@ export async function search(wd: string, onChunk?: (bundles: VodBundle[]) => voi
 /* ------------------------------------------------------------ 详情 / 播放 */
 
 export async function detail(siteId: string, vodId: string): Promise<VodDetail | null> {
-  const site = activeSites().find((s) => s.id === siteId)
+  const site = usableSite(siteId)
   if (!site) throw new Error('站点不存在或已被禁用')
   const key = `detail:${siteId}:${vodId}`
   const hit = cache.get(key)
@@ -867,7 +922,7 @@ export async function detail(siteId: string, vodId: string): Promise<VodDetail |
 }
 
 export async function playPayload(siteId: string, vodId: string): Promise<PlayPayload> {
-  const site = activeSites().find((s) => s.id === siteId)
+  const site = usableSite(siteId)
   if (!site) return { detail: null, others: [], error: '站点不存在或已被禁用' }
   // 这里不往外抛：抛出去会被 Electron 包一层 "Error invoking remote method"，页面上很难看
   let vod: VodDetail | null = null
@@ -963,7 +1018,9 @@ export async function allLines(siteId: string, vodId: string, name: string): Pro
 
 export function historyGroups(): HistoryGroup[] {
   const groups = new Map<string, HistoryGroup>()
+  const hiddenIds = hiddenOnlySiteIds()
   for (const item of libStore.get().history) {
+    if (hiddenIds.has(item.siteId)) continue
     const key = nameKey(item.name)
     const g = groups.get(key)
     if (!g) {
@@ -987,6 +1044,8 @@ export function recordHistory(item: HistoryItem): HistoryItem[] {
     )
     return { ...lib, history: [{ ...item, updatedAt: Date.now() }, ...rest].slice(0, 300) }
   }).history
+  // 追剧：看到最新一集后自动追平（内部只在该改的时候推给界面）
+  syncFollowProgress(item)
   return history
 }
 
@@ -1022,7 +1081,8 @@ export function clearHistory(): void {
 }
 
 export function favorites(): FavoriteItem[] {
-  return [...libStore.get().favorites].sort((a, b) => b.addedAt - a.addedAt)
+  const hiddenIds = hiddenOnlySiteIds()
+  return [...libStore.get().favorites].filter((f) => !hiddenIds.has(f.siteId)).sort((a, b) => b.addedAt - a.addedAt)
 }
 
 export function addFavorite(item: FavoriteItem): FavoriteItem[] {
@@ -1048,6 +1108,372 @@ export function removeFavorite(siteId: string, vodId: string): FavoriteItem[] {
     }
   })
   return favorites()
+}
+
+/* ------------------------------------------------------------ 追剧 */
+
+const followKey = (siteId: string, vodId: string): string => `${siteId}|${vodId}`
+
+let followPush: (() => void) | null = null
+export function setFollowPush(fn: () => void): void {
+  followPush = fn
+}
+function pushFollows(): void {
+  try {
+    followPush?.()
+  } catch {
+    /* 界面没起来也不影响写盘 */
+  }
+}
+
+function historySeen(siteId: string, vodId: string): number {
+  let seen = 0
+  for (const h of libStore.get().history) {
+    if (h.siteId === siteId && h.vodId === vodId) seen = Math.max(seen, Number(h.epIndex) + 1)
+  }
+  return seen
+}
+
+export function listFollows(): FollowItem[] {
+  const hiddenIds = hiddenOnlySiteIds()
+  return followStore
+    .get()
+    .filter((f) => f && f.siteId && f.vodId && !hiddenIds.has(f.siteId))
+    .map((f) => {
+      // 历史记录里已经看过的集数优先，避免旧数据没同步到 follows.json 时显示落后
+      const seen = Math.max(Number(f.seenEpisodes) || 0, historySeen(f.siteId, f.vodId))
+      return seen === f.seenEpisodes ? { ...f } : { ...f, seenEpisodes: seen }
+    })
+}
+
+export function addFollow(input: FollowInput): FollowItem[] {
+  const siteId = String(input?.siteId ?? '').trim()
+  const vodId = String(input?.vodId ?? '').trim()
+  const name = String(input?.name ?? '').trim()
+  if (!siteId || !vodId || !name) throw new Error('影片信息不完整，稍后再试')
+  const now = Date.now()
+  const lineEpisodes = Math.max(0, Number(input.latestEpisodes) || 0)
+  const latest = Math.max(lineEpisodes, parseEpisodeCount(input.remarks))
+  const seen = historySeen(siteId, vodId)
+  followStore.update((list) => {
+    const old = list.find((f) => f.siteId === siteId && f.vodId === vodId)
+    if (old) {
+      // 已经追过：只更新封面 / 片名 / 备注，不重置基线和暂停状态
+      return list.map((f) =>
+        f.siteId === siteId && f.vodId === vodId
+          ? {
+              ...f,
+              siteName: input.siteName || f.siteName,
+              name,
+              pic: input.pic || f.pic,
+              typeName: input.typeName || f.typeName,
+              remarks: input.remarks || f.remarks,
+              lineIndex: Number.isFinite(Number(input.lineIndex)) ? Number(input.lineIndex) : f.lineIndex,
+              lineEpisodes: lineEpisodes || f.lineEpisodes,
+              latestEpisodes: Math.max(f.latestEpisodes || 0, latest)
+            }
+          : f
+      )
+    }
+    const item: FollowItem = {
+      siteId,
+      siteName: String(input.siteName ?? '').trim(),
+      vodId,
+      name,
+      pic: String(input.pic ?? '').trim(),
+      typeName: String(input.typeName ?? '').trim(),
+      remarks: String(input.remarks ?? '').trim(),
+      lineIndex: Math.max(0, Number(input.lineIndex) || 0),
+      lineEpisodes: lineEpisodes || latest,
+      latestEpisodes: latest,
+      baselineEpisodes: latest,
+      seenEpisodes: seen,
+      lastNotifiedEpisodes: latest,
+      paused: false,
+      addedAt: now,
+      updatedAt: now,
+      checkedAt: now
+    }
+    return [item, ...list]
+  })
+  pushFollows()
+  return listFollows()
+}
+
+export function removeFollow(siteId: string, vodId: string): FollowItem[] {
+  followStore.update((list) => list.filter((f) => !(f.siteId === siteId && f.vodId === vodId)))
+  pushFollows()
+  return listFollows()
+}
+
+export function setFollowPaused(siteId: string, vodId: string, paused: boolean): FollowItem[] {
+  followStore.update((list) =>
+    list.map((f) =>
+      f.siteId === siteId && f.vodId === vodId ? { ...f, paused: Boolean(paused), updatedAt: Date.now() } : f
+    )
+  )
+  pushFollows()
+  return listFollows()
+}
+
+/** 播放历史更新时同步追剧进度：看到最新一集就自动清掉更新标记 */
+export function syncFollowProgress(item: HistoryItem): void {
+  let changed = false
+  followStore.update((list) =>
+    list.map((f) => {
+      if (f.siteId !== item.siteId || f.vodId !== item.vodId) return f
+      const seen = Math.max(Number(f.seenEpisodes) || 0, Number(item.epIndex) + 1, historySeen(item.siteId, item.vodId))
+      const caught =
+        (f.latestEpisodes > 0 && seen >= f.latestEpisodes) ||
+        (f.lineEpisodes > 0 && Number(item.epIndex) + 1 >= f.lineEpisodes)
+      const baseline = caught ? Math.max(f.baselineEpisodes, f.latestEpisodes) : f.baselineEpisodes
+      const notified = caught ? Math.max(f.lastNotifiedEpisodes, f.latestEpisodes) : f.lastNotifiedEpisodes
+      if (seen === f.seenEpisodes && baseline === f.baselineEpisodes && notified === f.lastNotifiedEpisodes) {
+        return f
+      }
+      changed = true
+      return {
+        ...f,
+        seenEpisodes: seen,
+        baselineEpisodes: baseline,
+        lastNotifiedEpisodes: notified,
+        updatedAt: Date.now()
+      }
+    })
+  )
+  if (changed) pushFollows()
+}
+
+function raceTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      }
+    )
+  })
+}
+
+export async function checkFollows(sendNotify = false): Promise<FollowCheckResult> {
+  const hiddenIds = hiddenOnlySiteIds()
+  const snapshot = followStore.get().filter((f) => f && f.siteId && f.vodId && !hiddenIds.has(f.siteId))
+  const checkedAt = Date.now()
+  if (!snapshot.length) {
+    return { ok: true, items: [], updated: 0, errors: 0, checkedAt, notifyItems: [] }
+  }
+  const results: { item: FollowItem; notify: boolean }[] = new Array(snapshot.length)
+  let cursor = 0
+  const worker = async (): Promise<void> => {
+    while (cursor < snapshot.length) {
+      const i = cursor++
+      const item = snapshot[i] as FollowItem
+      let notify = false
+      let next: FollowItem
+      try {
+        const site = usableSite(item.siteId)
+        if (!site) throw new Error('站点不存在或已停用')
+        const d = await raceTimeout(detailSite(site, item.vodId), 10000, '片源 10 秒没响应')
+        if (!d || !d.lines?.length) throw new Error('片源没返回选集')
+        let bestIdx = 0
+        let maxEp = 0
+        d.lines.forEach((l, idx) => {
+          const n = l.episodes.length
+          if (n > maxEp) {
+            maxEp = n
+            bestIdx = idx
+          }
+        })
+        const remarkEp = parseEpisodeCount(d.remarks)
+        const latestNow = Math.max(maxEp, remarkEp)
+        if (latestNow <= 0 && !item.latestEpisodes) throw new Error('片源没有返回集数')
+        const latest = Math.max(Number(item.latestEpisodes) || 0, latestNow)
+        const now = Date.now()
+        let lastNotified = Number(item.lastNotifiedEpisodes) || 0
+        if (latest > lastNotified) {
+          if (sendNotify && !item.paused) {
+            notify = true
+            lastNotified = latest
+          } else if (!sendNotify) {
+            // 手动检查 / 暂停中看到更新：不弹通知，但记下已通知过的集数，避免以后重复弹旧更新
+            lastNotified = latest
+          }
+        }
+        next = {
+          ...item,
+          siteName: d.siteName || item.siteName,
+          name: d.name || item.name,
+          pic: d.pic || item.pic,
+          typeName: d.typeName || item.typeName,
+          remarks: d.remarks || item.remarks,
+          lineIndex: maxEp > 0 ? bestIdx : item.lineIndex,
+          lineEpisodes: maxEp > 0 ? maxEp : item.lineEpisodes,
+          latestEpisodes: latest,
+          lastNotifiedEpisodes: lastNotified,
+          lastError: undefined,
+          checkedAt: now,
+          updatedAt: latest !== item.latestEpisodes ? now : item.updatedAt
+        }
+      } catch (err) {
+        next = {
+          ...item,
+          lastError: String((err as Error)?.message || '片源请求失败'),
+          checkedAt: Date.now()
+        }
+      }
+      results[i] = { item: next, notify }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, snapshot.length) }, () => worker()))
+  const byKey = new Map(results.map((r) => [followKey(r.item.siteId, r.item.vodId), r]))
+  const notifyItems: FollowItem[] = []
+  let updated = 0
+  let errors = 0
+  followStore.update((list) =>
+    list.map((cur) => {
+      const r = byKey.get(followKey(cur.siteId, cur.vodId))
+      if (!r) return cur
+      if (r.item.lastError) errors += 1
+      if (followHasUpdate(r.item)) updated += 1
+      if (r.notify) notifyItems.push(r.item)
+      return r.item
+    })
+  )
+  pushFollows()
+  return {
+    ok: true,
+    items: listFollows(),
+    updated,
+    errors,
+    checkedAt,
+    notifyItems
+  }
+}
+
+/* ---------------------------------------------------------- D37 隐私空间 */
+
+function hashPin(pin: string, salt: string): string {
+  return createHash('sha256').update(`${salt}:${pin}`).digest('hex')
+}
+
+export function privacyStatus(): {
+  hasPin: boolean
+  unlocked: boolean
+  favorites: number
+  history: number
+  hiddenSubs: number
+} {
+  const st = privacyStore.get()
+  return {
+    hasPin: !!st.pinHash,
+    unlocked: privacyUnlocked,
+    favorites: st.favorites.length,
+    history: st.history.length,
+    hiddenSubs: subStore.get().filter((s) => s.hidden).length
+  }
+}
+
+export function privacySetPin(pin: string, currentPin?: string): { ok: boolean; error?: string } {
+  const clean = String(pin ?? '').trim()
+  if (!/^\d{4,8}$/.test(clean)) return { ok: false, error: '密码需要是 4–8 位数字' }
+  const st = privacyStore.get()
+  if (st.pinHash) {
+    if (!currentPin || hashPin(String(currentPin), st.salt ?? '') !== st.pinHash) {
+      return { ok: false, error: '原密码不对' }
+    }
+  }
+  const salt = randomBytes(12).toString('hex')
+  privacyStore.update((cur) => ({ ...cur, salt, pinHash: hashPin(clean, salt) }))
+  privacyUnlocked = true
+  return { ok: true }
+}
+
+export function privacyUnlock(pin: string): { ok: boolean; error?: string } {
+  const st = privacyStore.get()
+  if (!st.pinHash) return { ok: false, error: '还没设置隐私空间密码' }
+  const clean = String(pin ?? '').trim()
+  if (hashPin(clean, st.salt ?? '') !== st.pinHash) return { ok: false, error: '密码不对' }
+  privacyUnlocked = true
+  return { ok: true }
+}
+
+export function privacyLock(): void {
+  privacyUnlocked = false
+}
+
+function requirePrivacy(): void {
+  if (!privacyUnlocked) throw new Error('隐私空间还没解锁')
+}
+
+export function privacyFavorites(): FavoriteItem[] {
+  if (!privacyUnlocked) return []
+  return [...privacyStore.get().favorites].sort((a, b) => b.addedAt - a.addedAt)
+}
+
+export function privacyAddFavorite(item: FavoriteItem): FavoriteItem[] {
+  requirePrivacy()
+  privacyStore.update((st) => ({
+    ...st,
+    favorites: [
+      { ...item, addedAt: Date.now() },
+      ...st.favorites.filter((f) => !(f.siteId === item.siteId && f.vodId === item.vodId))
+    ]
+  }))
+  return privacyFavorites()
+}
+
+export function privacyRemoveFavorite(siteId: string, vodId: string): FavoriteItem[] {
+  requirePrivacy()
+  privacyStore.update((st) => ({
+    ...st,
+    favorites: st.favorites.filter((f) => !(f.siteId === siteId && f.vodId === vodId))
+  }))
+  return privacyFavorites()
+}
+
+export function privacyHistory(): HistoryItem[] {
+  if (!privacyUnlocked) return []
+  return [...privacyStore.get().history].sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+export function privacyRecordHistory(item: HistoryItem): HistoryItem[] {
+  if (!privacyUnlocked) return []
+  privacyStore.update((st) => ({
+    ...st,
+    history: [
+      { ...item, updatedAt: Date.now() },
+      ...st.history.filter(
+        (h) =>
+          !(h.siteId === item.siteId && h.vodId === item.vodId && h.lineIndex === item.lineIndex && h.epIndex === item.epIndex)
+      )
+    ].slice(0, 200)
+  }))
+  return privacyHistory()
+}
+
+/** 隐私空间搜索：只在隐藏订阅里找片 */
+export async function privacySearch(wd: string): Promise<VodBundle[]> {
+  requirePrivacy()
+  const keyword = wd.trim()
+  if (!keyword) return []
+  const sites = hiddenSites()
+  const all: Vod[] = []
+  await Promise.all(
+    sites.map(async (site) => {
+      try {
+        const list = await searchSite(site, keyword)
+        if (list.length) all.push(...list)
+      } catch {
+        /* 单个站点失败忽略 */
+      }
+    })
+  )
+  return bundleOf(all)
 }
 
 /* ------------------------------------------------------------------ 直播 */

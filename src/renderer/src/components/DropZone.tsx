@@ -72,7 +72,7 @@ export function DropZone(): JSX.Element | null {
     <div className="drop-veil">
       <div className="drop-card">
         <div className="drop-title">松手就播</div>
-        <div className="drop-sub">本地视频（mp4 / mkv / mov / webm / flv / ts…），同目录的片子会自动排成播放列表</div>
+        <div className="drop-sub">本地视频或整个文件夹（mp4 / mkv / mov / webm / flv / ts…），同文件夹里的片子会自动排成播放列表</div>
       </div>
     </div>
   )

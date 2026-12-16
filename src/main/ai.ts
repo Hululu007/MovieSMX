@@ -1,19 +1,33 @@
 import { net, safeStorage } from 'electron'
-import type { AiChatResult, AiConfig, AiToolCall, AiTurn } from '@shared/types'
+import type { AiChatResult, AiConfig, AiConfigPatch, AiProfile, AiToolCall, AiTurn } from '@shared/types'
 import { JsonFile } from './store'
 
 /**
- * AI 搜剧的主进程侧：只管两件事
+ * AI 找片的主进程侧：只管两件事
  * 1) 把用户的 key 加密存好，界面永远拿不到明文
  * 2) 代发 OpenAI 兼容请求（走 Electron 的 net，能吃到系统代理）
  * 真正的工具执行在渲染层做，那边才有站点搜索、下载队列这些现成能力。
+ *
+ * 51 BYOK 多模型：支持保存多套服务商配置（DeepSeek / OpenAI / 硅基流动 / OpenRouter / 本地 Ollama 等
+ * 只要是 OpenAI 兼容接口都行），随时切换当前使用哪一套。
  */
 
-interface AiStore {
+interface AiProfileStore {
+  id: string
+  name: string
   baseUrl: string
   model: string
   /** enc:xxx = safeStorage 加密；raw:xxx = 系统没有加密能力时的兜底 */
   key: string
+}
+
+interface AiStore {
+  activeId?: string
+  profiles?: AiProfileStore[]
+  /** 旧版单配置字段：读取时自动迁移进 profiles */
+  baseUrl?: string
+  model?: string
+  key?: string
 }
 
 const DEFAULT_BASE = 'https://api.deepseek.com'
@@ -21,6 +35,34 @@ const DEFAULT_BASE = 'https://api.deepseek.com'
 const DEFAULT_MODEL = 'deepseek-flash'
 
 const store = new JsonFile<AiStore>('ai.json', { baseUrl: DEFAULT_BASE, model: DEFAULT_MODEL, key: '' })
+
+function pid(): string {
+  return `ai${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+}
+
+function ensureProfiles(): { activeId: string; profiles: AiProfileStore[] } {
+  const s = store.get()
+  let profiles = Array.isArray(s.profiles) ? s.profiles.filter((p) => p && p.id) : []
+  if (!profiles.length) {
+    profiles = [
+      {
+        id: 'default',
+        name: '默认',
+        baseUrl: s.baseUrl || DEFAULT_BASE,
+        model: s.model || DEFAULT_MODEL,
+        key: s.key || ''
+      }
+    ]
+    store.update((cur) => ({ ...cur, profiles, activeId: 'default' }))
+  }
+  let activeId = s.activeId && profiles.some((p) => p.id === s.activeId) ? s.activeId : profiles[0]!.id
+  return { activeId, profiles }
+}
+
+function activeProfile(): AiProfileStore {
+  const { activeId, profiles } = ensureProfiles()
+  return profiles.find((p) => p.id === activeId) ?? profiles[0]!
+}
 
 function encKey(plain: string): string {
   if (!plain) return ''
@@ -61,28 +103,84 @@ function hint(plain: string): string {
   return plain.length <= 8 ? '****' : `${plain.slice(0, 4)}…${plain.slice(-4)}`
 }
 
-export function getAiConfig(): AiConfig {
-  const s = store.get()
-  const plain = decKey(s.key)
+function profileOut(p: AiProfileStore, activeId: string): AiProfile {
+  const plain = decKey(p.key)
   return {
-    baseUrl: s.baseUrl || DEFAULT_BASE,
-    model: s.model || DEFAULT_MODEL,
+    id: p.id,
+    name: p.name || '未命名服务',
+    baseUrl: p.baseUrl || DEFAULT_BASE,
+    model: p.model || DEFAULT_MODEL,
     hasKey: !!plain,
-    keyHint: hint(plain)
+    keyHint: hint(plain),
+    active: p.id === activeId
   }
 }
 
-export function setAiConfig(patch: { baseUrl?: string; model?: string; apiKey?: string }): AiConfig {
-  store.update((cur) => {
-    const next: AiStore = { ...cur }
-    if (typeof patch.baseUrl === 'string') next.baseUrl = normalizeBase(patch.baseUrl)
-    if (typeof patch.model === 'string' && patch.model.trim()) next.model = patch.model.trim()
-    // 传空字符串表示清掉 key；传 undefined 表示不动
-    if (typeof patch.apiKey === 'string') {
-      const k = patch.apiKey.trim()
-      next.key = k ? encKey(k) : ''
+export function getAiConfig(): AiConfig {
+  const { activeId, profiles } = ensureProfiles()
+  const cur = profiles.find((p) => p.id === activeId) ?? profiles[0]!
+  const plain = decKey(cur.key)
+  return {
+    baseUrl: cur.baseUrl || DEFAULT_BASE,
+    model: cur.model || DEFAULT_MODEL,
+    hasKey: !!plain,
+    keyHint: hint(plain),
+    activeId: cur.id,
+    profiles: profiles.map((p) => profileOut(p, cur.id))
+  }
+}
+
+export function setAiConfig(patch: AiConfigPatch): AiConfig {
+  const base = ensureProfiles()
+  store.update(() => {
+    const { activeId, profiles } = base
+    let list = [...profiles].map((p) => ({ ...p }))
+    let active = activeId
+    if (patch.activeId && list.some((p) => p.id === patch.activeId)) {
+      active = patch.activeId
     }
-    return next
+    if (patch.add) {
+      const id = patch.id?.trim() || pid()
+      list.push({
+        id,
+        name: (patch.name || '').trim() || '新服务',
+        baseUrl: normalizeBase(patch.baseUrl || DEFAULT_BASE),
+        model: (patch.model || '').trim() || DEFAULT_MODEL,
+        key: patch.apiKey ? encKey(patch.apiKey.trim()) : ''
+      })
+      if (!patch.activeId) active = id
+    } else if (patch.remove && patch.id) {
+      if (list.length > 1) {
+        list = list.filter((p) => p.id !== patch.id)
+        if (active === patch.id) active = list[0]!.id
+      }
+    } else {
+      const target = patch.id ? list.find((p) => p.id === patch.id) : list.find((p) => p.id === active)
+      if (target) {
+        list = list.map((p) => {
+          if (p.id !== target.id) return p
+          const next: AiProfileStore = { ...p }
+          if (typeof patch.name === 'string') next.name = patch.name.trim() || next.name
+          if (typeof patch.baseUrl === 'string') next.baseUrl = normalizeBase(patch.baseUrl)
+          if (typeof patch.model === 'string' && patch.model.trim()) next.model = patch.model.trim()
+          // 传空字符串表示清掉 key；传 undefined 表示不动
+          if (typeof patch.apiKey === 'string') {
+            const k = patch.apiKey.trim()
+            next.key = k ? encKey(k) : ''
+          }
+          return next
+        })
+      }
+    }
+    const curActive = list.find((p) => p.id === active) ?? list[0]!
+    // 顺带把旧版单配置字段同步成当前激活项，降级回旧版也能继续用
+    return {
+      activeId: curActive.id,
+      profiles: list,
+      baseUrl: curActive.baseUrl,
+      model: curActive.model,
+      key: curActive.key
+    }
   })
   return getAiConfig()
 }
@@ -131,7 +229,7 @@ async function postJson(
 }
 
 export async function aiModels(): Promise<{ ok: boolean; models: string[]; error?: string }> {
-  const s = store.get()
+  const s = activeProfile()
   const key = decKey(s.key)
   if (!key) return { ok: false, models: [], error: '还没填 API Key' }
   const ac = new AbortController()
@@ -196,9 +294,9 @@ export async function aiChat(payload: {
   messages: AiTurn[]
   tools?: unknown[]
 }): Promise<AiChatResult> {
-  const s = store.get()
+  const s = activeProfile()
   const key = decKey(s.key)
-  if (!key) return { ok: false, error: '还没填 API Key，去「设置 → AI 搜剧」填一个' }
+  if (!key) return { ok: false, error: '还没填 API Key，去「设置 → AI 找片」填一个' }
 
   const body: Record<string, unknown> = {
     model: s.model || DEFAULT_MODEL,

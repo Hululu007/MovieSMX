@@ -3,6 +3,9 @@ import type {
   AppInfo,
   AppSettings,
   FavoriteItem,
+  FollowCheckResult,
+  FollowInput,
+  FollowItem,
   HistoryGroup,
   HistoryItem,
   RatingHint,
@@ -16,6 +19,8 @@ interface State {
   subs: Subscription[]
   history: HistoryGroup[]
   favorites: FavoriteItem[]
+  follows: FollowItem[]
+  followChecking: boolean
   syncing: boolean
   toast: string
   ratings: Record<string, RatingHint>
@@ -26,6 +31,13 @@ const initial: State = {
   info: null,
   settings: {
     accent: '#3b82f6',
+    bgColor: '#000000',
+    bgImage: 'aurora',
+    bgOn: true,
+    bgBlur: 0,
+    bgStrength: 100,
+    bgBrightness: 50,
+    bgContrast: 0,
     homeLimit: 18,
     autoNext: true,
     danmaku: true,
@@ -38,11 +50,15 @@ const initial: State = {
     danmakuSpeed: 150,
     danmakuNoOverlap: true,
     danmakuMerge: true,
-    mediaSession: false
+    mediaSession: false,
+    followNotify: true,
+    followMins: 30
   },
   subs: [],
   history: [],
   favorites: [],
+  follows: [],
+  followChecking: false,
   syncing: false,
   toast: '',
   ratings: {}
@@ -80,15 +96,20 @@ export function toast(text: string): void {
 }
 
 export async function init(): Promise<void> {
-  const [info, settings, subs] = await Promise.all([
+  const [info, settings, subs, follows] = await Promise.all([
     window.api.info(),
     window.api.settings.get(),
-    window.api.subs.list()
+    window.api.subs.list(),
+    window.api.follow.list()
   ])
-  set({ info, settings, subs, ready: true })
+  set({ info, settings, subs, follows, ready: true })
   // 海报角标：后台查到的评分随时补进来
   window.api.meta.onRating((hint) => {
     set({ ratings: { ...state.ratings, [hint.key]: hint } })
+  })
+  // 主进程定时检查 / 播放进度更新后，追剧列表自动刷新
+  window.api.follow.onChange(() => {
+    void loadFollows()
   })
   void loadLibrary()
 }
@@ -152,6 +173,10 @@ export async function toggleSub(id: string, enabled: boolean): Promise<void> {
   set({ subs: await window.api.subs.toggle(id, enabled) })
 }
 
+export async function toggleSubHidden(id: string, hidden: boolean): Promise<void> {
+  set({ subs: await window.api.subs.hide(id, hidden) })
+}
+
 export async function syncSub(id: string): Promise<void> {
   set({ syncing: true })
   try {
@@ -201,4 +226,56 @@ export async function toggleFavorite(item: Omit<FavoriteItem, 'addedAt'>): Promi
 
 export function updateSettings(patch: Partial<AppSettings>): void {
   void window.api.settings.set(patch).then((settings) => set({ settings }))
+}
+
+/* -------------------------------------------------------------- 追剧 */
+
+export async function loadFollows(): Promise<void> {
+  try {
+    set({ follows: await window.api.follow.list() })
+  } catch {
+    /* 读取失败保留旧列表 */
+  }
+}
+
+export async function addFollow(input: FollowInput): Promise<void> {
+  try {
+    set({ follows: await window.api.follow.add(input) })
+    toast('已加入追剧')
+  } catch (err) {
+    toast(`追剧失败：${(err as Error).message || '未知错误'}`)
+  }
+}
+
+export async function removeFollow(siteId: string, vodId: string): Promise<void> {
+  try {
+    set({ follows: await window.api.follow.remove(siteId, vodId) })
+    toast('已取消追剧')
+  } catch (err) {
+    toast(`取消失败：${(err as Error).message || '未知错误'}`)
+  }
+}
+
+export async function toggleFollowPaused(siteId: string, vodId: string, paused: boolean): Promise<void> {
+  try {
+    set({ follows: await window.api.follow.setPaused(siteId, vodId, paused) })
+    toast(paused ? '已暂停该剧提醒' : '已恢复该剧提醒')
+  } catch (err) {
+    toast(`操作失败：${(err as Error).message || '未知错误'}`)
+  }
+}
+
+export async function checkFollows(): Promise<FollowCheckResult | null> {
+  if (state.followChecking) return null
+  set({ followChecking: true })
+  try {
+    const r = await window.api.follow.check()
+    set({ follows: r.items })
+    return r
+  } catch (err) {
+    toast(`检查更新失败：${(err as Error).message || '未知错误'}`)
+    return null
+  } finally {
+    set({ followChecking: false })
+  }
 }

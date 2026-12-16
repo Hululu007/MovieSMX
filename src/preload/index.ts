@@ -16,8 +16,35 @@ const api = {
     add: (url: string, name?: string) => ipcRenderer.invoke(IPC.subsAdd, url, name),
     remove: (id: string) => ipcRenderer.invoke(IPC.subsRemove, id),
     toggle: (id: string, enabled: boolean) => ipcRenderer.invoke(IPC.subsToggle, id, enabled),
+    hide: (id: string, hidden: boolean) => ipcRenderer.invoke(IPC.subsHide, id, hidden),
     sync: (id: string) => ipcRenderer.invoke(IPC.subsSync, id),
     syncAll: () => ipcRenderer.invoke(IPC.subsSyncAll)
+  },
+  nas: {
+    list: () => ipcRenderer.invoke(IPC.nasList),
+    save: (input: unknown) => ipcRenderer.invoke(IPC.nasSave, input),
+    remove: (id: string) => ipcRenderer.invoke(IPC.nasRemove, id),
+    test: (input: unknown) => ipcRenderer.invoke(IPC.nasTest, input),
+    browse: (id: string, folder?: string) => ipcRenderer.invoke(IPC.nasBrowse, id, folder ?? ''),
+    shares: (host: string) => ipcRenderer.invoke(IPC.nasShares, host)
+  },
+  privacy: {
+    status: () => ipcRenderer.invoke(IPC.privacyStatus),
+    setPin: (pin: string, currentPin?: string) => ipcRenderer.invoke(IPC.privacySetPin, pin, currentPin),
+    unlock: (pin: string) => ipcRenderer.invoke(IPC.privacyUnlock, pin),
+    lock: () => ipcRenderer.invoke(IPC.privacyLock),
+    favs: () => ipcRenderer.invoke(IPC.privacyFavs),
+    addFav: (item: unknown) => ipcRenderer.invoke(IPC.privacyFavAdd, item),
+    removeFav: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.privacyFavRemove, siteId, vodId),
+    history: () => ipcRenderer.invoke(IPC.privacyHistory),
+    record: (item: unknown) => ipcRenderer.invoke(IPC.privacyRecord, item),
+    search: (wd: string) => ipcRenderer.invoke(IPC.privacySearch, wd)
+  },
+  p2p: {
+    offer: () => ipcRenderer.invoke(IPC.p2pOffer),
+    status: () => ipcRenderer.invoke(IPC.p2pStatus),
+    resolve: (code: string) => ipcRenderer.invoke(IPC.p2pResolve, code),
+    receive: (code: string, ids?: string[]) => ipcRenderer.invoke(IPC.p2pReceive, code, ids)
   },
   home: () => ipcRenderer.invoke(IPC.home),
   homeCached: () => ipcRenderer.invoke(IPC.homeCached),
@@ -80,6 +107,25 @@ const api = {
     favorites: () => ipcRenderer.invoke(IPC.favList),
     addFavorite: (item: unknown) => ipcRenderer.invoke(IPC.favAdd, item),
     removeFavorite: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.favRemove, siteId, vodId)
+  },
+  follow: {
+    list: () => ipcRenderer.invoke(IPC.followList),
+    add: (input: unknown) => ipcRenderer.invoke(IPC.followAdd, input),
+    remove: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.followRemove, siteId, vodId),
+    setPaused: (siteId: string, vodId: string, paused: boolean) =>
+      ipcRenderer.invoke(IPC.followPause, siteId, vodId, paused),
+    check: () => ipcRenderer.invoke(IPC.followCheck),
+    testNotify: () => ipcRenderer.invoke(IPC.followTestNotify),
+    onChange: (fn: () => void) => {
+      const handler = (): void => fn()
+      ipcRenderer.on(IPC.followChanged, handler)
+      return () => ipcRenderer.off(IPC.followChanged, handler)
+    },
+    onOpen: (fn: () => void) => {
+      const handler = (): void => fn()
+      ipcRenderer.on(IPC.followOpen, handler)
+      return () => ipcRenderer.off(IPC.followOpen, handler)
+    }
   },
   live: (refresh?: boolean) => ipcRenderer.invoke(IPC.live, refresh),
   liveSpeed: (urls: string[]) => ipcRenderer.invoke(IPC.liveSpeed, urls),
@@ -152,11 +198,10 @@ const api = {
       return () => ipcRenderer.off(IPC.ffEvent, handler)
     }
   },
-  /** AI 搜剧：key 在主进程，这里只负责转发 */
+  /** AI 找片：key 在主进程，这里只负责转发（支持多套 BYOK 配置） */
   ai: {
     config: () => ipcRenderer.invoke(IPC.aiConfig),
-    setConfig: (patch: { baseUrl?: string; model?: string; apiKey?: string }) =>
-      ipcRenderer.invoke(IPC.aiConfigSet, patch),
+    setConfig: (patch: unknown) => ipcRenderer.invoke(IPC.aiConfigSet, patch),
     models: () => ipcRenderer.invoke(IPC.aiModels),
     chat: (payload: unknown) => ipcRenderer.invoke(IPC.aiChat, payload)
   },

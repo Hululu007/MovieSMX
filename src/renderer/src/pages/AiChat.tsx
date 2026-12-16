@@ -5,7 +5,7 @@ import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
 
 /**
- * AI 搜剧：模型只负责「听懂人话 + 决定调哪个工具」，
+ * AI 找片：模型只负责「听懂人话 + 决定调哪个工具」，
  * 真正的搜索、取详情、起播、下载都在这里用现成能力跑。
  * key 留在主进程，页面只拿到「有没有配」。
  */
@@ -23,11 +23,11 @@ const TOOLS = [
     function: {
       name: 'search_vod',
       description:
-        '在 MovieSMX 的全部片源站点里搜片。只在需要找片、确认有没有这部片、或者用户要换个片子时调用。返回按清晰度排好序的结果。',
+        '在 MovieSMX 的全部片源站点里按片名关键词搜片。用户用自然语言描述（类型/年份/地区/画质/气氛/「像某某那样的」）时，由你先提炼出 1–3 个最可能的片名或类型关键词分别调用；返回按清晰度排好序的结果。',
       parameters: {
         type: 'object',
         properties: {
-          keyword: { type: 'string', description: '片名关键词，中文原名优先，别加「电影」「在线观看」这类词' }
+          keyword: { type: 'string', description: '片名关键词，中文原名优先，别加「电影」「在线观看」这类词；也可以传类型词如「科幻」「悬疑」' }
         },
         required: ['keyword']
       }
@@ -97,7 +97,8 @@ const SYSTEM = `你是 MovieSMX 自带的找片助手，名字叫「小找」。
 4. 多站点都有同一部片时，挑清晰度最高的那个源；用户抱怨卡、放不出来时，换另一个源。
 5. 用户说「放」「播」「看这个」就调 play_vod；说「下」「存下来」「下载」就调 download_vod。没说清楚是哪一部就问一句，别猜。
 6. 回答要短，一两句话说清你做了什么、选的是哪个版本（比如「4K 高码、H265、某站点」），别罗列一堆 JSON。
-7. 用户延续上一部片说话（「第 2 集」「换个源」）时，沿用上一次调用里的 site_id / vod_id，不要重新搜。`
+7. 用户延续上一部片说话（「第 2 集」「换个源」）时，沿用上一次调用里的 site_id / vod_id，不要重新搜。
+8. 自然语言找片：用户没报片名、只描述想看什么（「有没有励志的」「想看压抑一点的悬疑」「像流浪地球那样的太空片」「2023 年以后的高分剧」），先理解意图拆成类型 / 年份 / 地区 / 演员等线索，再挑 1–3 个候选片名或类型词调用 search_vod；拿回来的结果按类型、年份、简介、评分筛掉明显不符的，只把最贴近的推荐给用户，并在回答里简短说明为什么推荐。`
 
 let seq = 0
 const nextId = (): number => ++seq
@@ -305,7 +306,7 @@ export function AiChat(): JSX.Element {
         const fresh = await window.api.ai.config()
         setCfg(fresh)
         if (!fresh.hasKey) {
-          setNote('先去「设置 → AI 搜剧」填 API Key')
+          setNote('先去「设置 → AI 找片」填 API Key')
           return
         }
       }
@@ -391,9 +392,10 @@ export function AiChat(): JSX.Element {
   }, [])
 
   const quick = useMemo(
-    () => ['诺曼底72小时', '找个 4K 的科幻片', '把沙丘下下来', '最近有什么高分剧'],
+    () => ['找个 4K 的科幻片', '最近有什么高分剧', '想看压抑一点的悬疑', '把沙丘下下来'],
     []
   )
+  const activeProfile = cfg?.profiles?.find((p) => p.active)
 
   return (
     <div className="ai-page">
@@ -403,9 +405,11 @@ export function AiChat(): JSX.Element {
             <Icon name="chat" size={16} />
           </span>
           <div>
-            <h1 className="ai-title">AI 搜剧</h1>
+            <h1 className="ai-title">AI 找片</h1>
             <p className="ai-sub">
-              {cfg?.hasKey ? `走 ${cfg.model} · 说片名就去找、去播、去下` : '还没填 API Key，去「设置 → AI 搜剧」配一个'}
+              {cfg?.hasKey
+                ? `走 ${activeProfile?.name ? `${activeProfile.name} · ` : ''}${cfg.model} · 说想看什么就去找、去播、去下`
+                : '还没填 API Key，去「设置 → AI 找片」配一个'}
             </p>
           </div>
         </div>
@@ -432,9 +436,9 @@ export function AiChat(): JSX.Element {
       <div className="ai-list" ref={listRef}>
         {!items.length ? (
           <div className="ai-empty">
-            <p className="ai-empty-title">想看点啥？直接说片名就行</p>
+            <p className="ai-empty-title">想看什么？说片名或者描述都行</p>
             <p className="ai-empty-sub">
-              默认按 4K 优先找，枪版自动跳过。找不到会告诉你，找到了就能一键播或者下到本地。
+              比如「找个 4K 的科幻片」「最近有什么高分剧」「想看压抑一点的悬疑」。默认按 4K 优先找，枪版自动跳过，找不到会告诉你，找到了就能一键播或者下到本地。
             </p>
             <div className="ai-quick">
               {quick.map((q) => (
@@ -538,7 +542,7 @@ export function AiChat(): JSX.Element {
       <div className="ai-composer">
         <input
           className="ai-input"
-          placeholder={cfg?.hasKey ? '说一部片，比如「诺曼底72小时 4K」' : '先填 API Key 才能用'}
+          placeholder={cfg?.hasKey ? '说片名或想看什么，比如「想看压抑一点的悬疑」' : '先填 API Key 才能用'}
           value={input}
           disabled={busy}
           onChange={(e) => setInput(e.target.value)}

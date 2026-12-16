@@ -82,6 +82,61 @@ function stripTags(html: string): string {
     .trim()
 }
 
+const GENERIC_EP = /^(?:正片|全集|高清|超清|蓝光|标清|抢先版?|hd|bd|tc|ts|cam|web-?dl|hdtv|dvd|完整版|中字|国语|粤语|双语中?字|高清中字|hd中字|超清中字)$/i
+
+function decodeEpText(input: string): string {
+  return input
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
+}
+
+/**
+ * 50 选集标题净化：采集站给的集名经常混着 HTML、广告尾巴、URL、全角空格、
+ * 「第01集」「EP01」这类不统一编号，甚至一串网址直接顶到选集按钮上。
+ * 这里只做保守清洗：能认出来的规范成「第 N 集 / 第 N 期」，认不出来的保留原名。
+ */
+export function cleanEpisodeName(raw: string | undefined, index: number, total = 0): string {
+  let s = decodeEpText(String(raw ?? ''))
+    .replace(/[\u200b-\u200f\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // 整条就是网址 / 播放地址：别拿来当标题
+  if (!s || /^(?:https?:\/\/|www\.)/i.test(s) || /\.(?:m3u8|mp4|flv|mkv)(?:\?.*)?$/i.test(s)) {
+    return total > 1 || index > 0 ? `第 ${index + 1} 集` : '正片'
+  }
+  // 去掉采集站硬塞的尾巴：竖线/破折号后面跟着广告或域名
+  s = s.replace(/\s*[|｜]\s*(?:www\.|https?:|[^\s|｜]{0,12}(?:网|影院|影视|资源|播放|线路)).*$/i, '')
+  s = s.replace(/\s*[-—–_]\s*(?:https?:\/\/\S+|www\.\S+)$/i, '')
+  // 书名号/方括号只是包了一层，不丢内容；圆括号里是「HD」「高清」这种备注就摘掉
+  s = s.replace(/[【\[]\s*([^】\]]{1,30})\s*[】\]]/g, (_m, inner: string) => inner.trim())
+  s = s.replace(/[（(]\s*(?:超清|高清|蓝光|中字|国语|粤语|hd|bd|1080p|4k|720p)\s*[）)]/gi, '')
+  s = s.replace(/\s+/g, ' ').trim()
+  // 统一编号写法：第01集 → 第1集；第001话 → 第1话；EP.03 / E03 → 第3集
+  s = s.replace(/第\s*0*(\d+)\s*([集话話期回部篇])/g, (_m, n: string, u: string) => `第${Number(n)}${u}`)
+  s = s.replace(/^(?:ep|e)\s*[._-]?\s*0*(\d+)$/i, (_m, n: string) => `第${Number(n)}集`)
+  // 纯数字 / 前导零编号统一成「第 N 集」
+  if (/^0*\d{1,4}$/.test(s)) s = `第${Number(s)}集`
+  else if (/^0*\d{1,4}\s*[集话話期回]$/.test(s)) s = `第${parseInt(s, 10)}${s.slice(-1)}`
+  // 多集时把「正片/高清/HD」这类没信息量的占位名按顺序编号
+  if (GENERIC_EP.test(s)) {
+    if (total > 1) s = `第 ${index + 1} 集`
+    else if (/^(?:正片|全集)$/.test(s)) s = '正片'
+  }
+  // 太长的一律不是正经集名，别把按钮撑爆
+  if (s.length > 26) {
+    const m = /第\s*\d+\s*[集话話期回部篇]/.exec(s)
+    s = m ? m[0] : total > 1 || index > 0 ? `第 ${index + 1} 集` : '正片'
+  }
+  if (!s) return total > 1 || index > 0 ? `第 ${index + 1} 集` : '正片'
+  return s
+}
+
 /** 把 vod_play_from / vod_play_url 拆成线路 + 集 */
 export function parsePlayUrl(from: string | undefined, playUrl: string | undefined): PlayLine[] {
   if (!playUrl) return []
@@ -89,18 +144,23 @@ export function parsePlayUrl(from: string | undefined, playUrl: string | undefin
   const groups = playUrl.split('$$$')
   return groups
     .map((group, gi): PlayLine => {
-      const episodes: Episode[] = []
+      const rawEps: { name: string; url: string }[] = []
       for (const seg of group.split('#')) {
         if (!seg.trim()) continue
         const idx = seg.indexOf('$')
         if (idx < 0) {
-          episodes.push({ name: `第 ${episodes.length + 1} 集`, url: seg.trim() })
+          rawEps.push({ name: '', url: seg.trim() })
           continue
         }
-        const name = seg.slice(0, idx).trim() || `第 ${episodes.length + 1} 集`
+        const name = seg.slice(0, idx).trim()
         const url = seg.slice(idx + 1).trim()
-        if (url) episodes.push({ name, url })
+        if (url) rawEps.push({ name, url })
       }
+      const total = rawEps.length
+      const episodes: Episode[] = rawEps.map((ep, ei) => ({
+        name: cleanEpisodeName(ep.name, ei, total),
+        url: ep.url
+      }))
       const label = (froms[gi] ?? '').trim()
       return { name: label || `线路${gi + 1}`, episodes }
     })

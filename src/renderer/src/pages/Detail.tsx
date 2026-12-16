@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { ActorInfo, AllLineItem, Credit, DoubanComment, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
+import type { ActorInfo, AllLineItem, Credit, DoubanComment, FavoriteItem, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
+import { followHasUpdate, isFollowableType, latestEpisodeText } from '@shared/follow'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
 import { lineLabel, metaLine, tidyText } from '@/lib/format'
 import { imgCss, imgUrl } from '@/lib/img'
-import { toast, toggleFavorite, useStore } from '@/store'
+import { addFollow, removeFollow, toast, toggleFavorite, useStore } from '@/store'
 
 function starsOf(rating: number): string {
   const full = Math.round(rating / 2)
@@ -102,7 +103,30 @@ export function Detail(): JSX.Element {
   const [workBusy, setWorkBusy] = useState('')
   const detailRetriedRef = useRef(false)
   const favorites = useStore((s) => s.favorites)
+  const follows = useStore((s) => s.follows)
   const history = useStore((s) => s.history)
+  const subs = useStore((s) => s.subs)
+  const hiddenSite =
+    subs.some((s) => s.hidden && s.sites?.some((x) => x.id === siteId)) &&
+    !subs.some((s) => !s.hidden && s.enabled && s.sites?.some((x) => x.id === siteId && x.enabled))
+  const [privFavs, setPrivFavs] = useState<FavoriteItem[]>([])
+
+  useEffect(() => {
+    if (!hiddenSite) {
+      setPrivFavs([])
+      return
+    }
+    let alive = true
+    window.api.privacy
+      .favs()
+      .then((list) => {
+        if (alive) setPrivFavs(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [hiddenSite, siteId, vodId])
 
   useEffect(() => {
     let alive = true
@@ -194,7 +218,39 @@ export function Detail(): JSX.Element {
     return null
   }, [history, siteId, vodId])
 
-  const faved = favorites.some((f) => f.siteId === siteId && f.vodId === vodId)
+  const faved = hiddenSite
+    ? privFavs.some((f) => f.siteId === siteId && f.vodId === vodId)
+    : favorites.some((f) => f.siteId === siteId && f.vodId === vodId)
+
+  async function onToggleFavorite(): Promise<void> {
+    if (!detail) {
+      toast('详情还在加载，稍后再试')
+      return
+    }
+    const payload = {
+      siteId,
+      siteName: detail.siteName,
+      vodId,
+      name: detail.name,
+      pic: detail.pic,
+      remarks: detail.remarks,
+      score: detail.score
+    }
+    if (!hiddenSite) {
+      await toggleFavorite(payload)
+      return
+    }
+    try {
+      const exists = privFavs.some((f) => f.siteId === siteId && f.vodId === vodId)
+      const next = exists
+        ? await window.api.privacy.removeFav(siteId, vodId)
+        : await window.api.privacy.addFav({ ...payload, addedAt: Date.now() })
+      setPrivFavs(next)
+      toast(exists ? '已取消私藏' : '已加入私藏')
+    } catch (e) {
+      toast((e as Error).message || '操作失败')
+    }
+  }
 
   /**
    * 列表卡片点进来时把整个 vod 塞在路由 state 里：标题、海报、年份、类型都有了，
@@ -210,6 +266,40 @@ export function Detail(): JSX.Element {
   // 接口回来之前，卡片带来的那几个字段先当详情用（lines 之类补上默认值）
   const detail: VodDetail | null = payload?.detail ?? (prefill ? { ...prefill, lines: [] } : null)
   const lines = detail?.lines ?? []
+  const follow = follows.find((f) => f.siteId === siteId && f.vodId === vodId)
+  const maxEpisodes = lines.reduce((max, l) => Math.max(max, l.episodes.length), 0)
+  const followable =
+    !hiddenSite && (Boolean(follow) || isFollowableType(detail?.typeName, meta?.douban?.isTv, maxEpisodes))
+
+  async function onToggleFollow(): Promise<void> {
+    if (!detail) {
+      toast('详情还在加载，稍后再试')
+      return
+    }
+    if (follow) {
+      await removeFollow(siteId, vodId)
+      return
+    }
+    let bestIdx = Math.min(lineIndex, Math.max(0, lines.length - 1))
+    let bestCount = lines[bestIdx]?.episodes.length ?? 0
+    lines.forEach((l, i) => {
+      if (l.episodes.length > bestCount) {
+        bestCount = l.episodes.length
+        bestIdx = i
+      }
+    })
+    await addFollow({
+      siteId,
+      siteName: detail.siteName,
+      vodId,
+      name: detail.name,
+      pic: detail.pic,
+      typeName: detail.typeName,
+      remarks: detail.remarks,
+      lineIndex: bestIdx,
+      latestEpisodes: bestCount
+    })
+  }
 
   // 线路数变化（切换影片/重拉详情）时把越界的选中线路归零，避免选集取到空线路
   useEffect(() => {
@@ -578,20 +668,23 @@ export function Detail(): JSX.Element {
             <button
               type="button"
               className={`btn btn-lg${faved ? ' btn-soft' : ''}`}
-              onClick={() =>
-                void toggleFavorite({
-                  siteId,
-                  siteName: detail.siteName,
-                  vodId,
-                  name: detail.name,
-                  pic: detail.pic,
-                  remarks: detail.remarks,
-                  score: detail.score
-                })
-              }
+              onClick={() => void onToggleFavorite()}
             >
-              <Icon name="star" size={16} /> {faved ? '已收藏' : '收藏'}
+              <Icon name="star" size={16} /> {faved ? (hiddenSite ? '已私藏' : '已收藏') : hiddenSite ? '私藏' : '收藏'}
             </button>
+            {followable ? (
+              <button
+                type="button"
+                className={`btn btn-lg btn-follow${follow ? ' is-following' : ''}${
+                  follow && followHasUpdate(follow) ? ' has-update' : ''
+                }`}
+                title={follow ? '点击取消追剧' : '有新集时提醒我'}
+                onClick={() => void onToggleFollow()}
+              >
+                <Icon name={follow ? 'check' : 'bell'} size={16} />
+                {follow ? `已追剧 · ${latestEpisodeText(follow)}` : '追剧'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-lg"

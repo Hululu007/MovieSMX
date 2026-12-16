@@ -232,12 +232,16 @@ export function Local(): JSX.Element {
 
     /* 上次看到哪：离结尾不到 10 秒就当看完了，从头开始 */
     const saved = readPos(current.path)
+    let probeTimer = 0
     art.on('video:loadedmetadata', () => {
       const dur = Number(art.video.duration) || 0
       if (saved.pos > 5 && (!dur || saved.pos < dur - 10)) art.currentTime = saved.pos
       /* 有些老片子是 MPEG-4 Part 2 / HEVC 这种 Chromium 解不了的编码：
-         元数据读得到、进度条也会走，但就是没画面。等 2 秒还没有视频尺寸就说明白。 */
-      window.setTimeout(() => {
+         元数据读得到、进度条也会走，但就是没画面。等 2 秒还没有视频尺寸就说明白。
+         短集数自动切下一集时旧播放器会被销毁，定时器必须清掉，否则会误报下一集解不开。 */
+      window.clearTimeout(probeTimer)
+      probeTimer = window.setTimeout(() => {
+        if (artRef.current !== art) return
         if (art.video.videoWidth === 0 && !art.video.error) {
           setErr('这个文件只出来声音、画面解不开：多半是 MPEG-4（DivX）/ H.265 这类老编码，转成 H.264 的 mp4 再放。')
         }
@@ -290,13 +294,15 @@ export function Local(): JSX.Element {
     })
 
     return () => {
+      window.clearTimeout(probeTimer)
       art.destroy(false)
       artRef.current = null
       setArt(null)
     }
-    // current 变了才重建
+    // 只认当前文件：路由参数变化后等扫描结果把 current 换掉再重建，
+    // 否则切下一集时会先用旧文件重建一遍播放器，造成闪一下/重复起播
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.path, paramPath])
+  }, [current?.path])
 
   /* 播放列表把当前项滚进视野 */
   useEffect(() => {
@@ -360,10 +366,14 @@ export function Local(): JSX.Element {
       return next
     })
     setFolder(r.folder)
-    setIndex(r.folder.index)
     /* 正在播的就是这个文件：换到新地址接着放（进度 5 秒一存，接上差不了几秒） */
     if (f.path.toLowerCase() === (current?.path ?? '').toLowerCase()) {
+      setIndex(r.folder.index)
       navigate(`/local?p=${encodeURIComponent(dest)}`, { replace: true })
+    } else {
+      /* 改的是播放列表里的别的集：保持当前这一集继续播，别顺手跳过去 */
+      const keep = current ? r.folder.files.findIndex((x) => x.path.toLowerCase() === current.path.toLowerCase()) : -1
+      setIndex(keep >= 0 ? keep : 0)
     }
     flash('已改名')
   }
@@ -439,7 +449,7 @@ export function Local(): JSX.Element {
         </div>
 
         <div className="local-hint">
-          把视频文件拖进窗口就能播；同目录的片子会自动排成播放列表，看到哪下次接着看。
+          把视频或整个文件夹拖进窗口就能播；文件夹里的片子会自动排成播放列表，看到哪下次接着看。
         </div>
 
         {recent.length ? (

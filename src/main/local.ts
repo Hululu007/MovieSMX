@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, protocol, shell } from 'electron'
 import { createReadStream, existsSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { stat as statAsync } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import type { LocalFolder, LocalRenameResult, LocalVideo } from '@shared/types'
@@ -80,16 +81,34 @@ function pathOfRequest(rawUrl: string): string {
   }
 }
 
+async function statWithTimeout(file: string, ms: number) {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      statAsync(file),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('stat timeout')), ms)
+      })
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 export function installLocalFiles(): void {
   protocol.handle(SCHEME, async (req) => {
     const file = pathOfRequest(req.url)
-    if (!file || !existsSync(file)) return new Response('not found', { status: 404 })
+    if (!file) return new Response('not found', { status: 404 })
     let size = 0
     try {
-      const st = statSync(file)
+      // 异步 stat：NAS/网络盘响应慢时不会把主进程卡住
+      const st = await statWithTimeout(file, 15000)
       if (!st.isFile()) return new Response('not a file', { status: 400 })
       size = st.size
-    } catch {
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') return new Response('not found', { status: 404 })
+      if ((e as Error).message === 'stat timeout') return new Response('nas timeout', { status: 504 })
       return new Response('read error', { status: 500 })
     }
     const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
@@ -132,9 +151,49 @@ export function installLocalFiles(): void {
   })
 }
 
+const CN_DIGIT: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9
+}
+
+function cnNumToArabic(cn: string): number {
+  let total = 0
+  let cur = 0
+  for (const ch of cn) {
+    if (ch === '十') {
+      total += (cur || 1) * 10
+      cur = 0
+    } else if (ch === '百') {
+      total += (cur || 1) * 100
+      cur = 0
+    } else if (ch in CN_DIGIT) {
+      cur = CN_DIGIT[ch]
+    }
+  }
+  return total + cur
+}
+
+/** 「第一集 / 第十二集」也按数字排，不然 zh-CN 会按拼音排成 二、三、一 */
+function episodeKey(name: string): string {
+  return name.replace(/第([零〇一二两三四五六七八九十百]+)([集话回期季部篇])/g, (_m, cn: string, unit: string) => {
+    const n = cnNumToArabic(cn)
+    return n > 0 ? `第${String(n).padStart(3, '0')}${unit}` : _m
+  })
+}
+
 /** 名字按「自然序」排：第2集要排在第10集前面，别按字符串比 */
 function naturalCompare(a: string, b: string): number {
-  return a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' })
+  return episodeKey(a).localeCompare(episodeKey(b), 'zh-CN', { numeric: true, sensitivity: 'base' })
 }
 
 function toVideo(p: string): LocalVideo | null {

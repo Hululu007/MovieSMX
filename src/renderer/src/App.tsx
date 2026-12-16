@@ -13,9 +13,12 @@ import { Detail } from '@/pages/Detail'
 import { Douban } from '@/pages/Douban'
 import { Categories, warmCategoryFeeds } from '@/pages/Categories'
 import { Continue } from '@/pages/Continue'
+import { Follow } from '@/pages/Follow'
 import { Library } from '@/pages/Library'
 import { Live } from '@/pages/Live'
 import { Local } from '@/pages/Local'
+import { Nas } from '@/pages/Nas'
+import { Privacy } from '@/pages/Privacy'
 import { Downloads } from '@/pages/Downloads'
 import { Player } from '@/pages/Player'
 import { Search } from '@/pages/Search'
@@ -32,6 +35,11 @@ import bgSunset from '@/assets/bg-sunset.jpg'
 import bgGold from '@/assets/bg-gold.jpg'
 import bgAurora from '@/assets/bg-aurora.jpg'
 import bgSakura from '@/assets/bg-sakura.jpg'
+
+function clampNum(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(raw)
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
+}
 
 function Layout(): JSX.Element {
   const location = useLocation()
@@ -118,16 +126,40 @@ function Layout(): JSX.Element {
         }
       }
     }
-    const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
+    const blur = clampNum(settings.bgBlur, 0, 0, 30)
     // 强度 0~100 → 底图透明度：0.15~0.95，中档就有明显变化
-    const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
+    const strength = clampNum(settings.bgStrength, 100, 0, 100)
     const bgOp = (0.15 + (strength / 100) * 0.8).toFixed(3)
     root.style.setProperty('--bg-image', bgCss)
     root.style.setProperty('--bg-blur', `${blur}px`)
     root.style.setProperty('--bg-op', bgOp)
     const [kr, kg, kb] = hexToRgb(bgTh.bg)
     root.style.setProperty('--bg-key', `${kr},${kg},${kb}`)
-  }, [settings.accent, settings.bgColor, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur, settings.bgStrength])
+    // 全局亮度 0~100：50 原样，0 盖纯黑，100 盖纯白；只压背景和底图，不洗文字
+    const brightness = clampNum(settings.bgBrightness, 50, 0, 100)
+    const toneAlpha = Math.abs(brightness - 50) / 50
+    const toneRgb = brightness < 50 ? '0, 0, 0' : '255, 255, 255'
+    root.style.setProperty('--bg-tone', `rgba(${toneRgb}, ${toneAlpha.toFixed(3)})`)
+    // 全局对比度 -100~100：0 原样，-100 平掉，+100 翻倍
+    const contrast = clampNum(settings.bgContrast, 0, -100, 100)
+    root.style.setProperty('--bg-contrast', String(1 + contrast / 100))
+  }, [
+    settings.accent,
+    settings.bgColor,
+    settings.ambient,
+    settings.glass,
+    settings.bgImage,
+    settings.bgOn,
+    settings.bgBlur,
+    settings.bgStrength,
+    settings.bgBrightness,
+    settings.bgContrast
+  ])
+
+  // 点系统通知 / 托盘通知：直接进追剧页
+  useEffect(() => {
+    return window.api.follow.onOpen(() => navigate('/follow'))
+  }, [navigate])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；
@@ -153,7 +185,14 @@ function Layout(): JSX.Element {
 
   return (
     <div className={`app${bare ? ' app-player' : ''}`}>
-      {!bare && settings.bgImage && settings.bgOn !== false ? <div className="app-backdrop" aria-hidden /> : null}
+      {!bare ? (
+        <>
+          <div className="app-stage" aria-hidden>
+            {settings.bgImage && settings.bgOn !== false ? <div className="app-backdrop" /> : null}
+          </div>
+          <div className="app-tone" aria-hidden />
+        </>
+      ) : null}
       {!bare ? <Sidebar /> : null}
       <main className="app-main">
         {!bare ? <TopBar /> : null}
@@ -165,11 +204,14 @@ function Layout(): JSX.Element {
               <Route path="/" element={<Categories />} />
               <Route path="/categories" element={<Categories />} />
               <Route path="/continue" element={<Continue />} />
+              <Route path="/follow" element={<Follow />} />
               <Route path="/search" element={<Search />} />
               <Route path="/detail/:siteId/:vodId" element={<Detail />} />
               <Route path="/play/:siteId/:vodId/:line/:ep" element={<Player />} />
               <Route path="/live" element={<Live />} />
               <Route path="/local" element={<Local />} />
+              <Route path="/nas" element={<Nas />} />
+              <Route path="/privacy" element={<Privacy />} />
               <Route path="/downloads" element={<Downloads />} />
               <Route path="/library" element={<Library />} />
               <Route path="/douban" element={<Douban />} />

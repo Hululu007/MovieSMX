@@ -156,6 +156,7 @@ export function Player(): JSX.Element {
   const nameFromUrl = new URLSearchParams(useLocation().search).get('n') ?? ''
 
   const history = useStore((s) => s.history)
+  const subs = useStore((s) => s.subs)
   const settings = useStore((s) => s.settings)
   const autoNext = settings.autoNext
   const dmOn = settings.danmaku
@@ -1086,7 +1087,7 @@ export function Player(): JSX.Element {
       const now = Date.now()
       if (!force && now - lastSaveRef.current < 5000) return
       lastSaveRef.current = now
-      void recordHistory({
+      const histItem = {
         siteId,
         siteName: detail?.siteName ?? '',
         vodId,
@@ -1098,7 +1099,14 @@ export function Player(): JSX.Element {
         position: Math.floor(currentTime),
         duration: Number.isFinite(duration) ? Math.floor(duration) : 0,
         updatedAt: now
-      })
+      }
+      // 隐藏订阅只在隐私空间里出现：播放进度只记进隐私历史，不能漏到外面的「继续观看」
+      const hiddenOnly =
+        subs.some((s) => s.hidden && s.sites?.some((x) => x.id === siteId)) &&
+        !subs.some((s) => !s.hidden && s.enabled && s.sites?.some((x) => x.id === siteId && x.enabled))
+      if (!hiddenOnly) void recordHistory(histItem)
+      // 隐私空间解锁时额外存一份独立历史；没解锁主进程会直接忽略
+      void window.api.privacy.record(histItem).catch(() => undefined)
     }
 
     const mount = (url: string): void => {

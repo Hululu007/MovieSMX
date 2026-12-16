@@ -62,58 +62,40 @@ export function isHexColor(s: string): boolean {
  */
 export const BG_THEMES: BgThemeDef[] = [
   {
-    name: '炭灰',
-    color: '#2c313a',
-    bg: '#2c313a',
-    bg2: '#373d48',
-    bg3: '#434a57',
-    side: '#252a32',
-    glowMul: 0.5
+    name: '纯黑',
+    color: '#000000',
+    bg: '#000000',
+    bg2: '#141414',
+    bg3: '#202020',
+    side: '#000000',
+    glowMul: 0
   },
   {
-    name: '海蓝',
-    color: '#244a80',
-    bg: '#244a80',
-    bg2: '#2e5b9a',
-    bg3: '#396db5',
-    side: '#1e3f6e',
-    glowMul: 1
+    name: '灰',
+    color: '#6b7280',
+    bg: '#6b7280',
+    bg2: '#7b8494',
+    bg3: '#8c95a5',
+    side: '#5b6270',
+    glowMul: 0.4
   },
   {
-    name: '松绿',
-    color: '#245c46',
-    bg: '#245c46',
-    bg2: '#2e7056',
-    bg3: '#388469',
-    side: '#1e4e3b',
+    name: '深蓝',
+    color: '#1e3a8a',
+    bg: '#1e3a8a',
+    bg2: '#2649a5',
+    bg3: '#2f59c1',
+    side: '#162d6d',
     glowMul: 0.8
   },
   {
-    name: '酒红',
-    color: '#6b2337',
-    bg: '#6b2337',
-    bg2: '#812c44',
-    bg3: '#973652',
-    side: '#5c1d30',
-    glowMul: 0.8
-  },
-  {
-    name: '星紫',
-    color: '#463178',
-    bg: '#463178',
-    bg2: '#553d91',
-    bg3: '#6549ab',
-    side: '#3c2a68',
-    glowMul: 0.8
-  },
-  {
-    name: '浅色',
-    color: '#e9edf3',
-    bg: '#e9edf3',
-    bg2: '#ffffff',
-    bg3: '#dde3ec',
+    name: '白',
+    color: '#ffffff',
+    bg: '#ffffff',
+    bg2: '#f3f4f6',
+    bg3: '#e5e7eb',
     side: '#ffffff',
-    glowMul: 0.4,
+    glowMul: 0,
     light: true
   }
 ]

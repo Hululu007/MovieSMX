@@ -27,7 +27,12 @@ const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
   { key: 'sakura', label: '樱粉', src: bgSakura }
 ]
 
-/** 个性化：背景色 + 主题色合并成一栏，圆点下不配文字；另有内置/本地底图。 */
+function clampNum(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(raw)
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
+}
+
+/** 个性化：背景色 + 主题色 / 内置底图 / 显示强度与全局亮度、对比度 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
@@ -37,16 +42,13 @@ export function LookPanel(): JSX.Element {
   const bgActive = BG_THEMES.some((t) => t.color.toLowerCase() === bgColor.toLowerCase())
   const accentActive = THEMES.some((t) => t.v.toLowerCase() === theme.v.toLowerCase())
   const [picking, setPicking] = useState(false)
-  const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
-  const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
+  const blur = clampNum(settings.bgBlur, 0, 0, 30)
+  const strength = clampNum(settings.bgStrength, 100, 0, 100)
+  const brightness = clampNum(settings.bgBrightness, 50, 0, 100)
+  const contrast = clampNum(settings.bgContrast, 0, -100, 100)
   const bgImage = settings.bgImage || ''
   const bgOn = settings.bgOn !== false
   const isBuiltin = BUILTIN_BGS.some((b) => b.key === bgImage)
-  const bgName = isBuiltin
-    ? BUILTIN_BGS.find((b) => b.key === bgImage)?.label || ''
-    : bgImage
-      ? bgImage.split(/[\\/]/).pop() || bgImage
-      : ''
 
   async function chooseBg(): Promise<void> {
     if (picking) return
@@ -61,7 +63,7 @@ export function LookPanel(): JSX.Element {
 
   return (
     <div className="panel look-panel">
-      <div className="kv kv-col">
+      <div className="look-section">
         <div className="look-color-line">
           <div className="look-color-group">
             <span className="kv-key">背景色</span>
@@ -89,10 +91,7 @@ export function LookPanel(): JSX.Element {
                 value={isHexColor(bgColor) ? bgColor : '#0a1122'}
                 onChange={(e) => updateSettings({ bgColor: e.target.value.toLowerCase() })}
               />
-              <span
-                className={`theme-pick-swatch${bgActive ? '' : ' on'}`}
-                style={{ background: bgTheme.color }}
-              />
+              <span className={`theme-pick-swatch mosaic${!bgActive ? ' on' : ''}`} aria-hidden />
             </label>
           </div>
 
@@ -131,24 +130,9 @@ export function LookPanel(): JSX.Element {
         </div>
       </div>
 
-      <div className="kv kv-col">
-        <div className="kv-key">背景底图</div>
-        <div className="kv-value">
-          <div className="bg-builtin-row">
-            {BUILTIN_BGS.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                className={`bg-builtin-thumb${bgImage === b.key ? ' on' : ''}`}
-                title={`内置底图：${b.label}`}
-                aria-pressed={bgImage === b.key}
-                onClick={() => updateSettings({ bgImage: b.key, bgOn: true })}
-              >
-                <img src={b.src} alt={b.label} />
-                <span>{b.label}</span>
-              </button>
-            ))}
-          </div>
+      <div className="look-section">
+        <div className="look-section-head">
+          <span className="kv-key">背景底图</span>
           <div className="bg-pick-row">
             <button type="button" className="btn btn-sm" disabled={picking} onClick={() => void chooseBg()}>
               <Icon name="file" size={13} /> {bgImage && !isBuiltin ? '更换图片' : '选择图片'}
@@ -176,9 +160,38 @@ export function LookPanel(): JSX.Element {
                 清除
               </button>
             ) : null}
-            <span className="bg-pick-name muted" title={bgName || '还没选底图'}>
-              {bgName || '未设置'}
-            </span>
+          </div>
+        </div>
+        <div className="bg-builtin-row">
+          {BUILTIN_BGS.map((b) => (
+            <button
+              key={b.key}
+              type="button"
+              className={`bg-builtin-thumb${bgImage === b.key ? ' on' : ''}`}
+              title={`内置底图：${b.label}`}
+              aria-pressed={bgImage === b.key}
+              onClick={() => updateSettings({ bgImage: b.key, bgOn: true })}
+            >
+              <img src={b.src} alt={b.label} />
+              <span>{b.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="look-sliders">
+          <div className="bg-blur-row">
+            <span className="bg-blur-label">显示强度</span>
+            <input
+              type="range"
+              className="bg-blur-range"
+              aria-label="背景底图显示强度"
+              min={0}
+              max={100}
+              step={5}
+              value={strength}
+              disabled={!bgImage || !bgOn}
+              onChange={(e) => updateSettings({ bgStrength: Number(e.target.value) })}
+            />
+            <span className="bg-blur-val">{strength}%</span>
           </div>
           <div className="bg-blur-row">
             <span className="bg-blur-label">背景模糊</span>
@@ -195,22 +208,42 @@ export function LookPanel(): JSX.Element {
             />
             <span className="bg-blur-val">{blur}px</span>
           </div>
+        </div>
+      </div>
+
+      <div className="look-section">
+        <div className="look-section-head">
+          <span className="kv-key">全局画面</span>
+        </div>
+        <div className="look-sliders">
           <div className="bg-blur-row">
-            <span className="bg-blur-label">显示强度</span>
+            <span className="bg-blur-label">全局亮度</span>
             <input
               type="range"
               className="bg-blur-range"
-              aria-label="背景底图显示强度"
+              aria-label="全局亮度"
               min={0}
               max={100}
-              step={5}
-              value={strength}
-              disabled={!bgImage || !bgOn}
-              onChange={(e) => updateSettings({ bgStrength: Number(e.target.value) })}
+              step={1}
+              value={brightness}
+              onChange={(e) => updateSettings({ bgBrightness: Number(e.target.value) })}
             />
-            <span className="bg-blur-val">{strength}%</span>
+            <span className="bg-blur-val">{brightness}%</span>
           </div>
-          <span className="muted kv-hint">内置十张直接点选，或选本地图片；强度越大底图越明显；开关只隐藏不删除。</span>
+          <div className="bg-blur-row">
+            <span className="bg-blur-label">全局对比度</span>
+            <input
+              type="range"
+              className="bg-blur-range"
+              aria-label="全局对比度"
+              min={-100}
+              max={100}
+              step={1}
+              value={contrast}
+              onChange={(e) => updateSettings({ bgContrast: Number(e.target.value) })}
+            />
+            <span className="bg-blur-val">{contrast > 0 ? `+${contrast}` : contrast}</span>
+          </div>
         </div>
       </div>
     </div>

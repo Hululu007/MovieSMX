@@ -1,6 +1,7 @@
 import type {
   AiChatResult,
   AiConfig,
+  AiConfigPatch,
   AiTurn,
   ApkBundle,
   AppInfo,
@@ -15,6 +16,9 @@ import type {
   Credit,
   DoubanInterestPage,
   FavoriteItem,
+  FollowCheckResult,
+  FollowInput,
+  FollowItem,
   FfState,
   FilmMeta,
   HistoryGroup,
@@ -25,7 +29,14 @@ import type {
   LiveGroup,
   LocalFolder,
   LocalRenameResult,
+  NasBrowseResult,
+  NasSource,
+  NasSourceInput,
+  P2POffer,
+  P2PPeer,
+  P2PReceiveResult,
   PlayPayload,
+  PrivacyStatus,
   RatingHint,
   ReleaseList,
   ReleaseRepo,
@@ -65,8 +76,35 @@ declare global {
         add: (url: string, name?: string) => Promise<Subscription>
         remove: (id: string) => Promise<Subscription[]>
         toggle: (id: string, enabled: boolean) => Promise<Subscription[]>
+        hide: (id: string, hidden: boolean) => Promise<Subscription[]>
         sync: (id: string) => Promise<Subscription>
         syncAll: () => Promise<Subscription[]>
+      }
+      nas: {
+        list: () => Promise<NasSource[]>
+        save: (input: NasSourceInput) => Promise<NasSource>
+        remove: (id: string) => Promise<NasSource[]>
+        test: (input: NasSourceInput) => Promise<{ ok: boolean; error?: string }>
+        browse: (id: string, folder?: string) => Promise<NasBrowseResult>
+        shares: (host: string) => Promise<{ ok: boolean; shares: { name: string; comment?: string }[]; error?: string }>
+      }
+      privacy: {
+        status: () => Promise<PrivacyStatus>
+        setPin: (pin: string, currentPin?: string) => Promise<{ ok: boolean; error?: string }>
+        unlock: (pin: string) => Promise<{ ok: boolean; error?: string }>
+        lock: () => Promise<boolean>
+        favs: () => Promise<FavoriteItem[]>
+        addFav: (item: FavoriteItem) => Promise<FavoriteItem[]>
+        removeFav: (siteId: string, vodId: string) => Promise<FavoriteItem[]>
+        history: () => Promise<HistoryItem[]>
+        record: (item: HistoryItem) => Promise<HistoryItem[]>
+        search: (wd: string) => Promise<VodBundle[]>
+      }
+      p2p: {
+        offer: () => Promise<P2POffer>
+        status: () => Promise<{ active: boolean; code?: string; expiresAt?: number; remaining?: number; files?: { id: string; name: string; size: number }[] }>
+        resolve: (code: string) => Promise<P2PPeer>
+        receive: (code: string, ids?: string[]) => Promise<P2PReceiveResult>
       }
       home: () => Promise<HomeSection[]>
       homeCached: () => Promise<HomeSection[]>
@@ -125,6 +163,17 @@ declare global {
         addFavorite: (item: FavoriteItem) => Promise<FavoriteItem[]>
         removeFavorite: (siteId: string, vodId: string) => Promise<FavoriteItem[]>
       }
+      /** 追剧：列表 / 添加 / 移除 / 暂停提醒 / 检查更新 */
+      follow: {
+        list: () => Promise<FollowItem[]>
+        add: (input: FollowInput) => Promise<FollowItem[]>
+        remove: (siteId: string, vodId: string) => Promise<FollowItem[]>
+        setPaused: (siteId: string, vodId: string, paused: boolean) => Promise<FollowItem[]>
+        check: () => Promise<FollowCheckResult>
+        testNotify: () => Promise<boolean>
+        onChange: (fn: () => void) => () => void
+        onOpen: (fn: () => void) => () => void
+      }
       live: (refresh?: boolean) => Promise<LiveGroup[]>
       liveSpeed: (urls: string[]) => Promise<import('@shared/types').LiveSpeedItem[]>
       liveImport: () => Promise<{ ok: boolean; added: number; groups: number; channels: number; errors?: string[] }>
@@ -177,10 +226,10 @@ declare global {
         remove: () => Promise<FfState>
         onProgress: (fn: (s: FfState) => void) => () => void
       }
-      /** AI 搜剧：配置 / 模型列表 / 一轮对话 */
+      /** AI 找片：配置 / 模型列表 / 一轮对话（BYOK 多模型） */
       ai: {
         config: () => Promise<AiConfig>
-        setConfig: (patch: { baseUrl?: string; model?: string; apiKey?: string }) => Promise<AiConfig>
+        setConfig: (patch: AiConfigPatch) => Promise<AiConfig>
         models: () => Promise<{ ok: boolean; models: string[]; error?: string }>
         chat: (payload: { messages: AiTurn[]; tools?: unknown[] }) => Promise<AiChatResult>
       }

@@ -39,46 +39,49 @@ export function WinBar(): JSX.Element {
   }, [lookOpen])
 
   return (
-    <div className="win-bar">
-      <div className="look-wrap" ref={lookRef}>
+    <>
+      {lookOpen ? <div className="look-mask" aria-hidden onMouseDown={() => setLookOpen(false)} /> : null}
+      <div className="win-bar">
+        <div className="look-wrap" ref={lookRef}>
+          <button
+            type="button"
+            className={`win-btn pin look${lookOpen ? ' on' : ''}`}
+            title="个性化（背景 / 底图 / 亮度）"
+            aria-expanded={lookOpen}
+            onClick={() => setLookOpen((v) => !v)}
+          >
+            <Icon name="shirt" size={14} />
+          </button>
+          {lookOpen ? (
+            <div className="look-pop">
+              <div className="look-pop-title">个性化</div>
+              <LookPanel />
+            </div>
+          ) : null}
+        </div>
         <button
           type="button"
-          className={`win-btn pin look${lookOpen ? ' on' : ''}`}
-          title="个性化（主题色 / 氛围光 / 毛玻璃）"
-          aria-expanded={lookOpen}
-          onClick={() => setLookOpen((v) => !v)}
+          className={`win-btn pin${pinned ? ' on' : ''}`}
+          title={pinned ? '取消置顶' : '置顶窗口（一直在最前面）'}
+          onClick={() => void window.api.win.pin().then(setPinned)}
         >
-          <Icon name="shirt" size={14} />
+          <Icon name="pin" size={14} />
         </button>
-        {lookOpen ? (
-          <div className="look-pop">
-            <div className="look-pop-title">个性化</div>
-            <LookPanel />
-          </div>
-        ) : null}
+        <button type="button" className="win-btn" title="最小化" onClick={() => void window.api.win.min()}>
+          <Icon name="window-min" size={14} />
+        </button>
+        <button
+          type="button"
+          className="win-btn"
+          title={maxed ? '还原' : '最大化'}
+          onClick={() => void window.api.win.max()}
+        >
+          <Icon name={maxed ? 'restore' : 'max'} size={13} />
+        </button>
+        <button type="button" className="win-btn close" title="关闭" onClick={() => void window.api.win.close()}>
+          <Icon name="window-close" size={14} />
+        </button>
       </div>
-      <button
-        type="button"
-        className={`win-btn pin${pinned ? ' on' : ''}`}
-        title={pinned ? '取消置顶' : '置顶窗口（一直在最前面）'}
-        onClick={() => void window.api.win.pin().then(setPinned)}
-      >
-        <Icon name="pin" size={14} />
-      </button>
-      <button type="button" className="win-btn" title="最小化" onClick={() => void window.api.win.min()}>
-        <Icon name="window-min" size={14} />
-      </button>
-      <button
-        type="button"
-        className="win-btn"
-        title={maxed ? '还原' : '最大化'}
-        onClick={() => void window.api.win.max()}
-      >
-        <Icon name={maxed ? 'restore' : 'max'} size={13} />
-      </button>
-      <button type="button" className="win-btn close" title="关闭" onClick={() => void window.api.win.close()}>
-        <Icon name="window-close" size={14} />
-      </button>
-    </div>
+    </>
   )
 }

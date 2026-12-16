@@ -2,13 +2,16 @@ import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } from 'ele
 import { mkdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { IPC } from '@shared/types'
-import type { NowPlaying, TrayCommand } from '@shared/types'
+import type { FollowItem, NowPlaying, TrayCommand } from '@shared/types'
+import { latestEpisodeText } from '@shared/follow'
 import { registerIpc, isPlayMode } from './ipc'
 import { installImageCache, registerImageScheme } from './covers'
 import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
+import { installNasProtocol, registerNasScheme } from './nas'
 import { dlState, initDownloads, setDlPush } from './downloads'
 import { ensureDanmakuService } from './danmakuService'
-import { getSettings, migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from './service'
+import { checkFollows, getSettings, listFollows, migrateOnce, repairLocalSubs, seedPreset, setFollowPush, warmFeeds } from './service'
+import { notifyFollow, setFollowOpenHandler } from './followNotify'
 import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
 import { JsonFile } from './store'
@@ -22,6 +25,8 @@ let quitting = false
 registerImageScheme()
 // 本地视频协议（拖进来的 mp4 走它播放，自带 Range 支持）
 registerLocalScheme()
+// NAS 远程媒体代理协议（WebDAV / Emby / Jellyfin / Plex）
+registerNasScheme()
 
 /**
  * 缓存和单实例锁都放进自己的 data\profile，
@@ -198,6 +203,51 @@ function fileArgOf(argv: string[]): string {
   return ''
 }
 
+let followLastCheck = 0
+let followRunning: Promise<void> | null = null
+
+function showFollowNotifications(items: FollowItem[]): void {
+  if (!items.length) return
+  if (items.length === 1) {
+    const it = items[0] as FollowItem
+    const seen = Number(it.seenEpisodes) || 0
+    notifyFollow(
+      `《${it.name}》有更新`,
+      `${latestEpisodeText(it)}${seen > 0 ? ` · 你看到第 ${seen} 集` : ' · 点击去看看'}`
+    )
+    return
+  }
+  const names = items.slice(0, 3).map((it) => `《${it.name}》${latestEpisodeText(it)}`).join('、')
+  const more = items.length > 3 ? ` 等 ${items.length} 部` : ''
+  notifyFollow(`追剧更新 · ${items.length} 部`, `${names}${more}`)
+}
+
+/**
+ * 追剧更新检查：软件启动、回到前台、以及运行期间按设置的间隔各查一次。
+ * 只在软件开着的时候跑；关闭 / 退出后不会在后台常驻检查。
+ */
+async function autoFollowCheck(mode: 'startup' | 'focus' | 'timer'): Promise<void> {
+  const st = getSettings()
+  if (st.followNotify === false) return
+  if (!listFollows().length) return
+  const now = Date.now()
+  const gap = mode === 'startup' ? 0 : mode === 'focus' ? 60_000 : Math.max(5, Number(st.followMins ?? 30)) * 60_000
+  if (now - followLastCheck < gap) return
+  if (followRunning) return followRunning
+  followLastCheck = now
+  followRunning = (async () => {
+    try {
+      const r = await checkFollows(true)
+      if (r.notifyItems?.length) showFollowNotifications(r.notifyItems)
+    } catch {
+      /* 单个失败不影响软件 */
+    } finally {
+      followRunning = null
+    }
+  })()
+  return followRunning
+}
+
 function createWindow(): void {
   // 上次的位置和大小；屏幕拔掉/分辨率变了就退回默认，别开到屏幕外
   const saved = winState().get()
@@ -259,6 +309,9 @@ function createWindow(): void {
   }
   win.on('resize', laterSave)
   win.on('move', laterSave)
+  win.on('focus', () => {
+    void autoFollowCheck('focus')
+  })
   /* 最小化就收到托盘（设置里开），任务栏别留个占位 */
   win.on('minimize', () => {
     if (getSettings().trayMin === true) hideToTray()
@@ -356,6 +409,7 @@ if (!gotLock) {
     app.setAppUserModelId('com.smx.moviesmx')
     installImageCache()
     installLocalFiles()
+    installNasProtocol()
     migrateOnce()
     repairLocalSubs()
     seedPreset()
@@ -375,6 +429,17 @@ if (!gotLock) {
       if (!win || win.isDestroyed()) return
       win.webContents.send(IPC.syncDone, lastSync())
     })
+    // 追剧：任何地方改了追剧数据都推给界面刷新
+    setFollowPush(() => {
+      if (!win || win.isDestroyed()) return
+      win.webContents.send(IPC.followChanged)
+    })
+    setFollowOpenHandler(() => {
+      showWindow()
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.followOpen)
+    })
+    setTimeout(() => void autoFollowCheck('startup'), 6000)
+    setInterval(() => void autoFollowCheck('timer'), 30_000)
     const autoSync = (): void => {
       const st = getSettings()
       if (st.syncOn !== true) return

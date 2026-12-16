@@ -39,15 +39,15 @@ const ENTITY: Record<string, string> = {
   '&nbsp;': ' '
 }
 
-function decodeEntities(text: string): string {
-  let out = text.replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
+function decodeEntities(text: string | null | undefined): string {
+  let out = String(text ?? '').replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
   out = out.replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
   out = out.replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (m) => ENTITY[m] ?? m)
   return out
 }
 
 /** 详情页简介经常是一坨空白分隔的段落，收拾一下 */
-export function tidyText(text: string): string {
+export function tidyText(text: string | null | undefined): string {
   return decodeEntities(text)
     .replace(/<[^>]+>/g, '')
     .replace(/\r/g, '')

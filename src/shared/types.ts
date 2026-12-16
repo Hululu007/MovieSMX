@@ -19,6 +19,8 @@ export interface Subscription {
   /** 远程 URL 或本地绝对路径 */
   url: string
   enabled: boolean
+  /** D37 隐私空间：隐藏订阅只在解锁隐私空间后参与搜索和浏览 */
+  hidden?: boolean
   sites: Site[]
   live: { name: string; url: string }[]
   syncedAt?: number
@@ -197,6 +199,60 @@ export interface FavoriteItem {
   remarks: string
   score: string
   addedAt: number
+}
+
+/** 追剧记录：一部剧一条，只记剧集 / 动漫 / 综艺，不放电影 */
+export interface FollowItem {
+  siteId: string
+  siteName: string
+  vodId: string
+  name: string
+  pic: string
+  typeName?: string
+  /** 片源备注，如「更新至 13 集」 */
+  remarks?: string
+  /** 最新一集所在线路（选集最多的那条） */
+  lineIndex: number
+  /** 该线路当前可播的集数 */
+  lineEpisodes: number
+  /** 片源最新集数（选集数量和备注取大） */
+  latestEpisodes: number
+  /** 加入时 / 上次看到最新时的基线集数；latest > baseline 就是有更新 */
+  baselineEpisodes: number
+  /** 播放历史看到第几集（1 起，0 = 还没看） */
+  seenEpisodes: number
+  /** 上次通知到第几集，同一集只提醒一次 */
+  lastNotifiedEpisodes: number
+  /** 单部暂停提醒 */
+  paused: boolean
+  /** 最近一次检查失败的原因，成功后清空 */
+  lastError?: string
+  addedAt: number
+  updatedAt: number
+  checkedAt?: number
+}
+
+export interface FollowInput {
+  siteId: string
+  siteName?: string
+  vodId: string
+  name: string
+  pic?: string
+  typeName?: string
+  remarks?: string
+  lineIndex?: number
+  latestEpisodes?: number
+}
+
+export interface FollowCheckResult {
+  ok: boolean
+  items: FollowItem[]
+  updated: number
+  errors: number
+  checkedAt: number
+  /** 主进程定时检查时，需要弹系统通知的条目（手动检查为空） */
+  notifyItems?: FollowItem[]
+  error?: string
 }
 
 export interface LiveChannel {
@@ -379,8 +435,16 @@ export interface AppSettings {
   bgOn?: boolean
   /** 背景底图模糊值（px，0~30） */
   bgBlur?: number
-  /** 背景底图显示强度 0~100，越大底图越明显（默认 45） */
+  /** 背景底图显示强度 0~100，越大底图越明显（默认 100） */
   bgStrength?: number
+  /** 全局亮度 0~100：0 纯黑，50 原样，100 纯白（同时作用于壁纸与背景色） */
+  bgBrightness?: number
+  /** 全局对比度 -100~100：0 原样，-100 最平，+100 最强 */
+  bgContrast?: number
+  /** 追剧提醒总开关（默认开） */
+  followNotify?: boolean
+  /** 追剧检查间隔（分钟），默认 30 */
+  followMins?: number
   /** 底图关键色：black=深色罩 white=浅色罩，决定整体背景倾向（默认 black） */
   bgKey?: 'black' | 'white'
 }
@@ -662,15 +726,129 @@ export interface FfState {
   error?: string
 }
 
-/* --------------------------------------------------------------- AI 搜剧 */
+/* --------------------------------------------------------------- D5 NAS 片库 */
 
-/** AI 搜剧的接口配置：key 只在主进程里，界面只知道有没有配 */
-export interface AiConfig {
+export type NasKind = 'smb' | 'webdav' | 'emby' | 'jellyfin' | 'plex'
+
+export interface NasSource {
+  id: string
+  kind: NasKind
+  name: string
+  host?: string
+  share?: string
+  path?: string
+  url?: string
+  username?: string
+  hasSecret: boolean
+  connected?: boolean
+  lastError?: string
+  updatedAt?: number
+}
+
+export interface NasSourceInput {
+  id?: string
+  kind: NasKind
+  name?: string
+  host?: string
+  share?: string
+  path?: string
+  url?: string
+  username?: string
+  password?: string
+  token?: string
+}
+
+export interface NasEntry {
+  id: string
+  name: string
+  type: 'folder' | 'video'
+  url?: string
+  size?: number
+  mtime?: number
+}
+
+export interface NasBrowseResult {
+  ok: boolean
+  entries: NasEntry[]
+  error?: string
+  title?: string
+}
+
+/* --------------------------------------------------------------- D37 隐私空间 */
+
+export interface PrivacyStatus {
+  hasPin: boolean
+  unlocked: boolean
+  favorites: number
+  history: number
+  hiddenSubs: number
+}
+
+/* --------------------------------------------------------------- D36 局域网互传 */
+
+export interface P2PFile {
+  id: string
+  name: string
+  size: number
+}
+
+export interface P2POffer {
+  ok: boolean
+  code?: string
+  expiresAt?: number
+  files?: P2PFile[]
+  port?: number
+  error?: string
+}
+
+export interface P2PPeer {
+  ok: boolean
+  name?: string
+  files?: P2PFile[]
+  error?: string
+}
+
+export interface P2PReceiveResult {
+  ok: boolean
+  saved?: string[]
+  error?: string
+}
+
+/* --------------------------------------------------------------- AI 找片 */
+
+/** 一个已保存的 AI 服务商配置（BYOK 多模型） */
+export interface AiProfile {
+  id: string
+  name: string
   baseUrl: string
   model: string
   hasKey: boolean
   /** 已保存的 key 脱敏后的样子，方便确认没填错 */
   keyHint?: string
+  active?: boolean
+}
+
+/** AI 找片的接口配置：key 只在主进程里，界面只知道有没有配 */
+export interface AiConfig {
+  baseUrl: string
+  model: string
+  hasKey: boolean
+  keyHint?: string
+  activeId?: string
+  profiles?: AiProfile[]
+}
+
+export interface AiConfigPatch {
+  /** 传 id 编辑指定配置；不传则改当前激活的 */
+  id?: string
+  /** true 表示新建一条配置 */
+  add?: boolean
+  name?: string
+  baseUrl?: string
+  model?: string
+  apiKey?: string
+  activeId?: string
+  remove?: boolean
 }
 
 /** 模型返回的一次工具调用 */
@@ -753,6 +931,15 @@ export const IPC = {
   favList: 'library:favs',
   favAdd: 'library:fav-add',
   favRemove: 'library:fav-remove',
+  /** 追剧：列表 / 添加 / 移除 / 暂停提醒 / 检查更新 / 推送变更 / 通知点击打开页面 */
+  followList: 'follow:list',
+  followAdd: 'follow:add',
+  followRemove: 'follow:remove',
+  followPause: 'follow:pause',
+  followCheck: 'follow:check',
+  followChanged: 'follow:changed',
+  followOpen: 'follow:open',
+  followTestNotify: 'follow:test-notify',
   live: 'live:load',
   liveRefresh: 'live:refresh',
   winMin: 'win:min',
@@ -830,5 +1017,30 @@ export const IPC = {
   /** 封面后台预取（先落内存/磁盘缓存，切页不断流） */
   coverPrefetch: 'cover:prefetch',
   /** 个性化：选本地图片当软件底图 */
-  pickBgImage: 'app:pick-bg-image'
+  pickBgImage: 'app:pick-bg-image',
+  /** D5 NAS：列表 / 保存 / 删除 / 测试 / 浏览 */
+  nasList: 'nas:list',
+  nasSave: 'nas:save',
+  nasRemove: 'nas:remove',
+  nasTest: 'nas:test',
+  nasBrowse: 'nas:browse',
+  nasShares: 'nas:shares',
+  /** D37 隐私空间：状态 / 设置密码 / 解锁 / 上锁 / 收藏 / 历史 / 隐藏订阅搜索 */
+  privacyStatus: 'privacy:status',
+  privacySetPin: 'privacy:set-pin',
+  privacyUnlock: 'privacy:unlock',
+  privacyLock: 'privacy:lock',
+  privacyFavs: 'privacy:favs',
+  privacyFavAdd: 'privacy:fav-add',
+  privacyFavRemove: 'privacy:fav-remove',
+  privacyHistory: 'privacy:history',
+  privacyRecord: 'privacy:record',
+  privacySearch: 'privacy:search',
+  /** 订阅隐私标记 */
+  subsHide: 'subs:hide',
+  /** D36 局域网 P2P：生成接收码 / 查询对方 / 接收文件 */
+  p2pOffer: 'p2p:offer',
+  p2pResolve: 'p2p:resolve',
+  p2pReceive: 'p2p:receive',
+  p2pStatus: 'p2p:status'
 } as const

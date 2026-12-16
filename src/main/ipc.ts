@@ -2,11 +2,14 @@ import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electr
 import { readFileSync } from 'node:fs'
 import { IPC } from '@shared/types'
 import type {
+  AiConfigPatch,
   AiTurn,
   AppSettings,
   CatKey,
   FavoriteItem,
+  FollowInput,
   HistoryItem,
+  NasSourceInput,
   UpdateInfo,
   ReleaseRepo,
   DlRequest
@@ -49,6 +52,9 @@ import {
 import { ffInstall, ffRemove, ffState } from './ffmpeg'
 import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
 import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
+import { browseNas, listNas, listSmbShares, removeNas, saveNas, testNas } from './nas'
+import { createP2POffer, p2pStatus, receiveP2PFiles, resolveP2PCode } from './p2p'
+import { notifyFollow } from './followNotify'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -209,6 +215,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.subsAdd, (_e, url: string, name?: string) => svc.addSub(url, name))
   ipcMain.handle(IPC.subsRemove, (_e, id: string) => svc.removeSub(id))
   ipcMain.handle(IPC.subsToggle, (_e, id: string, enabled: boolean) => svc.toggleSub(id, enabled))
+  ipcMain.handle(IPC.subsHide, (_e, id: string, hidden: boolean) => svc.setSubHidden(id, Boolean(hidden)))
   ipcMain.handle(IPC.subsSync, (_e, id: string) => svc.syncSub(id))
   ipcMain.handle(IPC.subsSyncAll, () => svc.syncAll())
 
@@ -285,6 +292,20 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.favList, () => svc.favorites())
   ipcMain.handle(IPC.favAdd, (_e, item: FavoriteItem) => svc.addFavorite(item))
   ipcMain.handle(IPC.favRemove, (_e, siteId: string, vodId: string) => svc.removeFavorite(siteId, vodId))
+
+  // ---- 追剧
+  ipcMain.handle(IPC.followList, () => svc.listFollows())
+  ipcMain.handle(IPC.followAdd, (_e, input: FollowInput) => svc.addFollow(input ?? ({} as FollowInput)))
+  ipcMain.handle(IPC.followRemove, (_e, siteId: string, vodId: string) =>
+    svc.removeFollow(String(siteId ?? ''), String(vodId ?? ''))
+  )
+  ipcMain.handle(IPC.followPause, (_e, siteId: string, vodId: string, paused: boolean) =>
+    svc.setFollowPaused(String(siteId ?? ''), String(vodId ?? ''), paused === true)
+  )
+  ipcMain.handle(IPC.followCheck, () => svc.checkFollows(false))
+  ipcMain.handle(IPC.followTestNotify, () =>
+    notifyFollow('MovieSMX 追剧提醒', '这是一条测试通知，追的剧更新后会这样提醒你。')
+  )
 
   // ---- 直播
   ipcMain.handle(IPC.live, (_e, refresh?: boolean) => svc.live(Boolean(refresh)))
@@ -407,11 +428,9 @@ export function registerIpc(win: BrowserWindow): void {
     return true
   })
 
-  // ---- AI 搜剧：key 只在主进程，渲染层只拿到「有没有配」
+  // ---- AI 找片：key 只在主进程，渲染层只拿到「有没有配」和多套配置摘要
   ipcMain.handle(IPC.aiConfig, () => getAiConfig())
-  ipcMain.handle(IPC.aiConfigSet, (_e, patch: { baseUrl?: string; model?: string; apiKey?: string }) =>
-    setAiConfig(patch ?? {})
-  )
+  ipcMain.handle(IPC.aiConfigSet, (_e, patch: AiConfigPatch) => setAiConfig(patch ?? {}))
   ipcMain.handle(IPC.aiModels, () => aiModels())
   ipcMain.handle(IPC.aiChat, (_e, payload: { messages: AiTurn[]; tools?: unknown[] }) =>
     aiChat(payload ?? { messages: [] })
@@ -429,4 +448,35 @@ export function registerIpc(win: BrowserWindow): void {
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }
     return setSyncDir(r.filePaths[0])
   })
+
+  // ---- D5 NAS 片库
+  ipcMain.handle(IPC.nasList, () => listNas())
+  ipcMain.handle(IPC.nasSave, (_e, input: NasSourceInput) => saveNas(input ?? ({} as NasSourceInput)))
+  ipcMain.handle(IPC.nasRemove, (_e, id: string) => removeNas(String(id ?? '')))
+  ipcMain.handle(IPC.nasTest, (_e, input: NasSourceInput) => testNas(input ?? ({} as NasSourceInput)))
+  ipcMain.handle(IPC.nasBrowse, (_e, id: string, folder?: string) => browseNas(String(id ?? ''), String(folder ?? '')))
+  ipcMain.handle(IPC.nasShares, (_e, host: string) => listSmbShares(String(host ?? '')))
+
+  // ---- D37 隐私空间
+  ipcMain.handle(IPC.privacyStatus, () => svc.privacyStatus())
+  ipcMain.handle(IPC.privacySetPin, (_e, pin: string, currentPin?: string) => svc.privacySetPin(pin, currentPin))
+  ipcMain.handle(IPC.privacyUnlock, (_e, pin: string) => svc.privacyUnlock(pin))
+  ipcMain.handle(IPC.privacyLock, () => {
+    svc.privacyLock()
+    return true
+  })
+  ipcMain.handle(IPC.privacyFavs, () => svc.privacyFavorites())
+  ipcMain.handle(IPC.privacyFavAdd, (_e, item: FavoriteItem) => svc.privacyAddFavorite(item))
+  ipcMain.handle(IPC.privacyFavRemove, (_e, siteId: string, vodId: string) => svc.privacyRemoveFavorite(siteId, vodId))
+  ipcMain.handle(IPC.privacyHistory, () => svc.privacyHistory())
+  ipcMain.handle(IPC.privacyRecord, (_e, item: HistoryItem) => svc.privacyRecordHistory(item))
+  ipcMain.handle(IPC.privacySearch, (_e, wd: string) => svc.privacySearch(String(wd ?? '')))
+
+  // ---- D36 局域网互传（5 分钟接收码）
+  ipcMain.handle(IPC.p2pOffer, () => createP2POffer())
+  ipcMain.handle(IPC.p2pStatus, () => p2pStatus())
+  ipcMain.handle(IPC.p2pResolve, (_e, code: string) => resolveP2PCode(String(code ?? '')))
+  ipcMain.handle(IPC.p2pReceive, (_e, code: string, ids?: string[]) =>
+    receiveP2PFiles(String(code ?? ''), Array.isArray(ids) ? ids : undefined)
+  )
 }
