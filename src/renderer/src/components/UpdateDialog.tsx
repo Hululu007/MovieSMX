@@ -29,47 +29,174 @@ export function UpdateDialog({
   const [percent, setPercent] = useState(0)
   const [prog, setProg] = useState<UpdateProgress | null>(null)
   const [msg, setMsg] = useState('')
+  const [canceling, setCanceling] = useState(false)
   const fileRef = useRef<string>('')
+  const infoRef = useRef<UpdateInfo | null>(initial ?? null)
   const resultRef = useRef(onResult)
+  const mountedRef = useRef(true)
   resultRef.current = onResult
+  infoRef.current = info
+
+  useEffect(() => {
+    mountedRef.current = true
+    let live = true
+    let readyTimer = 0
+
+    const syncStatus = async (target: UpdateInfo): Promise<void> => {
+      try {
+        const st = await window.api.update.status(target)
+        if (!live) return
+        if (st.phase === 'downloading') {
+          setPhase('downloading')
+          if (st.progress) {
+            setProg(st.progress)
+            setPercent(st.progress.percent)
+          }
+        } else if (st.phase === 'ready' && st.path) {
+          fileRef.current = st.path
+          setPercent(100)
+          setPhase('ready')
+          setMsg('')
+        }
+      } catch {
+        /* 查不到状态就按当前界面继续，不影响手动下载 */
+      }
+    }
+
+    const boot = async (): Promise<void> => {
+      try {
+        if (initial?.ok && initial.hasUpdate) {
+          setPhase('available')
+          await syncStatus(initial)
+          return
+        }
+        setPhase('checking')
+        setMsg('')
+        const res = (await window.api.update.check()) as UpdateInfo
+        if (!live) return
+        setInfo(res)
+        resultRef.current?.(res)
+        if (!res.ok) {
+          setMsg(res.error ?? '检查失败')
+          setPhase('error')
+        } else if (res.hasUpdate) {
+          setPhase('available')
+          await syncStatus(res)
+        } else {
+          setPhase('latest')
+        }
+      } catch (e) {
+        if (!live) return
+        setMsg((e as Error).message || '检查失败')
+        setPhase('error')
+      }
+    }
+
+    const off = window.api.update.onProgress((p) => {
+      if (!live) return
+      setProg(p)
+      setPercent(p.percent)
+      setPhase((cur) => (cur === 'ready' ? cur : 'downloading'))
+      if (p.percent >= 100 && infoRef.current) {
+        window.clearTimeout(readyTimer)
+        readyTimer = window.setTimeout(() => {
+          const target = infoRef.current
+          if (target) void syncStatus(target)
+        }, 220)
+      }
+    })
+
+    void boot()
+    return () => {
+      live = false
+      mountedRef.current = false
+      window.clearTimeout(readyTimer)
+      off()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function check(): Promise<void> {
     setPhase('checking')
     setMsg('')
-    const res = (await window.api.update.check()) as UpdateInfo
-    setInfo(res)
-    resultRef.current?.(res)
-    if (!res.ok) {
-      setMsg(res.error ?? '检查失败')
+    try {
+      const res = (await window.api.update.check()) as UpdateInfo
+      if (!mountedRef.current) return
+      setInfo(res)
+      resultRef.current?.(res)
+      if (!res.ok) {
+        setMsg(res.error ?? '检查失败')
+        setPhase('error')
+        return
+      }
+      if (!res.hasUpdate) {
+        setPhase('latest')
+        return
+      }
+      const st = await window.api.update.status(res)
+      if (!mountedRef.current) return
+      if (st.phase === 'downloading') {
+        setPhase('downloading')
+        if (st.progress) {
+          setProg(st.progress)
+          setPercent(st.progress.percent)
+        }
+      } else if (st.phase === 'ready' && st.path) {
+        fileRef.current = st.path
+        setPercent(100)
+        setPhase('ready')
+      } else {
+        setPhase('available')
+      }
+    } catch (e) {
+      if (!mountedRef.current) return
+      setMsg((e as Error).message || '检查失败')
       setPhase('error')
-    } else if (res.hasUpdate) setPhase('available')
-    else setPhase('latest')
+    }
   }
-
-  useEffect(() => {
-    // 顶栏带了现成结果就直接用，不再多查一次；否则自己查
-    if (!initial?.ok || !initial.hasUpdate) void check()
-    const off = window.api.update.onProgress((p) => {
-      setProg(p)
-      setPercent(p.percent)
-    })
-    return off
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   async function download(): Promise<void> {
     if (!info) return
     setPhase('downloading')
     setPercent(0)
     setProg(null)
+    setMsg('')
     const res = await window.api.update.download(info)
+    if (!mountedRef.current) return
+    if (res.canceled) {
+      setPhase('available')
+      setPercent(0)
+      setProg(null)
+      setMsg('已取消下载，已下载的部分会保留。')
+      return
+    }
     if (!res.ok || !res.path) {
       setMsg(res.error ?? '下载失败')
       setPhase('error')
       return
     }
     fileRef.current = res.path
+    setPercent(100)
     setPhase('ready')
+  }
+
+  async function cancel(): Promise<void> {
+    if (canceling) return
+    setCanceling(true)
+    try {
+      await window.api.update.cancel()
+      if (!mountedRef.current) return
+      setPhase('available')
+      setPercent(0)
+      setProg(null)
+      setMsg('已取消下载，已下载的部分会保留。')
+    } finally {
+      if (mountedRef.current) setCanceling(false)
+    }
+  }
+
+  async function openDir(): Promise<void> {
+    await window.api.update.openDir(fileRef.current || undefined)
   }
 
   async function install(): Promise<void> {
@@ -118,10 +245,35 @@ export function UpdateDialog({
               <span className="muted">安装包 {mb} MB</span>
             </div>
             {info.notes ? <pre className="upd-notes">{info.notes}</pre> : null}
+            {phase === 'available' ? (
+              <p className="upd-hint muted">
+                开启代理（翻墙）后下载会明显快一些；软件会自动尝试镜像线路。
+              </p>
+            ) : null}
             {phase === 'downloading' ? (
               <>
-                <div className="upd-progress">
-                  <span style={{ width: `${Math.max(2, percent)}%` }} />
+                <div className="upd-prog-row">
+                  <div className="upd-progress">
+                    <span style={{ width: `${Math.max(2, percent)}%` }} />
+                  </div>
+                  <div className="upd-prog-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={canceling}
+                      onClick={() => void cancel()}
+                    >
+                      取消下载
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="打开更新包下载目录"
+                      onClick={() => void openDir()}
+                    >
+                      打开路径
+                    </button>
+                  </div>
                 </div>
                 <div className="upd-line muted">
                   {prog?.resumed ? '已从已下载的部分续上 · ' : ''}
@@ -129,7 +281,15 @@ export function UpdateDialog({
                   {prog?.line ?? '正在连接'}
                   {prog?.lineIndex && prog?.lineCount ? `（第 ${prog.lineIndex}/${prog.lineCount} 条线路）` : ''}
                 </div>
+                <p className="upd-hint muted">
+                  关闭窗口不会中断下载；开启代理能提高速度，慢的话可取消后重试。
+                </p>
               </>
+            ) : null}
+            {phase === 'ready' ? (
+              <p className="upd-hint muted">
+                安装包已下载完成，关闭窗口后再点版本号也会直接回到这里，不会重新下载。
+              </p>
             ) : null}
             {msg ? <p className="upd-msg muted">{msg}</p> : null}
           </div>
@@ -161,6 +321,9 @@ export function UpdateDialog({
           ) : null}
           {phase === 'ready' ? (
             <>
+              <button type="button" className="btn" onClick={() => void openDir()}>
+                打开路径
+              </button>
               <button type="button" className="btn" onClick={onClose}>
                 关闭
               </button>

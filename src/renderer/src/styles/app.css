@@ -142,10 +142,7 @@ a {
   display: flex;
   height: 100vh;
   overflow: hidden;
-  background:
-    radial-gradient(1000px 420px at 8% -12%, var(--ambient-a, rgba(59, 130, 246, 0.09)), transparent 62%),
-    radial-gradient(900px 380px at 102% -6%, var(--ambient-b, rgba(59, 130, 246, 0.05)), transparent 60%),
-    var(--bg);
+  background: var(--bg);
   transition: background 260ms var(--ease);
 }
 
@@ -155,10 +152,7 @@ a {
   background: transparent;
 }
 :root[data-bgimage='on'] .app {
-  background:
-    radial-gradient(1000px 420px at 8% -12%, var(--ambient-a, rgba(59, 130, 246, 0.09)), transparent 62%),
-    radial-gradient(900px 380px at 102% -6%, var(--ambient-b, rgba(59, 130, 246, 0.05)), transparent 60%),
-    color-mix(in srgb, var(--bg) 62%, transparent);
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
 }
 
 /* 毛玻璃关掉：卡片/弹窗/菜单不再透背景，读起来更实 */
@@ -2565,6 +2559,9 @@ body.mx-menu .pb-btn[data-tip]::after {
   top: calc(100% + 8px);
   right: 0;
   width: 372px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 12px 14px 4px;
   border: 1px solid var(--line-2);
   border-radius: 12px;
@@ -4402,6 +4399,39 @@ body.mx-menu .pb-btn[data-tip]::after {
   height: 100%;
   background: var(--accent);
   transition: width 180ms linear;
+}
+
+.upd-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.upd-prog-row .upd-progress {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.upd-prog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.upd-prog-actions .btn {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.upd-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .upd-msg {
@@ -7528,7 +7558,34 @@ body.mx-idle .local-top {
 
 .theme-row-basic {
   gap: 16px;
-  padding: 4px 2px 20px;
+  padding: 4px 2px 22px;
+}
+
+.look-color-block + .look-color-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.color-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.theme-dot-solid {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2) inset;
+}
+
+.theme-dot-solid.on {
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+:root[data-light='on'] .theme-dot-solid.on {
+  border-color: var(--text);
 }
 
 .theme-dot-lg {
@@ -7720,10 +7777,7 @@ body.mx-idle .local-top {
 }
 
 :root[data-light='on'] .app {
-  background:
-    radial-gradient(1000px 420px at 8% -12%, var(--accent-soft), transparent 62%),
-    radial-gradient(900px 380px at 102% -6%, var(--accent-soft), transparent 60%),
-    var(--bg);
+  background: var(--bg);
 }
 
 :root[data-light='on'] .sidebar {

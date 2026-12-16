@@ -662,6 +662,8 @@ function writeMixDisk(data: Vod[]): void {
 }
 
 let mixRefreshing = false
+/** 同一批片单只允许一个构建在跑：开机预热和首页同时请求时共用同一个 Promise，别把采集站打两遍 */
+const mixInflight = new Map<string, Promise<Vod[]>>()
 
 export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
   const slot = Math.floor(Date.now() / (10 * 60_000))
@@ -669,27 +671,37 @@ export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
   const key = `mix:${n}:${seed}`
   const hit = mixCache.get(key)
   if (hit && Date.now() - hit.at < MIX_TTL) return hit.data
+  const running = mixInflight.get(key)
+  if (running) return running
 
-  // 上次开机算好的同一批片单：先秒开显示（海报也都还在本地缓存里），后台再慢慢换新的
-  if (!mixRefreshing && salt === 0) {
-    const disk = readMixDisk()
-    const age = disk ? Date.now() - disk.at : Infinity
-    if (disk && age < 12 * 3600_000 && disk.data.length >= Math.min(n, 12)) {
-      mixCache.set(key, { at: disk.at, data: disk.data })
-      if (age > 20 * 60_000) {
-        mixRefreshing = true
-        setTimeout(() => {
-          void buildMix(n, salt, key)
-            .catch(() => undefined)
-            .finally(() => {
-              mixRefreshing = false
-            })
-        }, 400)
+  const task = (async (): Promise<Vod[]> => {
+    // 上次开机算好的同一批片单：先秒开显示（海报也都还在本地缓存里），后台再慢慢换新的
+    if (!mixRefreshing && salt === 0) {
+      const disk = readMixDisk()
+      const age = disk ? Date.now() - disk.at : Infinity
+      if (disk && age < 12 * 3600_000 && disk.data.length >= Math.min(n, 12)) {
+        mixCache.set(key, { at: disk.at, data: disk.data })
+        if (age > 20 * 60_000) {
+          mixRefreshing = true
+          setTimeout(() => {
+            void buildMix(n, salt, key)
+              .catch(() => undefined)
+              .finally(() => {
+                mixRefreshing = false
+              })
+          }, 400)
+        }
+        return disk.data.slice(0, n)
       }
-      return disk.data.slice(0, n)
     }
+    return buildMix(n, salt, key)
+  })()
+  mixInflight.set(key, task)
+  try {
+    return await task
+  } finally {
+    if (mixInflight.get(key) === task) mixInflight.delete(key)
   }
-  return buildMix(n, salt, key)
 }
 
 async function buildMix(n: number, salt: number, key: string): Promise<Vod[]> {

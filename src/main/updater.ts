@@ -3,7 +3,7 @@
  * 走 Electron 的 net.fetch，自动跟随系统代理，不用跳浏览器。
  */
 
-import { app, net, session } from 'electron'
+import { app, net, session, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
@@ -11,6 +11,8 @@ import { join } from 'node:path'
 import type {
   UpdateInfo,
   UpdateProgress,
+  UpdateStatus,
+  UpdateDownloadResult,
   ApkInfo,
   ApkBundle,
   ReleaseItem,
@@ -320,12 +322,89 @@ function partPathOf(file: string): string {
   return `${file}.part`
 }
 
-/** 边下边报进度：带线路名、速度和续传标记 */
+function isCompleteUpdateFile(file: string, expected?: number): boolean {
+  try {
+    if (!existsSync(file)) return false
+    const min = expected && expected > 0 ? expected : 1024 * 1024
+    return statSync(file).size >= min
+  } catch {
+    return false
+  }
+}
+
+interface ActiveUpdateJob {
+  assetName: string
+  ctl: AbortController
+  progress: UpdateProgress | null
+  promise: Promise<UpdateDownloadResult>
+}
+
+let activeUpdateJob: ActiveUpdateJob | null = null
+const UPDATE_CANCELED = '已取消下载'
+
+/** 关掉更新面板再打开：按主进程里的真实状态恢复，别又从头下载一份 */
+export function updateStatus(info?: UpdateInfo | null): UpdateStatus {
+  const assetName = info?.assetName ?? activeUpdateJob?.assetName
+  if (activeUpdateJob && (!assetName || activeUpdateJob.assetName === assetName)) {
+    return {
+      phase: 'downloading',
+      assetName: activeUpdateJob.assetName,
+      progress: activeUpdateJob.progress ?? undefined
+    }
+  }
+  if (info?.assetName) {
+    const file = join(updateDir(), info.assetName)
+    if (isCompleteUpdateFile(file, info.size)) {
+      return { phase: 'ready', assetName: info.assetName, path: file }
+    }
+  }
+  return { phase: 'idle', assetName }
+}
+
+/** 取消正在进行的更新包下载；已下载的 .part 保留，下次点下载可断点续传 */
+export async function cancelUpdateDownload(): Promise<{ ok: boolean }> {
+  const job = activeUpdateJob
+  if (!job) return { ok: true }
+  job.ctl.abort()
+  try {
+    await job.promise
+  } catch {
+    /* 任务收尾即可 */
+  }
+  return { ok: true }
+}
+
+/** 打开更新包所在目录；已经下完就把文件选中 */
+export async function openUpdateDir(file?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (file && existsSync(file)) {
+      shell.showItemInFolder(file)
+      return { ok: true }
+    }
+    const dir = updateDir()
+    const err = await shell.openPath(dir)
+    return err ? { ok: false, error: err } : { ok: true }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+/** 边下边报进度：带线路名、速度和续传标记；同一安装包复用同一个任务，绝不并发下两份 */
 export async function downloadUpdate(
   win: BrowserWindow | null,
   info: UpdateInfo
-): Promise<{ ok: boolean; path?: string; error?: string }> {
+): Promise<UpdateDownloadResult> {
   if (!info.assetUrl || !info.assetName) return { ok: false, error: '这个版本没有可下载的安装包' }
+
+  // 已经有一个同安装包的下载在跑：直接把同一个 Promise 交出去，进度也只由它统一发
+  if (activeUpdateJob && activeUpdateJob.assetName === info.assetName) {
+    return activeUpdateJob.promise
+  }
+  if (activeUpdateJob) {
+    activeUpdateJob.ctl.abort()
+    await activeUpdateJob.promise.catch(() => undefined)
+  }
+
   const dir = updateDir()
   // 老版本残留的安装包先清掉，但保留正在下的 .part
   try {
@@ -337,112 +416,172 @@ export async function downloadUpdate(
   }
   const file = join(dir, info.assetName)
   const part = partPathOf(file)
-  const send = (p: UpdateProgress): void => {
-    win?.webContents.send('update:progress', p)
+
+  // 之前已经下完的安装包直接复用，点几次版本号都不会重新下一遍
+  if (isCompleteUpdateFile(file, info.size)) {
+    try {
+      rmSync(part, { force: true })
+    } catch {
+      /* ignore */
+    }
+    return { ok: true, path: file }
+  }
+  try {
+    if (existsSync(file) && !isCompleteUpdateFile(file, info.size)) rmSync(file, { force: true })
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (existsSync(part) && info.size && statSync(part).size >= info.size) {
+      renameSync(part, file)
+      return { ok: true, path: file }
+    }
+  } catch {
+    /* ignore */
   }
 
-  const lines = downloadLines(info.assetUrl)
-  const errors: string[] = []
-  const startedAt = Date.now()
-  const HARD_LIMIT = 40 * 60_000
-
-  for (let i = 0; i < lines.length; i++) {
-    if (Date.now() - startedAt > HARD_LIMIT) break
-    const line = lines[i]
-    let offset = 0
+  const job: ActiveUpdateJob = {
+    assetName: info.assetName,
+    ctl: new AbortController(),
+    progress: null,
+    promise: Promise.resolve({ ok: false })
+  }
+  const send = (p: UpdateProgress): void => {
+    job.progress = p
     try {
-      if (existsSync(part)) offset = statSync(part).size
+      if (win && !win.isDestroyed()) win.webContents.send('update:progress', p)
     } catch {
-      offset = 0
+      /* 窗口关了也不影响后台继续下 */
     }
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), 20 * 60_000)
-    try {
-      /* 先探一下这条线路通不通、支不支持续传，通不过就立刻换下一条，别卡在这里 */
-      const probe = await lineFetch(line, {
-        signal: ctl.signal,
-        headers: { 'User-Agent': UA, Range: `bytes=${offset}-` }
-      })
-      if (!probe.ok && probe.status !== 206) {
-        await probe.body?.cancel()
-        errors.push(`${line.name}: HTTP ${probe.status}`)
-        continue
-      }
-      const crTotal = Number(probe.headers.get('content-range')?.split('/')[1] || 0)
-      const cl = Number(probe.headers.get('content-length') || 0)
-      const total = crTotal || (probe.status === 206 ? offset + cl : cl) || info.size || 0
-      /* 服务器不认 Range（返回 200 整包）就只能从 0 重来 */
-      const append = probe.status === 206 && offset > 0
-      if (!append && offset > 0) {
-        rmSync(part, { force: true })
+  }
+
+  const promise = (async (): Promise<UpdateDownloadResult> => {
+    const jobCtl = job.ctl
+    const lines = downloadLines(info.assetUrl!)
+    const errors: string[] = []
+    const startedAt = Date.now()
+    const HARD_LIMIT = 40 * 60_000
+
+    for (let i = 0; i < lines.length; i++) {
+      if (jobCtl.signal.aborted) return { ok: false, canceled: true, error: UPDATE_CANCELED }
+      if (Date.now() - startedAt > HARD_LIMIT) break
+      const line = lines[i]
+      let offset = 0
+      try {
+        if (existsSync(part)) offset = statSync(part).size
+      } catch {
         offset = 0
       }
-      const res: Response = probe
-      if (!res.body) {
-        errors.push(`${line.name}: 没有响应体`)
-        continue
-      }
-
-      const out = createWriteStream(part, { flags: append ? 'a' : 'w' })
-      let done = offset
-      let last = Date.now()
-      let lastBytes = done
-      let speed = 0
-      send({
-        downloaded: done,
-        total,
-        percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
-        line: line.name,
-        lineIndex: i + 1,
-        lineCount: lines.length,
-        speed,
-        resumed: done > 0
-      })
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        out.write(Buffer.from(chunk))
-        done += chunk.byteLength
-        const now = Date.now()
-        if (now - last > 300) {
-          speed = Math.round(((done - lastBytes) * 1000) / (now - last))
-          last = now
-          lastBytes = done
-          send({
-            downloaded: done,
-            total,
-            percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
-            line: line.name,
-            lineIndex: i + 1,
-            lineCount: lines.length,
-            speed
-          })
+      const ctl = new AbortController()
+      const onJobAbort = (): void => ctl.abort()
+      jobCtl.signal.addEventListener('abort', onJobAbort, { once: true })
+      const timer = setTimeout(() => ctl.abort(), 20 * 60_000)
+      let out: ReturnType<typeof createWriteStream> | null = null
+      try {
+        /* 先探一下这条线路通不通、支不支持续传，通不过就立刻换下一条，别卡在这里 */
+        const probe = await lineFetch(line, {
+          signal: ctl.signal,
+          headers: { 'User-Agent': UA, Range: `bytes=${offset}-` }
+        })
+        if (!probe.ok && probe.status !== 206) {
+          await probe.body?.cancel()
+          errors.push(`${line.name}: HTTP ${probe.status}`)
+          continue
         }
-      }
-      await new Promise<void>((resolve, reject) => {
-        out.end(() => resolve())
-        out.on('error', reject)
-      })
-      /* 下完校验长度，短了就是断了，留着 .part 让下一条线路续上 */
-      const got = statSync(part).size
-      if (total && got < total) {
-        errors.push(`${line.name}: 只下到 ${(got / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB`)
-        continue
-      }
-      renameSync(part, file)
-      send({ downloaded: got, total: total || got, percent: 100, line: line.name })
-      return { ok: true, path: file }
-    } catch (err) {
-      const msg = (err as Error).name === 'AbortError' ? '超时' : (err as Error).message
-      errors.push(`${line.name}: ${msg}`)
-    } finally {
-      clearTimeout(timer)
-    }
-  }
+        const crTotal = Number(probe.headers.get('content-range')?.split('/')[1] || 0)
+        const cl = Number(probe.headers.get('content-length') || 0)
+        const total = crTotal || (probe.status === 206 ? offset + cl : cl) || info.size || 0
+        /* 服务器不认 Range（返回 200 整包）就只能从 0 重来 */
+        const append = probe.status === 206 && offset > 0
+        if (!append && offset > 0) {
+          rmSync(part, { force: true })
+          offset = 0
+        }
+        const res: Response = probe
+        if (!res.body) {
+          errors.push(`${line.name}: 没有响应体`)
+          continue
+        }
 
-  const tail = errors.length ? `（${errors.slice(-2).join('；')}）` : ''
-  return {
-    ok: false,
-    error: `所有下载线路都没成功${tail}。已下载的部分会保留，等一下再点下载会接着下。`
-  }
+        out = createWriteStream(part, { flags: append ? 'a' : 'w' })
+        let done = offset
+        let last = Date.now()
+        let lastBytes = done
+        let speed = 0
+        send({
+          downloaded: done,
+          total,
+          percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
+          line: line.name,
+          lineIndex: i + 1,
+          lineCount: lines.length,
+          speed,
+          resumed: done > 0
+        })
+        try {
+          for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+            if (jobCtl.signal.aborted) throw new Error(UPDATE_CANCELED)
+            out.write(Buffer.from(chunk))
+            done += chunk.byteLength
+            const now = Date.now()
+            if (now - last > 300) {
+              speed = Math.round(((done - lastBytes) * 1000) / (now - last))
+              last = now
+              lastBytes = done
+              send({
+                downloaded: done,
+                total,
+                percent: total ? Math.min(99, Math.round((done / total) * 100)) : 0,
+                line: line.name,
+                lineIndex: i + 1,
+                lineCount: lines.length,
+                speed
+              })
+            }
+          }
+          await new Promise<void>((resolve, reject) => {
+            const stream = out!
+            stream.once('error', reject)
+            stream.end(() => resolve())
+          })
+        } catch (err) {
+          if (out && !out.writableEnded) out.destroy()
+          throw err
+        }
+        if (jobCtl.signal.aborted) return { ok: false, canceled: true, error: UPDATE_CANCELED }
+        /* 下完校验长度，短了就是断了，留着 .part 让下一条线路续上 */
+        const got = statSync(part).size
+        if (total && got < total) {
+          errors.push(`${line.name}: 只下到 ${(got / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB`)
+          continue
+        }
+        renameSync(part, file)
+        send({ downloaded: got, total: total || got, percent: 100, line: line.name })
+        return { ok: true, path: file }
+      } catch (err) {
+        if (out && !out.writableEnded) out.destroy()
+        if (jobCtl.signal.aborted) return { ok: false, canceled: true, error: UPDATE_CANCELED }
+        const msg = (err as Error).name === 'AbortError' ? '超时' : (err as Error).message
+        errors.push(`${line.name}: ${msg}`)
+      } finally {
+        clearTimeout(timer)
+        jobCtl.signal.removeEventListener('abort', onJobAbort)
+        if (out && !out.writableEnded) out.destroy()
+      }
+    }
+
+    if (jobCtl.signal.aborted) return { ok: false, canceled: true, error: UPDATE_CANCELED }
+    const tail = errors.length ? `（${errors.slice(-2).join('；')}）` : ''
+    return {
+      ok: false,
+      error: `所有下载线路都没成功${tail}。已下载的部分会保留，等一下再点下载会接着下。`
+    }
+  })().finally(() => {
+    if (activeUpdateJob === job) activeUpdateJob = null
+  })
+  job.promise = promise
+  activeUpdateJob = job
+  return promise
 }
 
 /** 拉起安装程序：安装包自己弹窗，点一下就开始覆盖安装 */

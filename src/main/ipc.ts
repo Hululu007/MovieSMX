@@ -13,7 +13,16 @@ import type {
 } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
 import { fetchDanmaku, fetchDanmakuFrom, forgetPick, searchDanmaku } from './danmaku'
-import { checkAndroidReleases, checkForUpdate, downloadUpdate, installUpdate, listReleases } from './updater'
+import {
+  cancelUpdateDownload,
+  checkAndroidReleases,
+  checkForUpdate,
+  downloadUpdate,
+  installUpdate,
+  listReleases,
+  openUpdateDir,
+  updateStatus
+} from './updater'
 import { doubanLogin } from './douban-login'
 import { doubanInterests, resetDoubanUserCache } from './douban-user'
 import * as meta from './meta'
@@ -153,6 +162,9 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateDownload, (_e, info: UpdateInfo) => downloadUpdate(win, info))
   ipcMain.handle(IPC.updateInstall, (_e, file: string) => installUpdate(file))
+  ipcMain.handle(IPC.updateStatus, (_e, info?: UpdateInfo | null) => updateStatus(info))
+  ipcMain.handle(IPC.updateCancel, () => cancelUpdateDownload())
+  ipcMain.handle(IPC.updateOpenDir, (_e, file?: string) => openUpdateDir(file))
   ipcMain.handle(IPC.androidLatest, () => checkAndroidReleases())
   ipcMain.handle(IPC.updateReleases, (_e, which: ReleaseRepo, force?: boolean) =>
     listReleases(which, Boolean(force))

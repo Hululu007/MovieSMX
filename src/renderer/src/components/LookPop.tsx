@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { THEMES, themeFor } from '@/lib/themes'
+import { BG_THEMES, THEMES, bgThemeFor, isHexColor, legacyBgFor, themeFor } from '@/lib/themes'
 import { updateSettings, useStore } from '@/store'
 import { Icon } from '@/components/Icon'
 import bgStars from '@/assets/bg-stars.jpg'
@@ -27,16 +27,18 @@ const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
   { key: 'sakura', label: '樱粉', src: bgSakura }
 ]
 
-/** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 内置或本地底图（可临时关闭不清除）+ 模糊值 / 显示强度 / 关键色。 */
+/** 个性化：纯色背景色 + 纯色主题色两栏，各自可选预设或自定义；另有内置/本地底图。 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
   const theme = themeFor(accent)
-  const activeName = THEMES.some((t) => t.name === theme.name) ? theme.name : ''
+  const activeAccentName = THEMES.find((t) => t.v.toLowerCase() === accent.toLowerCase())?.name ?? ''
+  const bgColor = settings.bgColor || legacyBgFor(accent)
+  const bgTheme = bgThemeFor(bgColor)
+  const activeBgName = BG_THEMES.find((t) => t.color.toLowerCase() === bgColor.toLowerCase())?.name ?? ''
   const [picking, setPicking] = useState(false)
   const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
   const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
-  const keyBlack = settings.bgKey !== 'white'
   const bgImage = settings.bgImage || ''
   const bgOn = settings.bgOn !== false
   const isBuiltin = BUILTIN_BGS.some((b) => b.key === bgImage)
@@ -60,45 +62,76 @@ export function LookPanel(): JSX.Element {
   return (
     <div className="panel look-panel">
       <div className="kv kv-col">
-        <div className="kv-key">基础主题</div>
-        <div className="kv-value">
+        <div className="look-color-block">
+          <div className="color-row-head">
+            <span className="kv-key">背景色</span>
+            <label className="theme-pick-wrap" title="自定义背景色（纯色）">
+              <input
+                type="color"
+                aria-label="自定义背景色"
+                value={isHexColor(bgColor) ? bgColor : '#0a1122'}
+                onChange={(e) => updateSettings({ bgColor: e.target.value.toLowerCase() })}
+              />
+              <span
+                className={`theme-pick-swatch${activeBgName ? '' : ' on'}`}
+                style={{ background: bgTheme.color }}
+              />
+              <span className="theme-pick-hex">{bgTheme.color.toUpperCase()}</span>
+            </label>
+          </div>
+          <div className="theme-row theme-row-basic">
+            {BG_THEMES.map((t) => (
+              <button
+                key={t.name}
+                type="button"
+                title={`${t.name}背景`}
+                aria-label={`背景色 ${t.name}`}
+                aria-pressed={activeBgName === t.name}
+                className={`theme-dot theme-dot-lg theme-dot-solid${activeBgName === t.name ? ' on' : ''}`}
+                style={{ background: t.color }}
+                onClick={() => updateSettings({ bgColor: t.color })}
+              >
+                <span>{t.name}</span>
+              </button>
+            ))}
+          </div>
+          <span className="muted kv-hint">只决定界面底色和深浅，选浅色会切换整套浅色文字。</span>
+        </div>
+
+        <div className="look-color-block look-color-block-theme">
+          <div className="color-row-head">
+            <span className="kv-key">主题色</span>
+            <label className="theme-pick-wrap" title="自定义主题色（纯色）">
+              <input
+                type="color"
+                aria-label="自定义主题色"
+                value={isHexColor(theme.v) ? theme.v : '#3b82f6'}
+                onChange={(e) => updateSettings({ accent: e.target.value.toLowerCase() })}
+              />
+              <span
+                className={`theme-pick-swatch${activeAccentName ? '' : ' on'}`}
+                style={{ background: theme.v }}
+              />
+              <span className="theme-pick-hex">{theme.v.toUpperCase()}</span>
+            </label>
+          </div>
           <div className="theme-row theme-row-basic">
             {THEMES.map((t) => (
               <button
                 key={t.name}
                 type="button"
-                title={`${t.name}主题`}
-                aria-label={`主题 ${t.name}`}
-                aria-pressed={activeName === t.name}
-                className={`theme-dot theme-dot-lg${activeName === t.name ? ' on' : ''}`}
-                style={{
-                  background:
-                    t.name === '白'
-                      ? `linear-gradient(135deg, #ffffff 0 48%, ${t.v} 48% 100%)`
-                      : `linear-gradient(135deg, ${t.bg} 0 48%, ${t.v} 48% 100%)`
-                }}
+                title={`${t.name}主题色`}
+                aria-label={`主题色 ${t.name}`}
+                aria-pressed={activeAccentName === t.name}
+                className={`theme-dot theme-dot-lg theme-dot-solid${activeAccentName === t.name ? ' on' : ''}`}
+                style={{ background: t.v }}
                 onClick={() => updateSettings({ accent: t.v })}
               >
                 <span>{t.name}</span>
               </button>
             ))}
           </div>
-          <div className="theme-custom">
-            <span className="theme-custom-label">自定义颜色</span>
-            <label className="theme-pick-wrap" title="选一个喜欢的颜色，界面底色和按钮都会跟着变">
-              <input
-                type="color"
-                aria-label="自定义主题色"
-                value={/^#[0-9a-f]{6}$/i.test(theme.v) ? theme.v : '#3b82f6'}
-                onChange={(e) => updateSettings({ accent: e.target.value.toLowerCase() })}
-              />
-              <span className={`theme-pick-swatch${activeName ? '' : ' on'}`} style={{ background: theme.v }} />
-              <span className="theme-pick-hex">{theme.v.toUpperCase()}</span>
-            </label>
-          </div>
-          <span className="muted kv-hint">
-            背景底色、面板、按钮和进度条一起变色；白色是整套浅色界面。播放画面不受影响。
-          </span>
+          <span className="muted kv-hint">只决定按钮、选中态、进度条等强调色，与背景色互不影响。</span>
         </div>
       </div>
 
@@ -122,7 +155,7 @@ export function LookPanel(): JSX.Element {
           </div>
           <div className="bg-pick-row">
             <button type="button" className="btn btn-sm" disabled={picking} onClick={() => void chooseBg()}>
-              <Icon name="file" size={13} /> {bgImage && !isBuiltin ? '更换图片' : '选择本地图片'}
+              <Icon name="file" size={13} /> {bgImage && !isBuiltin ? '更换图片' : '选择图片'}
             </button>
             {bgImage ? (
               <button
@@ -181,28 +214,7 @@ export function LookPanel(): JSX.Element {
             />
             <span className="bg-blur-val">{strength}%</span>
           </div>
-          <div className="bg-blur-row">
-            <span className="bg-blur-label">关键色</span>
-            <div className="seg seg-sm" role="group" aria-label="底图关键色">
-              <button
-                type="button"
-                className={keyBlack ? 'on' : ''}
-                title="深色罩：底图整体压暗，界面保持暗色"
-                onClick={() => updateSettings({ bgKey: 'black' })}
-              >
-                黑
-              </button>
-              <button
-                type="button"
-                className={!keyBlack ? 'on' : ''}
-                title="浅色罩：底图整体提亮偏白"
-                onClick={() => updateSettings({ bgKey: 'white' })}
-              >
-                白
-              </button>
-            </div>
-          </div>
-          <span className="muted kv-hint">内置十张直接点选，或选本地图片；强度越大底图越明显，关键色决定整体压暗还是提亮；开关只隐藏不删除。</span>
+          <span className="muted kv-hint">内置十张直接点选，或选本地图片；强度越大底图越明显；开关只隐藏不删除。</span>
         </div>
       </div>
     </div>

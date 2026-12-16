@@ -298,8 +298,10 @@ export interface DoubanInterestPage {
 }
 
 export interface AppSettings {
-  /** 播放器主色 */
+  /** 主题色（按钮 / 选中态 / 进度条等强调色） */
   accent: string
+  /** 背景色（纯色底色，独立于主题色；旧存档没有时按 accent 兼容推导） */
+  bgColor?: string
   /** 首页每个分区取多少条 */
   homeLimit: number
   /** 播放完自动下一集 */
@@ -516,6 +518,22 @@ export interface UpdateProgress {
   resumed?: boolean
 }
 
+/** 更新下载状态：关掉更新面板再打开时，按这个恢复进度或直接进入「已下载」 */
+export interface UpdateStatus {
+  phase: 'idle' | 'downloading' | 'ready'
+  assetName?: string
+  path?: string
+  progress?: UpdateProgress
+}
+
+/** 更新包下载结果 */
+export interface UpdateDownloadResult {
+  ok: boolean
+  path?: string
+  error?: string
+  canceled?: boolean
+}
+
 /** 安卓端（手机 / 平板）最新 APK 的信息 */
 export interface ApkInfo {
   ok: boolean
@@ -696,6 +714,9 @@ export const IPC = {
   updateCheck: 'update:check',
   updateDownload: 'update:download',
   updateInstall: 'update:install',
+  updateStatus: 'update:status',
+  updateCancel: 'update:cancel',
+  updateOpenDir: 'update:open-dir',
   androidLatest: 'android:latest',
   updateReleases: 'update:releases',
   updateProgress: 'update:progress',

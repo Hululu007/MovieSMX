@@ -409,30 +409,51 @@ export function Categories(): JSX.Element {
   useEffect(() => {
     if (cat !== 'picks') return
     let live = true
+    let retryTimer = 0
     setMixLoading(true)
     setMixErr('')
     const bail = window.setTimeout(() => {
       if (live) setMixLoading(false)
-    }, 20_000)
-    void window.api
-      .curatedMix(MIX_N, mixSalt)
-      .then((list) => {
+    }, 30_000)
+
+    const run = async (attempt: number): Promise<void> => {
+      try {
+        const list = await window.api.curatedMix(MIX_N, mixSalt)
         if (!live) return
         const ok = (list ?? []).filter((v) => v && v.pic && !isAdult(v))
-        setMix(ok)
-        if (ok.length) prefetchPics(ok, ok.length)
-        if (!ok.length) setMixErr('这一批没搜到，点「换一批」再试试')
-      })
-      .catch((e) => {
-        if (live) setMixErr(`抓取失败：${(e as Error).message}`)
-      })
-      .finally(() => {
-        window.clearTimeout(bail)
-        if (live) setMixLoading(false)
-      })
+        if (ok.length) {
+          setMix(ok)
+          prefetchPics(ok, ok.length)
+          setMixErr('')
+          setMixLoading(false)
+          return
+        }
+        // 采集站偶尔一起抽风回空：自动再试两次，别让首页直接空着等用户切分类
+        if (attempt < 2) {
+          retryTimer = window.setTimeout(() => {
+            if (live) void run(attempt + 1)
+          }, 800 + attempt * 600)
+          return
+        }
+        setMixErr('这一批没搜到，点「换一批」再试试')
+        setMixLoading(false)
+      } catch (e) {
+        if (!live) return
+        if (attempt < 2) {
+          retryTimer = window.setTimeout(() => {
+            if (live) void run(attempt + 1)
+          }, 800 + attempt * 600)
+          return
+        }
+        setMixErr(`抓取失败：${(e as Error).message}`)
+        setMixLoading(false)
+      }
+    }
+    void run(0)
     return () => {
       live = false
       window.clearTimeout(bail)
+      window.clearTimeout(retryTimer)
     }
   }, [cat, mixSalt])
 

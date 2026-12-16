@@ -1,12 +1,12 @@
 /**
- * 个性化主题：四套基础色（黑 / 白 / 灰 / 深蓝）+ 任意自定义取色。
- * 每套主题同时决定强调色（按钮/选中/进度条）和整套界面底色（app 底、面板、侧栏），
- * 白主题会把整套界面切到浅色底。
+ * 个性化颜色：背景色与主题色分开。
+ * 背景色只决定底色、面板层级和深浅（浅色底自动切浅色文字）；
+ * 主题色只决定按钮、选中态、进度条这些强调色。
  */
-export interface ThemeDef {
+export interface BgThemeDef {
   name: string
-  /** 强调色 */
-  v: string
+  /** 选中的纯色底色 */
+  color: string
   /** 主背景 */
   bg: string
   /** 次级背景（输入框、面板底） */
@@ -15,10 +15,17 @@ export interface ThemeDef {
   bg3: string
   /** 侧栏顶部色（往下渐到 bg） */
   side: string
-  /** 氛围光强度倍率，0=不带氛围光（纯黑） */
+  /** 氛围光强度倍率，0=不带（纯黑） */
   glowMul: number
   /** 浅色底主题（文字/分隔线自动反转） */
   light?: boolean
+}
+
+export interface ThemeDef {
+  name: string
+  /** 主题强调色 */
+  v: string
+  glowMul: number
 }
 
 function clamp(n: number): number {
@@ -45,23 +52,15 @@ export function mixHex(a: string, b: string, t: number): string {
   return toHex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t)
 }
 
-/** 按强调色调出一套同色系深底：背景要能明显看出这个颜色 */
-function tinted(accent: string): ThemeDef {
-  return {
-    name: '自定义',
-    v: accent,
-    bg: mixHex('#0a0c11', accent, 0.24),
-    bg2: mixHex('#151922', accent, 0.28),
-    bg3: mixHex('#202531', accent, 0.3),
-    side: mixHex('#10141c', accent, 0.26),
-    glowMul: 1
-  }
+export function isHexColor(s: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(String(s ?? '').trim())
 }
 
-export const THEMES: ThemeDef[] = [
+/** 背景色预设：全部是纯色，不再用渐变点糊在一起 */
+export const BG_THEMES: BgThemeDef[] = [
   {
-    name: '黑',
-    v: '#e5e7eb',
+    name: '纯黑',
+    color: '#000000',
     bg: '#000000',
     bg2: '#0f0f11',
     bg3: '#1a1a1d',
@@ -69,18 +68,8 @@ export const THEMES: ThemeDef[] = [
     glowMul: 0
   },
   {
-    name: '白',
-    v: '#111827',
-    bg: '#e9edf3',
-    bg2: '#ffffff',
-    bg3: '#dde3ec',
-    side: '#ffffff',
-    glowMul: 0.4,
-    light: true
-  },
-  {
-    name: '灰',
-    v: '#a3acb9',
+    name: '深灰',
+    color: '#1a1c20',
     bg: '#1a1c20',
     bg2: '#24272c',
     bg3: '#2e3238',
@@ -89,40 +78,106 @@ export const THEMES: ThemeDef[] = [
   },
   {
     name: '深蓝',
-    v: '#3b82f6',
+    color: '#0a1122',
     bg: '#0a1122',
     bg2: '#121b31',
     bg3: '#1a2742',
     side: '#0d162a',
     glowMul: 1
+  },
+  {
+    name: '墨绿',
+    color: '#0c1b16',
+    bg: '#0c1b16',
+    bg2: '#13251e',
+    bg3: '#1a3027',
+    side: '#0f211b',
+    glowMul: 0.8
+  },
+  {
+    name: '酒红',
+    color: '#1c1014',
+    bg: '#1c1014',
+    bg2: '#28161c',
+    bg3: '#352028',
+    side: '#24121a',
+    glowMul: 0.8
+  },
+  {
+    name: '浅色',
+    color: '#e9edf3',
+    bg: '#e9edf3',
+    bg2: '#ffffff',
+    bg3: '#dde3ec',
+    side: '#ffffff',
+    glowMul: 0.4,
+    light: true
   }
 ]
 
-/** 旧版 9 套主题的强调色映射到四套基础色，老设置升级后不至于落空 */
-const LEGACY: Record<string, string> = {
-  '#8b5cf6': '灰',
-  '#f97316': '灰',
-  '#22c55e': '灰',
-  '#ec4899': '灰',
-  '#06b6d4': '深蓝',
-  '#94a3b8': '灰'
+/** 主题色预设：只决定按钮/选中态等强调色 */
+export const THEMES: ThemeDef[] = [
+  { name: '蓝', v: '#3b82f6', glowMul: 1 },
+  { name: '紫', v: '#8b5cf6', glowMul: 1 },
+  { name: '绿', v: '#22c55e', glowMul: 1 },
+  { name: '青', v: '#06b6d4', glowMul: 1 },
+  { name: '橙', v: '#f97316', glowMul: 1 },
+  { name: '粉', v: '#ec4899', glowMul: 1 }
+]
+
+/** 旧版「一套主题同时管底色和强调色」留下的值：没单独存背景色时按旧主题补一个底色 */
+export function legacyBgFor(accent: string): string {
+  const a = String(accent || '').toLowerCase()
+  if (a === '#e5e7eb') return '#000000'
+  if (a === '#111827') return '#e9edf3'
+  if (a === '#a3acb9') return '#1a1c20'
+  if (a === '#3b82f6') return '#0a1122'
+  if (a === '#8b5cf6') return '#1a1c20'
+  if (isHexColor(a)) return mixHex('#0a0c11', a, 0.24)
+  return '#0a1122'
 }
 
-/** 找强调色对应的预设；找不到就按它自动调一套 */
+/** 任意纯色底调出一套同色系层级 */
+export function bgThemeFor(color?: string): BgThemeDef {
+  const raw = String(color || '').trim().toLowerCase()
+  const preset = BG_THEMES.find((t) => t.color.toLowerCase() === raw)
+  if (preset) return preset
+  const bg = isHexColor(raw) ? raw : '#0a1122'
+  const [r, g, b] = hexToRgb(bg)
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+  if (lum > 0.62) {
+    return {
+      name: '自定义',
+      color: bg,
+      bg,
+      bg2: mixHex(bg, '#ffffff', 0.65),
+      bg3: mixHex(bg, '#000000', 0.06),
+      side: mixHex(bg, '#ffffff', 0.85),
+      glowMul: 0.4,
+      light: true
+    }
+  }
+  return {
+    name: '自定义',
+    color: bg,
+    bg,
+    bg2: mixHex(bg, '#ffffff', 0.055),
+    bg3: mixHex(bg, '#ffffff', 0.11),
+    side: mixHex(bg, '#000000', 0.22),
+    glowMul: 1
+  }
+}
+
+/** 找强调色对应的预设；找不到就按自定义色处理 */
 export function themeFor(accent: string): ThemeDef {
   const raw = String(accent || '#3b82f6').toLowerCase()
-  const legacyName = LEGACY[raw]
-  if (legacyName) {
-    const hit = THEMES.find((t) => t.name === legacyName)
-    if (hit) return hit
-  }
-  return (
-    THEMES.find((t) => t.v.toLowerCase() === raw) ?? tinted(/^#[0-9a-f]{6}$/.test(raw) ? raw : '#3b82f6')
-  )
+  const hit = THEMES.find((t) => t.v.toLowerCase() === raw)
+  if (hit) return hit
+  return { name: '自定义', v: isHexColor(raw) ? raw : '#3b82f6', glowMul: 1 }
 }
 
-/** 是否是四套预设之一（不是则算自定义色） */
+/** 是否是预设强调色 */
 export function isPresetAccent(accent: string): boolean {
   const a = String(accent || '').toLowerCase()
-  return THEMES.some((t) => t.v.toLowerCase() === a || t.name === LEGACY[a])
+  return THEMES.some((t) => t.v.toLowerCase() === a)
 }

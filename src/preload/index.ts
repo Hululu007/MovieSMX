@@ -187,6 +187,9 @@ const api = {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: (info: unknown) => ipcRenderer.invoke(IPC.updateDownload, info),
     install: (file: string) => ipcRenderer.invoke(IPC.updateInstall, file),
+    status: (info?: unknown) => ipcRenderer.invoke(IPC.updateStatus, info ?? null),
+    cancel: () => ipcRenderer.invoke(IPC.updateCancel),
+    openDir: (file?: string) => ipcRenderer.invoke(IPC.updateOpenDir, file ?? ''),
     android: () => ipcRenderer.invoke(IPC.androidLatest),
     releases: (which: string, force?: boolean) =>
       ipcRenderer.invoke(IPC.updateReleases, which, Boolean(force)),

@@ -33,6 +33,8 @@ import type {
   Subscription,
   UpdateInfo,
   UpdateProgress,
+  UpdateStatus,
+  UpdateDownloadResult,
   Vod,
   VodBundle,
   VodDetail,
@@ -199,8 +201,11 @@ declare global {
       }
       update: {
         check: () => Promise<UpdateInfo>
-        download: (info: UpdateInfo) => Promise<{ ok: boolean; path?: string; error?: string }>
+        download: (info: UpdateInfo) => Promise<UpdateDownloadResult>
         install: (file: string) => Promise<{ ok: boolean; error?: string }>
+        status: (info?: UpdateInfo | null) => Promise<UpdateStatus>
+        cancel: () => Promise<{ ok: boolean }>
+        openDir: (file?: string) => Promise<{ ok: boolean; error?: string }>
         android: () => Promise<ApkBundle>
         /** 某个平台的全部历史版本（pc / phone / pad），force 忽略缓存重新查 */
         releases: (which: ReleaseRepo, force?: boolean) => Promise<ReleaseList>

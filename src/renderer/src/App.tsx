@@ -21,7 +21,7 @@ import { Player } from '@/pages/Player'
 import { Search } from '@/pages/Search'
 import { Settings } from '@/pages/Settings'
 import { init, useStore } from '@/store'
-import { hexToRgb, themeFor } from '@/lib/themes'
+import { bgThemeFor, hexToRgb, legacyBgFor, themeFor } from '@/lib/themes'
 import bgStars from '@/assets/bg-stars.jpg'
 import bgMist from '@/assets/bg-mist.jpg'
 import bgCity from '@/assets/bg-city.jpg'
@@ -56,18 +56,19 @@ function Layout(): JSX.Element {
   useEffect(() => {
     const root = document.documentElement
     const th = themeFor(settings.accent || '#3b82f6')
+    const bgTh = bgThemeFor(settings.bgColor || legacyBgFor(settings.accent || '#3b82f6'))
     const [r, g, b] = hexToRgb(th.v)
     root.style.setProperty('--accent', th.v)
     root.style.setProperty('--accent-dim', `rgba(${r}, ${g}, ${b}, 0.18)`)
     root.style.setProperty('--accent-line', `rgba(${r}, ${g}, ${b}, 0.5)`)
     root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.10)`)
-    // 整个界面的底色也跟着主题走：深灰 / 纯黑 / 各主题同色系深底
-    root.style.setProperty('--bg', th.bg)
-    root.style.setProperty('--bg-2', th.bg2)
-    root.style.setProperty('--bg-3', th.bg3)
-    root.style.setProperty('--sidebar-top', th.side)
+    // 底色独立于主题色：深灰 / 纯黑 / 任意纯色背景都从这里落到整站
+    root.style.setProperty('--bg', bgTh.bg)
+    root.style.setProperty('--bg-2', bgTh.bg2)
+    root.style.setProperty('--bg-3', bgTh.bg3)
+    root.style.setProperty('--sidebar-top', bgTh.side)
     const amb = Number(settings.ambient ?? 1)
-    const mul = th.glowMul ?? 1
+    const mul = bgTh.glowMul ?? 1
     const glowA = (amb === 0 ? 0 : amb === 2 ? 0.2 : 0.09) * mul
     const glowB = (amb === 0 ? 0 : amb === 2 ? 0.1 : 0.05) * mul
     root.style.setProperty('--ambient-a', glowA > 0 ? `rgba(${r}, ${g}, ${b}, ${glowA})` : 'transparent')
@@ -77,7 +78,7 @@ function Layout(): JSX.Element {
     root.style.setProperty('--accent-fg', lum > 0.62 ? '#0b0d10' : '#ffffff')
     root.dataset.ambient = String(amb)
     root.dataset.glass = settings.glass === false ? 'off' : 'on'
-    root.dataset.light = th.light ? 'on' : 'off'
+    root.dataset.light = bgTh.light ? 'on' : 'off'
 
     // 个性化底图：内置底图名 → 包内 assets；本地图片路径 → file:// URL。
     // bgOn=false 时只临时关闭显示，不清空所选底图。
@@ -124,8 +125,9 @@ function Layout(): JSX.Element {
     root.style.setProperty('--bg-image', bgCss)
     root.style.setProperty('--bg-blur', `${blur}px`)
     root.style.setProperty('--bg-op', bgOp)
-    root.style.setProperty('--bg-key', settings.bgKey === 'white' ? '255,255,255' : '8,10,14')
-  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur, settings.bgStrength, settings.bgKey])
+    const [kr, kg, kb] = hexToRgb(bgTh.bg)
+    root.style.setProperty('--bg-key', `${kr},${kg},${kb}`)
+  }, [settings.accent, settings.bgColor, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur, settings.bgStrength])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；
