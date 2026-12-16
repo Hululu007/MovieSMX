@@ -666,7 +666,7 @@ export function Settings(): JSX.Element {
       <section className="section">
         <div className="section-head">
           <h3 className="section-title">首页</h3>
-          <span className="section-more muted">模块开关、每行几列、顶部副标题</span>
+          <span className="section-more muted">模块开关、每行几列</span>
         </div>
         <HomePanel />
       </section>
@@ -1049,36 +1049,9 @@ function AiPanel(): JSX.Element {
 
 function HomePanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
-  const [sub, setSub] = useState(settings.homeSub ?? '')
-  useEffect(() => {
-    setSub(settings.homeSub ?? '')
-  }, [settings.homeSub])
 
   return (
     <div className="panel">
-      <div className="kv kv-col">
-        <div className="kv-key">首页副标题</div>
-        <div className="kv-value">
-          <div className="cookie-row">
-            <input
-              className="input"
-              type="text"
-              maxLength={40}
-              placeholder="留空就不显示"
-              value={sub}
-              onChange={(e) => setSub(e.target.value)}
-              onBlur={() => updateSettings({ homeSub: sub.trim() })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') updateSettings({ homeSub: sub.trim() })
-              }}
-            />
-            <button type="button" className="btn btn-sm" onClick={() => updateSettings({ homeSub: sub.trim() })}>
-              保存
-            </button>
-          </div>
-          <span className="muted kv-hint">显示在分类栏上面那行小字，最多 40 个字。</span>
-        </div>
-      </div>
       <div className="kv">
         <div className="kv-key">每行卡片数</div>
         <div className="kv-value">

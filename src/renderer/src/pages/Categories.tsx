@@ -527,7 +527,6 @@ export function Categories(): JSX.Element {
       className="page page-cat"
       data-cols={settings.homeCols ? String(settings.homeCols) : undefined}
     >
-      {settings.homeSub ? <div className="home-sub">{settings.homeSub}</div> : null}
       <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
           {chips.map((c) => (
@@ -609,10 +608,6 @@ export function Categories(): JSX.Element {
 
       {cat === 'picks' ? (
         <section className="picks-page" aria-label="精选口碑好片">
-          <div className="pick-head">
-            <b>精选 · 口碑好片</b>
-            <span>豆瓣高分与公认经典混排，按名气排序；搜不到的会跳过</span>
-          </div>
           {mix.length ? (
             <div className="home-grid cat-grid">
               {mix.map((vod) => (

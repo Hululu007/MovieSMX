@@ -1,19 +1,22 @@
+import type { ComponentProps } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useStore } from '@/store'
 import { Icon } from './Icon'
 import logo64 from '@/assets/logo-64.png'
 import logo128 from '@/assets/logo-128.png'
 
-const NAV = [
-  { to: '/', label: '首页', icon: 'home' as const, end: true },
-  { to: '/ai', label: 'AI 搜剧', icon: 'chat' as const },
-  { to: '/continue', label: '继续观看', icon: 'continue' as const },
-  { to: '/live', label: '电视直播', icon: 'live' as const },
-  { to: '/local', label: '本地视频', icon: 'folder' as const },
-  { to: '/downloads', label: '下载', icon: 'download' as const },
-  { to: '/library', label: '收藏', icon: 'star' as const },
-  { to: '/douban', label: '豆瓣', icon: 'douban' as const },
-  { to: '/settings', label: '设置', icon: 'settings' as const }
+type NavIcon = ComponentProps<typeof Icon>['name']
+
+const NAV: { to: string; label: string; icon?: NavIcon; glyph?: string; end?: boolean }[] = [
+  { to: '/', label: '首页', icon: 'home', end: true },
+  { to: '/ai', label: 'AI 搜剧', glyph: 'AI' },
+  { to: '/continue', label: '继续观看', icon: 'continue' },
+  { to: '/live', label: '电视直播', icon: 'live' },
+  { to: '/local', label: '本地视频', icon: 'folder' },
+  { to: '/downloads', label: '下载', icon: 'download' },
+  { to: '/library', label: '收藏', icon: 'star' },
+  { to: '/douban', label: '豆瓣', glyph: '豆' },
+  { to: '/settings', label: '设置', icon: 'settings' }
 ]
 
 /** 详情页、搜索结果算「首页」那一路，导航别丢了选中态 */
@@ -51,13 +54,18 @@ export function Sidebar(): JSX.Element {
             key={item.to}
             to={item.to}
             end={item.end}
+            title={item.label}
             className={({ isActive }) => {
               const hit = isActive || (item.to === '/' && AS_HOME.some((re) => re.test(path)))
               return `nav-item${hit ? ' active' : ''}`
             }}
           >
-            <Icon name={item.icon} size={17} />
-            <span>{item.label}</span>
+            {item.glyph ? (
+              <span className={`nav-glyph${item.glyph.length > 1 ? ' is-word' : ''}`}>{item.glyph}</span>
+            ) : (
+              <Icon name={item.icon ?? 'home'} size={17} />
+            )}
+            <span className="nav-label">{item.label}</span>
             {item.to === '/library' && favorites.length ? (
               <span className="nav-count">{favorites.length}</span>
             ) : null}

@@ -958,16 +958,16 @@ a.section-more:hover {
 
 .home-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
   gap: 16px;
 }
 
 /* 首页「每行卡片数」固定列数（设置里选的）：窗口窄到这个列数摆不下时自动降级 */
-.page-cat[data-cols='4'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
-.page-cat[data-cols='5'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); }
-.page-cat[data-cols='6'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
-.page-cat[data-cols='7'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); }
-.page-cat[data-cols='8'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.page-cat[data-cols='4'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); }
+.page-cat[data-cols='5'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
+.page-cat[data-cols='6'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); }
+.page-cat[data-cols='7'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); }
+.page-cat[data-cols='8'] .home-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 
 .home-grid .vod-card {
   width: auto;
@@ -4219,35 +4219,6 @@ body.mx-menu .pb-btn[data-tip]::after {
  * 分类和排序改成上下两行——不这么干，字会被挤成一列一列的竖排。
  */
 @media (max-width: 900px) {
-  .sidebar {
-    width: 60px;
-    flex: 0 0 60px;
-    padding: 10px 6px;
-  }
-
-  .brand-text,
-  .nav-item > span:not(.nav-count) {
-    display: none;
-  }
-
-  .sidebar-brand {
-    justify-content: center;
-    padding: 0 0 12px;
-  }
-
-  .nav-item {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .nav-item .nav-count {
-    position: absolute;
-    top: 1px;
-    right: 2px;
-    padding: 0 3px;
-    font-size: 9px;
-  }
-
   .topbar {
     padding-left: 14px;
   }
@@ -8610,4 +8581,262 @@ select:focus {
 .dlpick-item.is-on {
   background: var(--accent-dim);
   border-color: var(--accent-line);
+}
+
+/* ================= 主界面重排：收起侧栏、放大卡片、美化分类栏与磨砂控件 ================= */
+:root[data-bgimage='on'] {
+  --sticky-bg: color-mix(in srgb, var(--bg) 16%, transparent);
+}
+
+/* 左侧栏默认只留图标，固定悬浮在左侧；鼠标移上去向右展开文字，不挤动主内容 */
+.app-main {
+  margin-left: 64px;
+}
+
+/* 播放页没有侧栏，主区域必须回到全宽 */
+.app-player .app-main {
+  margin-left: 0;
+}
+
+.sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 55;
+  width: 64px;
+  height: 100vh;
+  padding: 12px 10px;
+  overflow: hidden;
+  transition:
+    width 190ms var(--ease-out),
+    background 220ms var(--ease),
+    box-shadow 190ms var(--ease-out),
+    backdrop-filter 190ms var(--ease-out);
+}
+
+.sidebar:hover {
+  width: 176px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-2) 90%, transparent),
+    color-mix(in srgb, var(--bg) 84%, transparent)
+  );
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(26px) saturate(1.2);
+  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+}
+
+.sidebar-brand {
+  gap: 0;
+  padding: 0 0 16px;
+  justify-content: center;
+  transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out);
+}
+
+.sidebar:hover .sidebar-brand {
+  gap: 9px;
+  padding: 0 5px 16px;
+  justify-content: flex-start;
+}
+
+.brand-text {
+  min-width: 0;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 190ms var(--ease-out), opacity 120ms var(--ease);
+}
+
+.sidebar:hover .brand-text {
+  max-width: 130px;
+  opacity: 1;
+  transition-delay: 45ms;
+}
+
+.nav-item {
+  height: 40px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 10px;
+  transition:
+    background 160ms var(--ease),
+    color 160ms var(--ease),
+    padding 180ms var(--ease-out),
+    gap 180ms var(--ease-out);
+}
+
+.sidebar:hover .nav-item {
+  padding: 0 10px;
+  gap: 10px;
+  justify-content: flex-start;
+}
+
+.sidebar:not(:hover) .nav-item.active {
+  padding-left: 0;
+}
+
+.sidebar:hover .nav-item.active {
+  padding-left: 12px;
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, var(--accent-dim), transparent);
+  color: var(--text);
+}
+
+.nav-label {
+  min-width: 0;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 190ms var(--ease-out), opacity 120ms var(--ease);
+}
+
+.sidebar:hover .nav-label {
+  max-width: 120px;
+  opacity: 1;
+  transition-delay: 45ms;
+}
+
+.sidebar:not(:hover) .nav-count {
+  display: none;
+}
+
+.nav-glyph {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--surface-soft);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  font-family: var(--font);
+}
+
+.nav-glyph.is-word {
+  font-size: 8.5px;
+  letter-spacing: -0.06em;
+}
+
+/* 分类吸顶栏：去掉明显深色的整块底板，改成和顶栏一致的轻磨砂 */
+.cat-bar {
+  margin: 0 -28px;
+  padding: 8px 28px 10px;
+  background: var(--sticky-bg);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.page-cat {
+  padding-top: 0;
+}
+
+.picks-page {
+  padding-top: 0;
+  padding-bottom: 26px;
+}
+
+.cat-grid {
+  padding-top: 10px;
+  padding-bottom: 8px;
+}
+
+.chip {
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.chip:not(.active) {
+  border-color: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.cat-tools .seg {
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+/* 顶栏搜索框和图标按钮：默认就是轻磨砂半透明，不再只有 hover 才有底色 */
+.search-box input {
+  border-color: color-mix(in srgb, var(--text) 9%, transparent);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent),
+    0 4px 18px rgba(0, 0, 0, 0.1);
+}
+
+.search-icon {
+  left: 9px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--bg-2) 34%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  color: var(--text-3);
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.search-box:focus-within .search-icon {
+  background: var(--accent-dim);
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.search-kbd {
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--surface-soft);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0.9;
+}
+
+.win-btn {
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--bg-2) 28%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.win-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ver-link {
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--surface-soft);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.ver-link:hover {
+  background: var(--surface-hover);
+}
+
+.btn:not(.btn-primary):not(.btn-soft) {
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+
+:root[data-light='on'] .sidebar:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(243, 246, 251, 0.9));
+  box-shadow: 12px 0 36px rgba(15, 23, 42, 0.14);
 }
