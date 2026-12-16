@@ -524,7 +524,7 @@ export function Categories(): JSX.Element {
 
   return (
     <div
-      className="page page-cat"
+      className={`page page-cat${isIp(cat) ? ' is-ip' : ''}`}
       data-cols={settings.homeCols ? String(settings.homeCols) : undefined}
     >
       <div className="cat-bar" ref={barRef}>
