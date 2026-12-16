@@ -9102,6 +9102,12 @@ select:focus {
   content: none;
 }
 
+/* 漫威/DC：栏内的空 cat-tools（真筛选行是栏外的 ip-sticky）在窄屏纵排时
+ * 会白占一行空隙，把工具行往下顶 16px，与纪录片页工具行错位；收掉它。 */
+.page-cat.is-ip .cat-bar .cat-tools {
+  display: none;
+}
+
 /* 侧边栏展开态：轻微半透明磨砂，不再是一块近乎实心的底板 */
 .sidebar.expanded {
   background: linear-gradient(
