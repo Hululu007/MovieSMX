@@ -8717,11 +8717,14 @@ select:focus {
 /* 分类吸顶栏：去掉明显深色的整块底板，改成和顶栏一致的轻磨砂 */
 .cat-bar {
   margin: 0 -28px;
-  padding: 8px 28px 10px;
+  padding: 8px 28px 16px;
   background: var(--sticky-bg);
   backdrop-filter: blur(22px) saturate(1.2);
   -webkit-backdrop-filter: blur(22px) saturate(1.2);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+  /* 底边做 16px 渐隐：保留当前底色透明度，海报滚到栏底时平滑透出而不是硬切一条边 */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
 }
 
 .page-cat {
