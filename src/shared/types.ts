@@ -209,11 +209,11 @@ export interface LiveGroup {
   channels: LiveChannel[]
 }
 
-/** 片源大类；marvel / dc 是本地规则表认出来的宇宙分类，不走站点分类接口 */
-export type CatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'marvel' | 'dc'
+/** 片源大类；marvel / dc 是本地规则表认出来的宇宙分类，不走站点分类接口；ethics 是隐藏分类 */
+export type CatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'ethics' | 'marvel' | 'dc'
 
 /** 站点分类接口只认这几个 */
-export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc'
+export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'ethics'
 
 export interface CatFeed {
   items: Vod[]

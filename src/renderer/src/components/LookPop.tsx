@@ -27,15 +27,15 @@ const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
   { key: 'sakura', label: '樱粉', src: bgSakura }
 ]
 
-/** 个性化：纯色背景色 + 纯色主题色两栏，各自可选预设或自定义；另有内置/本地底图。 */
+/** 个性化：背景色 + 主题色合并成一栏，圆点下不配文字；另有内置/本地底图。 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const accent = settings.accent || '#3b82f6'
   const theme = themeFor(accent)
-  const activeAccentName = THEMES.find((t) => t.v.toLowerCase() === accent.toLowerCase())?.name ?? ''
   const bgColor = settings.bgColor || legacyBgFor(accent)
   const bgTheme = bgThemeFor(bgColor)
-  const activeBgName = BG_THEMES.find((t) => t.color.toLowerCase() === bgColor.toLowerCase())?.name ?? ''
+  const bgActive = BG_THEMES.some((t) => t.color.toLowerCase() === bgColor.toLowerCase())
+  const accentActive = THEMES.some((t) => t.v.toLowerCase() === theme.v.toLowerCase())
   const [picking, setPicking] = useState(false)
   const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
   const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
@@ -62,10 +62,27 @@ export function LookPanel(): JSX.Element {
   return (
     <div className="panel look-panel">
       <div className="kv kv-col">
-        <div className="look-color-block">
-          <div className="color-row-head">
+        <div className="look-color-line">
+          <div className="look-color-group">
             <span className="kv-key">背景色</span>
-            <label className="theme-pick-wrap" title="自定义背景色（纯色）">
+            <div className="theme-row look-color-dots">
+              {BG_THEMES.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  title={`${t.name}背景`}
+                  aria-label={`背景色 ${t.name}`}
+                  aria-pressed={bgActive && bgColor.toLowerCase() === t.color.toLowerCase()}
+                  className={`theme-dot theme-dot-solid${bgActive && bgColor.toLowerCase() === t.color.toLowerCase() ? ' on' : ''}`}
+                  style={{ background: t.color }}
+                  onClick={() => updateSettings({ bgColor: t.color })}
+                />
+              ))}
+            </div>
+            <label
+              className="theme-pick-wrap look-color-pick"
+              title={`自定义背景色（当前 ${bgTheme.color.toUpperCase()}）`}
+            >
               <input
                 type="color"
                 aria-label="自定义背景色"
@@ -73,35 +90,32 @@ export function LookPanel(): JSX.Element {
                 onChange={(e) => updateSettings({ bgColor: e.target.value.toLowerCase() })}
               />
               <span
-                className={`theme-pick-swatch${activeBgName ? '' : ' on'}`}
+                className={`theme-pick-swatch${bgActive ? '' : ' on'}`}
                 style={{ background: bgTheme.color }}
               />
-              <span className="theme-pick-hex">{bgTheme.color.toUpperCase()}</span>
             </label>
           </div>
-          <div className="theme-row theme-row-basic">
-            {BG_THEMES.map((t) => (
-              <button
-                key={t.name}
-                type="button"
-                title={`${t.name}背景`}
-                aria-label={`背景色 ${t.name}`}
-                aria-pressed={activeBgName === t.name}
-                className={`theme-dot theme-dot-lg theme-dot-solid${activeBgName === t.name ? ' on' : ''}`}
-                style={{ background: t.color }}
-                onClick={() => updateSettings({ bgColor: t.color })}
-              >
-                <span>{t.name}</span>
-              </button>
-            ))}
-          </div>
-          <span className="muted kv-hint">只决定界面底色和深浅，选浅色会切换整套浅色文字。</span>
-        </div>
 
-        <div className="look-color-block look-color-block-theme">
-          <div className="color-row-head">
+          <div className="look-color-group">
             <span className="kv-key">主题色</span>
-            <label className="theme-pick-wrap" title="自定义主题色（纯色）">
+            <div className="theme-row look-color-dots">
+              {THEMES.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  title={`${t.name}主题色`}
+                  aria-label={`主题色 ${t.name}`}
+                  aria-pressed={accentActive && theme.v.toLowerCase() === t.v.toLowerCase()}
+                  className={`theme-dot theme-dot-solid${accentActive && theme.v.toLowerCase() === t.v.toLowerCase() ? ' on' : ''}`}
+                  style={{ background: t.v }}
+                  onClick={() => updateSettings({ accent: t.v })}
+                />
+              ))}
+            </div>
+            <label
+              className="theme-pick-wrap look-color-pick"
+              title={`自定义主题色（当前 ${theme.v.toUpperCase()}）`}
+            >
               <input
                 type="color"
                 aria-label="自定义主题色"
@@ -109,29 +123,11 @@ export function LookPanel(): JSX.Element {
                 onChange={(e) => updateSettings({ accent: e.target.value.toLowerCase() })}
               />
               <span
-                className={`theme-pick-swatch${activeAccentName ? '' : ' on'}`}
+                className={`theme-pick-swatch${accentActive ? '' : ' on'}`}
                 style={{ background: theme.v }}
               />
-              <span className="theme-pick-hex">{theme.v.toUpperCase()}</span>
             </label>
           </div>
-          <div className="theme-row theme-row-basic">
-            {THEMES.map((t) => (
-              <button
-                key={t.name}
-                type="button"
-                title={`${t.name}主题色`}
-                aria-label={`主题色 ${t.name}`}
-                aria-pressed={activeAccentName === t.name}
-                className={`theme-dot theme-dot-lg theme-dot-solid${activeAccentName === t.name ? ' on' : ''}`}
-                style={{ background: t.v }}
-                onClick={() => updateSettings({ accent: t.v })}
-              >
-                <span>{t.name}</span>
-              </button>
-            ))}
-          </div>
-          <span className="muted kv-hint">只决定按钮、选中态、进度条等强调色，与背景色互不影响。</span>
         </div>
       </div>
 

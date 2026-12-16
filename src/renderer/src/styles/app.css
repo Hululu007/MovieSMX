@@ -2558,7 +2558,7 @@ body.mx-menu .pb-btn[data-tip]::after {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 372px;
+  width: 460px;
   max-height: calc(100vh - 64px);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -7559,6 +7559,52 @@ body.mx-idle .local-top {
 .theme-row-basic {
   gap: 16px;
   padding: 4px 2px 22px;
+}
+
+/* 背景色 + 主题色合并为紧凑一栏：标题内联、圆点无文字、不占两行 */
+.look-color-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.look-color-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.look-color-group + .look-color-group {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+
+.look-color-group .kv-key {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.look-color-dots {
+  margin: 0;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.look-color-dots .theme-dot {
+  width: 19px;
+  height: 19px;
+  border-width: 2px;
+}
+
+.look-color-pick {
+  flex: none;
+}
+
+.look-color-pick .theme-pick-swatch {
+  width: 19px;
+  height: 19px;
 }
 
 .look-color-block + .look-color-block {

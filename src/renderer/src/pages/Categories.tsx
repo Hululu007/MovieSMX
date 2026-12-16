@@ -23,9 +23,14 @@ const CHIPS: { key: TabKey; label: string }[] = [
   { key: 'dc', label: 'DC' }
 ]
 
+/** 隐藏分类：平时不出现，连续快速点「电影 / DC」5 次才解锁显示 */
+const ETHICS_CHIP: { key: TabKey; label: string } = { key: 'ethics', label: '伦理片' }
+const ETHICS_KEY = 'moviesmx.cat.ethics'
+
 /** 漫威 / DC 走本地规则表的片池，不走站点分类接口 */
 const IP_KEYS = new Set<TabKey>(['marvel', 'dc'])
 const isIp = (k: TabKey): k is 'marvel' | 'dc' => IP_KEYS.has(k)
+const isEthicsKey = (k: TabKey): boolean => k === 'movie' || k === 'dc'
 
 type SortKey = 'default' | 'rating' | 'yearNew' | 'yearOld'
 
@@ -81,8 +86,8 @@ function readFeed(key: CatKey): FeedEntry | null {
     const db = JSON.parse(raw) as FeedEntry
     if (!Array.isArray(db?.items) || !db.items.length) return null
     if (!db.at || Date.now() - db.at > FEED_TTL) return null
-    // 老缓存里可能存着成人/擦边片，读回来先清一遍
-    const items = db.items.filter((v) => v && !isAdult(v))
+    // 老缓存里可能存着成人/擦边片，读回来先清一遍；伦理片分类本身按分类放行
+    const items = db.items.filter((v) => v && (key === 'ethics' || !isAdult(v)))
     if (!items.length) return null
     return { items, hasMore: db.hasMore, at: db.at }
   } catch {
@@ -236,18 +241,25 @@ export function Categories(): JSX.Element {
   const [err, setErr] = useState('')
   const ratings = useStore((s) => s.ratings)
   const settings = useStore((s) => s.settings)
+  const [ethicsUnlocked, setEthicsUnlocked] = useState(() => {
+    try {
+      return localStorage.getItem(ETHICS_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const ethicsClickRef = useRef({ n: 0, at: 0 })
 
   /* 首页自定义：模块开关决定显示哪些页签（设置里关掉的就不出现在分类栏） */
-  const chips = useMemo(
-    () =>
-      CHIPS.filter((c) => {
-        // 精选口碑好片是默认首页，始终保留
-        if (c.key === 'picks') return true
-        if (c.key === 'marvel' || c.key === 'dc') return settings.modIp !== false
-        return true
-      }),
-    [settings.modIp]
-  )
+  const chips = useMemo(() => {
+    const base = CHIPS.filter((c) => {
+      // 精选口碑好片是默认首页，始终保留
+      if (c.key === 'picks') return true
+      if (c.key === 'marvel' || c.key === 'dc') return settings.modIp !== false
+      return true
+    })
+    return ethicsUnlocked ? [...base, ETHICS_CHIP] : base
+  }, [settings.modIp, ethicsUnlocked])
 
   // 当前页签被关掉了就落到「电影」，别停在一个看不见的分区上
   useEffect(() => {
@@ -559,6 +571,26 @@ export function Categories(): JSX.Element {
               aria-selected={cat === c.key}
               className={`chip${cat === c.key ? ' active' : ''}`}
               onClick={() => {
+                const now = Date.now()
+                if (isEthicsKey(c.key)) {
+                  if (!ethicsUnlocked) {
+                    const ref = ethicsClickRef.current
+                    const n = now - ref.at <= 2500 ? ref.n + 1 : 1
+                    ref.n = n
+                    ref.at = now
+                    if (n >= 5) {
+                      ref.n = 0
+                      try {
+                        localStorage.setItem(ETHICS_KEY, '1')
+                      } catch {
+                        /* 存不了就只在本轮生效 */
+                      }
+                      setEthicsUnlocked(true)
+                    }
+                  }
+                } else {
+                  ethicsClickRef.current.n = 0
+                }
                 if (c.key !== cat) setCat(c.key)
               }}
             >

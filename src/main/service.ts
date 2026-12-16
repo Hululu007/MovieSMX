@@ -377,6 +377,7 @@ export const CATS: { key: CatKey; title: string }[] = [
  * 纪录片、动漫、综艺先认，剩下的按「剧」和「片」兜底（连续剧 / 动作片）。
  */
 const CAT_RULES: { key: CatKey; test: RegExp }[] = [
+  { key: 'ethics', test: /(伦理|倫理)/ },
   { key: 'doc', test: /(纪录|记录|紀録|紀錄)/ },
   { key: 'anime', test: /(动漫|动画|番剧|国漫|漫畫|漫画)/ },
   { key: 'show', test: /(综艺|真人秀|脱口秀|訪談|访谈)/ },
@@ -526,8 +527,8 @@ export async function categoryFeed(
     if (r.value.length >= 15) full = true
     for (const vod of r.value) {
       if (!vod.pic) continue
-      // 分类页是"逛"的场景，不展示成人和擦边片；主动搜索那条路不过这里
-      if (isAdult(vod)) continue
+      // 分类页是"逛"的场景，不展示成人和擦边片；隐藏的伦理片分类是用户主动触发进入的，按分类本身放行
+      if (bucket !== 'ethics' && isAdult(vod)) continue
       const ik = `${vod.siteId}-${vod.vodId}`
       if (seenItem.has(ik)) continue
       let nk = nameKey(vod.name)

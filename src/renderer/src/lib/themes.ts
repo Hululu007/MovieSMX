@@ -56,51 +56,54 @@ export function isHexColor(s: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(String(s ?? '').trim())
 }
 
-/** 背景色预设：全部是纯色，不再用渐变点糊在一起 */
+/**
+ * 背景色预设：全部是纯色，不再用渐变点糊在一起。
+ * 颜色球用能一眼分出蓝 / 绿 / 红 / 紫的中间调，不再是一排接近黑的圆点。
+ */
 export const BG_THEMES: BgThemeDef[] = [
   {
-    name: '纯黑',
-    color: '#000000',
-    bg: '#000000',
-    bg2: '#0f0f11',
-    bg3: '#1a1a1d',
-    side: '#050506',
-    glowMul: 0
-  },
-  {
-    name: '深灰',
-    color: '#1a1c20',
-    bg: '#1a1c20',
-    bg2: '#24272c',
-    bg3: '#2e3238',
-    side: '#212429',
+    name: '炭灰',
+    color: '#2c313a',
+    bg: '#2c313a',
+    bg2: '#373d48',
+    bg3: '#434a57',
+    side: '#252a32',
     glowMul: 0.5
   },
   {
-    name: '深蓝',
-    color: '#0a1122',
-    bg: '#0a1122',
-    bg2: '#121b31',
-    bg3: '#1a2742',
-    side: '#0d162a',
+    name: '海蓝',
+    color: '#244a80',
+    bg: '#244a80',
+    bg2: '#2e5b9a',
+    bg3: '#396db5',
+    side: '#1e3f6e',
     glowMul: 1
   },
   {
-    name: '墨绿',
-    color: '#0c1b16',
-    bg: '#0c1b16',
-    bg2: '#13251e',
-    bg3: '#1a3027',
-    side: '#0f211b',
+    name: '松绿',
+    color: '#245c46',
+    bg: '#245c46',
+    bg2: '#2e7056',
+    bg3: '#388469',
+    side: '#1e4e3b',
     glowMul: 0.8
   },
   {
     name: '酒红',
-    color: '#1c1014',
-    bg: '#1c1014',
-    bg2: '#28161c',
-    bg3: '#352028',
-    side: '#24121a',
+    color: '#6b2337',
+    bg: '#6b2337',
+    bg2: '#812c44',
+    bg3: '#973652',
+    side: '#5c1d30',
+    glowMul: 0.8
+  },
+  {
+    name: '星紫',
+    color: '#463178',
+    bg: '#463178',
+    bg2: '#553d91',
+    bg3: '#6549ab',
+    side: '#3c2a68',
     glowMul: 0.8
   },
   {
