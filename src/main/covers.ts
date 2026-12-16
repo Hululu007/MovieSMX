@@ -57,17 +57,45 @@ const DL_TIMEOUT = 4000
 const SOFT_FAIL_TTL = 2_000
 
 let running = 0
-const waiters: (() => void)[] = []
+const fgWaiters: (() => void)[] = []
+const bgWaiters: (() => void)[] = []
 
-async function takeSlot(): Promise<void> {
-  if (running >= MAX_DL) await new Promise<void>((resolve) => waiters.push(resolve))
+/**
+ * 前台（页面里真正要显示的封面）优先于后台预取；
+ * 同一优先级里严格 FIFO，保证按页面从前往后的顺序拿下载名额。
+ */
+async function takeSlot(low = false): Promise<void> {
+  if (running >= MAX_DL) {
+    await new Promise<void>((resolve) => (low ? bgWaiters : fgWaiters).push(resolve))
+  }
   running++
 }
 
 function freeSlot(): void {
   running--
-  const next = waiters.shift()
+  const next = fgWaiters.shift() ?? bgWaiters.shift()
   if (next) next()
+}
+
+/**
+ * 前台封面并发闸门：页面卡片是按 DOM 顺序（也就是从上到下、从左到右）来要图的，
+ * 这里一次只放 6 张（正好一屏一行），前面的先下完再轮到后面的，
+ * 避免几十张图同时挤进图床、后排图反而先回来把前排顶成空白。
+ */
+const FG_MAX = 6
+let fgRunning = 0
+const fgSlotWaiters: (() => void)[] = []
+
+async function takeFgSlot(): Promise<void> {
+  if (fgRunning >= FG_MAX) await new Promise<void>((resolve) => fgSlotWaiters.push(resolve))
+  fgRunning++
+}
+
+function freeFgSlot(): void {
+  fgRunning--
+  const next = fgSlotWaiters.shift()
+  if (next) next()
+  else pumpPrefetch()
 }
 
 /** 单域名并发闸门：超时从真正开始连图床时才算，排队等连接的时间不计入超时 */
@@ -510,7 +538,7 @@ export type CoverStream =
  * 一张图只下一条流：第一个请求拿流式响应，同一时刻重复请求的其它封面
  * 就等这条下完直接拿内存里的整张图（还是走本地缓存，不重复劳烦图床）。
  */
-async function streamOrWait(remote: string, referer: string): Promise<Fetched | CoverStream> {
+async function streamOrWait(remote: string, referer: string, low = false): Promise<Fetched | CoverStream> {
   const running = inflight.get(remote)
   if (running) return (await running) ?? { ok: false, hard: false }
 
@@ -535,7 +563,8 @@ async function streamOrWait(remote: string, referer: string): Promise<Fetched | 
     /* ignore */
   }
 
-  await takeSlot()
+  if (!low) await takeFgSlot()
+  await takeSlot(low)
   let freed = false
   let hostHeld = false
   const release = (): void => {
@@ -546,6 +575,7 @@ async function streamOrWait(remote: string, referer: string): Promise<Fetched | 
       freeHostSlot(host)
     }
     freeSlot()
+    if (!low) freeFgSlot()
     inflight.delete(remote)
   }
 
@@ -660,14 +690,16 @@ export function prefetchCovers(list: string[]): void {
   pumpPrefetch();
 }
 
+/** 页面正在等前台封面时先别再新开后台预取，把图床连接让给当前屏幕 */
 function pumpPrefetch(): void {
+  if (fgRunning > 0 || fgSlotWaiters.length > 0) return
   while (pfRunning < PF_WORKERS && pfQueue.length) {
     const job = pfQueue.shift() as { remote: string; referer: string };
     pfRunning++;
     void (async () => {
       try {
         if (memGet(job.remote) || cachedPath(job.remote) || bundledPath(job.remote)) return;
-        const got = await streamOrWait(job.remote, job.referer);
+        const got = await streamOrWait(job.remote, job.referer, true);
         if (got && got.ok && 'stream' in got) {
           const reader = got.stream.getReader();
           while (true) {

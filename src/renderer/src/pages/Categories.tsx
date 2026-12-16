@@ -415,7 +415,6 @@ export function Categories(): JSX.Element {
         const ok = (list ?? []).filter((v) => v && v.pic && !isAdult(v))
         setMix(ok)
         if (ok.length) prefetchPics(ok, ok.length)
-        if (ok.length) prefetchPics(ok, ok.length)
         if (!ok.length) setMixErr('这一批没搜到，点「换一批」再试试')
       })
       .catch((e) => {
