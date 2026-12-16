@@ -8511,6 +8511,12 @@ select:focus {
   background: linear-gradient(160deg, var(--bg-3), var(--bg-2));
 }
 
+/* 海报压在磨砂带下时不描白线，避免在渐变尾部形成亮边「分层」观感 */
+.page-cat .poster,
+.page-cat .ip-fam-poster > .poster {
+  border-color: transparent;
+}
+
 .skeleton {
   background: var(--surface-soft);
 }
@@ -9017,16 +9023,21 @@ select:focus {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* 颜色层同样按多段平滑衰减到纯透明，与磨砂带的模糊渐隐同节奏，
+   * 不再用 mask 截断（mask 会造成第二条硬切边），也去掉底部 1px 描线 */
   background: linear-gradient(
     to bottom,
     var(--sticky-bg) 0%,
-    var(--sticky-bg) 54%,
-    color-mix(in srgb, var(--sticky-bg) 45%, transparent) 78%,
+    color-mix(in srgb, var(--sticky-bg) 86%, transparent) 16%,
+    color-mix(in srgb, var(--sticky-bg) 70%, transparent) 32%,
+    color-mix(in srgb, var(--sticky-bg) 54%, transparent) 48%,
+    color-mix(in srgb, var(--sticky-bg) 40%, transparent) 62%,
+    color-mix(in srgb, var(--sticky-bg) 27%, transparent) 75%,
+    color-mix(in srgb, var(--sticky-bg) 15%, transparent) 88%,
     transparent 100%
   );
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .cat-bar > * {
@@ -9131,16 +9142,11 @@ select:focus {
   flex: 1;
 }
 
-.frost-band i:nth-child(1) { backdrop-filter: blur(22px) saturate(1.2); -webkit-backdrop-filter: blur(22px) saturate(1.2); }
-.frost-band i:nth-child(2) { backdrop-filter: blur(17px) saturate(1.2); -webkit-backdrop-filter: blur(17px) saturate(1.2); }
-.frost-band i:nth-child(3) { backdrop-filter: blur(12px) saturate(1.18); -webkit-backdrop-filter: blur(12px) saturate(1.18); }
-.frost-band i:nth-child(4) { backdrop-filter: blur(7px) saturate(1.14); -webkit-backdrop-filter: blur(7px) saturate(1.14); }
-.frost-band i:nth-child(5) { backdrop-filter: blur(3px) saturate(1.1); -webkit-backdrop-filter: blur(3px) saturate(1.1); }
-
-/* 漫威 / DC：分类栏是实底，整条模糊保持满强度，与下方筛选栏的毛玻璃衔接 */
+/* 漫威 / DC：分类栏是实底，整条模糊保持满强度，与下方筛选栏的毛玻璃衔接
+ * （分段模糊由 FrostBand 组件内联设置，这里用 !important 覆盖） */
 .app-main:has(.page-cat.is-ip) ~ .frost-band i {
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  backdrop-filter: blur(22px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.2) !important;
 }
 
 /* ===== 自绘滚动轨（ScrollRail 组件）：起点放在分类栏下面，不与「换一批」那一行重叠 ===== */
