@@ -365,12 +365,16 @@ export interface AppSettings {
   liveSpeed?: Record<string, number>
   /** 已加载过的内置频道库标记 */
   liveBuiltinAt?: number
-  /** 个性化背景底图（本地图片绝对路径或内置底图名 star/mist/city/silk，空=没选过底图） */
+  /** 个性化背景底图（本地图片绝对路径或内置底图名，空=没选过底图） */
   bgImage?: string
   /** 背景底图开关（false=临时关闭显示但保留所选底图，不清除） */
   bgOn?: boolean
   /** 背景底图模糊值（px，0~30） */
   bgBlur?: number
+  /** 背景底图显示强度 0~100，越大底图越明显（默认 45） */
+  bgStrength?: number
+  /** 底图关键色：black=深色罩 white=浅色罩，决定整体背景倾向（默认 black） */
+  bgKey?: 'black' | 'white'
 }
 
 /** 直播频道的一条线路（一个频道名下可以有多条地址） */

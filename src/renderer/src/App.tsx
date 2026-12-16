@@ -69,7 +69,7 @@ function Layout(): JSX.Element {
     root.dataset.glass = settings.glass === false ? 'off' : 'on'
     root.dataset.light = th.light ? 'on' : 'off'
 
-    // 个性化底图：内置底图名（star/mist/city/silk）→ 包内 assets；本地图片路径 → file:// URL。
+    // 个性化底图：内置底图名 → 包内 assets；本地图片路径 → file:// URL。
     // bgOn=false 时只临时关闭显示，不清空所选底图。
     const bgRaw = String(settings.bgImage ?? '').trim()
     const bgOn = settings.bgOn !== false
@@ -80,7 +80,13 @@ function Layout(): JSX.Element {
         star: 'assets/bg-stars.jpg',
         mist: 'assets/bg-mist.jpg',
         city: 'assets/bg-city.jpg',
-        silk: 'assets/bg-silk.jpg'
+        silk: 'assets/bg-silk.jpg',
+        forest: 'assets/bg-forest.jpg',
+        nebula: 'assets/bg-nebula.jpg',
+        sunset: 'assets/bg-sunset.jpg',
+        gold: 'assets/bg-gold.jpg',
+        aurora: 'assets/bg-aurora.jpg',
+        sakura: 'assets/bg-sakura.jpg'
       }
       const key = bgRaw.toLowerCase()
       if (builtin[key]) {
@@ -101,9 +107,14 @@ function Layout(): JSX.Element {
       }
     }
     const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
+    // 强度 0~100 → 底图透明度：曲线让低档也能看出变化（0.10~0.75）
+    const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
+    const bgOp = (0.1 + (strength / 100) * 0.65).toFixed(3)
     root.style.setProperty('--bg-image', bgCss)
     root.style.setProperty('--bg-blur', `${blur}px`)
-  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur])
+    root.style.setProperty('--bg-op', bgOp)
+    root.style.setProperty('--bg-key', settings.bgKey === 'white' ? '255,255,255' : '8,10,14')
+  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgOn, settings.bgBlur, settings.bgStrength, settings.bgKey])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；

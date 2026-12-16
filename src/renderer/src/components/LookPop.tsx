@@ -6,13 +6,25 @@ import bgStars from '@/assets/bg-stars.jpg'
 import bgMist from '@/assets/bg-mist.jpg'
 import bgCity from '@/assets/bg-city.jpg'
 import bgSilk from '@/assets/bg-silk.jpg'
+import bgForest from '@/assets/bg-forest.jpg'
+import bgNebula from '@/assets/bg-nebula.jpg'
+import bgSunset from '@/assets/bg-sunset.jpg'
+import bgGold from '@/assets/bg-gold.jpg'
+import bgAurora from '@/assets/bg-aurora.jpg'
+import bgSakura from '@/assets/bg-sakura.jpg'
 
 /** 内置底图：key 写进 settings.bgImage，与本地路径同一个字段。 */
 const BUILTIN_BGS: { key: string; label: string; src: string }[] = [
   { key: 'star', label: '夜空', src: bgStars },
   { key: 'mist', label: '雾山', src: bgMist },
   { key: 'city', label: '夜城', src: bgCity },
-  { key: 'silk', label: '流光', src: bgSilk }
+  { key: 'silk', label: '流光', src: bgSilk },
+  { key: 'forest', label: '翠林', src: bgForest },
+  { key: 'nebula', label: '紫霞', src: bgNebula },
+  { key: 'sunset', label: '绯红', src: bgSunset },
+  { key: 'gold', label: '金暮', src: bgGold },
+  { key: 'aurora', label: '极光', src: bgAurora },
+  { key: 'sakura', label: '樱粉', src: bgSakura }
 ]
 
 /** 个性化：黑白灰深蓝四套基础主题 + 自定义取色 / 内置或本地底图（可临时关闭不清除）+ 模糊值 / 氛围光 / 毛玻璃。 */
@@ -23,6 +35,8 @@ export function LookPanel(): JSX.Element {
   const activeName = THEMES.some((t) => t.name === theme.name) ? theme.name : ''
   const [picking, setPicking] = useState(false)
   const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
+  const strength = Math.max(0, Math.min(100, Number(settings.bgStrength ?? 45) || 0))
+  const keyBlack = settings.bgKey !== 'white'
   const bgImage = settings.bgImage || ''
   const bgOn = settings.bgOn !== false
   const isBuiltin = BUILTIN_BGS.some((b) => b.key === bgImage)
@@ -152,7 +166,43 @@ export function LookPanel(): JSX.Element {
             />
             <span className="bg-blur-val">{blur}px</span>
           </div>
-          <span className="muted kv-hint">内置四张直接点选，或选一张本地图片铺在软件后面；开关只隐藏不删除，模糊随时调（0=清晰）。</span>
+          <div className="bg-blur-row">
+            <span className="bg-blur-label">显示强度</span>
+            <input
+              type="range"
+              className="bg-blur-range"
+              aria-label="背景底图显示强度"
+              min={0}
+              max={100}
+              step={5}
+              value={strength}
+              disabled={!bgImage || !bgOn}
+              onChange={(e) => updateSettings({ bgStrength: Number(e.target.value) })}
+            />
+            <span className="bg-blur-val">{strength}%</span>
+          </div>
+          <div className="bg-blur-row">
+            <span className="bg-blur-label">关键色</span>
+            <div className="seg seg-sm" role="group" aria-label="底图关键色">
+              <button
+                type="button"
+                className={keyBlack ? 'on' : ''}
+                title="深色罩：底图整体压暗，界面保持暗色"
+                onClick={() => updateSettings({ bgKey: 'black' })}
+              >
+                黑
+              </button>
+              <button
+                type="button"
+                className={!keyBlack ? 'on' : ''}
+                title="浅色罩：底图整体提亮偏白"
+                onClick={() => updateSettings({ bgKey: 'white' })}
+              >
+                白
+              </button>
+            </div>
+          </div>
+          <span className="muted kv-hint">内置十张直接点选，或选本地图片；强度越大底图越明显，关键色决定整体压暗还是提亮；开关只隐藏不删除。</span>
         </div>
       </div>
 

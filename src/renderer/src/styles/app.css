@@ -3778,14 +3778,15 @@ body.mx-menu .pb-btn[data-tip]::after {
   flex-direction: column;
   gap: 8px;
   margin: 0 -28px;
-  padding: 0 28px 6px;
+  padding: 0 28px;
   background: var(--bg);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
+/* 行高与纪录片等普通分类页的推荐/评分条一致（32px） */
 .ip-tools {
   gap: 10px;
-  padding-bottom: 2px;
+  padding-bottom: 0;
 }
 
 /* 漫威/DC 首次进来要扫片源，空屏容易让人以为这一类没片，所以放一行明说的加载提示 */
@@ -7443,15 +7444,20 @@ body.mx-idle .local-top {
   background: var(--bg-image, none) center / cover no-repeat;
   filter: blur(var(--bg-blur, 8px));
   transform: scale(1.05);
-  opacity: 0.56;
+  opacity: var(--bg-op, 0.45);
   pointer-events: none;
 }
 
+/* 关键色罩层：black=深色罩压暗（默认），white=浅色罩提亮——跟随底图强度 */
 .app-backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(8, 10, 14, 0.42), rgba(8, 10, 14, 0.64));
+  background: linear-gradient(
+    180deg,
+    rgba(var(--bg-key, 8, 10, 14), calc(1 - var(--bg-op, 0.45) * 0.9)),
+    rgba(var(--bg-key, 8, 10, 14), calc(1 - var(--bg-op, 0.45) * 0.65))
+  );
 }
 
 .theme-row-basic {
@@ -7533,13 +7539,14 @@ body.mx-idle .local-top {
 
 .bg-builtin-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 2px 0 10px;
 }
 
 .bg-builtin-thumb {
   position: relative;
-  flex: 1;
+  width: calc((100% - 32px) / 5);
   min-width: 0;
   padding: 0;
   border: 1px solid var(--line-2);
@@ -7553,15 +7560,15 @@ body.mx-idle .local-top {
 .bg-builtin-thumb img {
   display: block;
   width: 100%;
-  height: 56px;
+  height: 44px;
   object-fit: cover;
 }
 
 .bg-builtin-thumb span {
   position: absolute;
-  left: 6px;
-  bottom: 5px;
-  font-size: 11px;
+  left: 5px;
+  bottom: 4px;
+  font-size: 10.5px;
   color: #fff;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   pointer-events: none;
@@ -7658,8 +7665,13 @@ body.mx-idle .local-top {
   border-right-color: var(--line);
 }
 
+/* 浅色主题底图罩层改为跟关键色/强度走（由 App.tsx 写入 --bg-key/--bg-op） */
 :root[data-light='on'] .app-backdrop::after {
-  background: linear-gradient(180deg, rgba(244, 246, 250, 0.5), rgba(233, 237, 243, 0.72));
+  background: linear-gradient(
+    180deg,
+    rgba(var(--bg-key, 255, 255, 255), calc(1 - var(--bg-op, 0.45) * 0.85)),
+    rgba(var(--bg-key, 255, 255, 255), calc(1 - var(--bg-op, 0.45) * 0.55))
+  );
 }
 
 :root[data-light='on'] .panel,
@@ -8358,12 +8370,16 @@ body.mx-idle .local-top {
   --surface-soft: rgba(255, 255, 255, 0.42);
 }
 
-.app-backdrop {
-  opacity: 0.78;
+:root[data-light='on'] .app-backdrop {
+  opacity: calc(var(--bg-op, 0.45) * 1.15);
 }
 
-.app-backdrop::after {
-  background: linear-gradient(180deg, rgba(8, 10, 14, 0.24), rgba(8, 10, 14, 0.46));
+:root[data-light='on'] .app-backdrop::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, calc(1 - var(--bg-op, 0.45) * 0.85)),
+    rgba(255, 255, 255, calc(1 - var(--bg-op, 0.45) * 0.55))
+  );
 }
 
 .sidebar {
@@ -9176,7 +9192,7 @@ select:focus {
  * ip-sticky 自身不再画底色/毛玻璃，按钮直接浮在这条带上（z 提到 40，
  * 高于 frost-band 的 39，文字不会被 backdrop-filter 糊掉）。 */
 .app-main:has(.page-cat.is-ip) ~ .frost-band {
-  height: calc(58px + var(--catbar-h, 54px) + 42px);
+  height: calc(58px + var(--catbar-h, 54px) + 36px);
 }
 
 .page-cat.is-ip .ip-sticky {
