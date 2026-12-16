@@ -69,6 +69,7 @@ function Layout(): JSX.Element {
 
     // 个性化底图：本地图片路径转成 file:// URL，模糊值写进 CSS 变量
     const bgRaw = String(settings.bgImage ?? '').trim()
+    root.dataset.bgimage = bgRaw ? 'on' : 'off'
     let bgCss = 'none'
     if (bgRaw) {
       let norm = bgRaw.replace(/\\/g, '/').replace(/\/{2,}/g, '/')

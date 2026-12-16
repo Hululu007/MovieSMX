@@ -8280,3 +8280,334 @@ body.mx-idle .local-top {
   opacity: 0.24 !important;
   z-index: 0 !important;
 }
+
+/* ================= 主题表面统一：主题色与底图穿透到搜索框、面板和各类矩形框 ================= */
+:root {
+  --surface-panel: color-mix(in srgb, var(--bg-2) 88%, transparent);
+  --surface-card: color-mix(in srgb, var(--bg-3) 58%, transparent);
+  --surface-input: color-mix(in srgb, var(--bg-3) 80%, transparent);
+  --surface-input-focus: color-mix(in srgb, var(--bg-3) 95%, transparent);
+  --surface-soft: color-mix(in srgb, var(--bg-3) 46%, transparent);
+  --surface-hover: color-mix(in srgb, var(--accent) 16%, transparent);
+  --topbar-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-2) 94%, transparent),
+    color-mix(in srgb, var(--bg) 88%, transparent)
+  );
+  --sidebar-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sidebar-top, var(--bg-2)) 96%, transparent),
+    color-mix(in srgb, var(--bg) 92%, transparent)
+  );
+  --sticky-bg: color-mix(in srgb, var(--bg) 90%, transparent);
+}
+
+/* 有背景底图时，表面更透一点，让底图真正透出来 */
+:root[data-bgimage='on'] {
+  --surface-panel: color-mix(in srgb, var(--bg-2) 56%, transparent);
+  --surface-card: color-mix(in srgb, var(--bg-3) 40%, transparent);
+  --surface-input: color-mix(in srgb, var(--bg-3) 56%, transparent);
+  --surface-input-focus: color-mix(in srgb, var(--bg-3) 72%, transparent);
+  --surface-soft: color-mix(in srgb, var(--bg-3) 32%, transparent);
+  --topbar-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-2) 52%, transparent),
+    color-mix(in srgb, var(--bg) 34%, transparent)
+  );
+  --sidebar-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sidebar-top, var(--bg-2)) 50%, transparent),
+    color-mix(in srgb, var(--bg) 24%, transparent)
+  );
+  --sticky-bg: color-mix(in srgb, var(--bg) 42%, transparent);
+}
+
+/* 白色主题单独保持浅色表面，但同样允许底图透出来 */
+:root[data-light='on'] {
+  --surface-panel: rgba(255, 255, 255, 0.84);
+  --surface-card: rgba(255, 255, 255, 0.6);
+  --surface-input: rgba(255, 255, 255, 0.92);
+  --surface-input-focus: #ffffff;
+  --surface-soft: rgba(15, 23, 42, 0.045);
+  --surface-hover: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+:root[data-light='on'][data-bgimage='on'] {
+  --surface-panel: rgba(255, 255, 255, 0.66);
+  --surface-card: rgba(255, 255, 255, 0.5);
+  --surface-input: rgba(255, 255, 255, 0.7);
+  --surface-input-focus: rgba(255, 255, 255, 0.88);
+  --surface-soft: rgba(255, 255, 255, 0.42);
+}
+
+.app-backdrop {
+  opacity: 0.78;
+}
+
+.app-backdrop::after {
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.24), rgba(8, 10, 14, 0.46));
+}
+
+.sidebar {
+  background: var(--sidebar-bg);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+}
+
+.topbar {
+  background: var(--topbar-bg);
+  backdrop-filter: saturate(150%) blur(16px);
+  -webkit-backdrop-filter: saturate(150%) blur(16px);
+}
+
+:root[data-light='on'] .sidebar {
+  background: var(--sidebar-bg);
+}
+
+:root[data-light='on'] .topbar {
+  background: var(--topbar-bg) !important;
+  border-bottom-color: var(--line) !important;
+}
+
+/* 输入框 / 搜索框统一跟主题走，不再固定成白色半透明 */
+input,
+textarea,
+select {
+  background: var(--surface-input);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  background: var(--surface-input-focus);
+}
+
+.search-box input {
+  background: var(--surface-input);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.search-box input:focus {
+  background: var(--surface-input-focus);
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.search-kbd {
+  background: var(--surface-soft);
+}
+
+:root[data-light='on'] input,
+:root[data-light='on'] textarea,
+:root[data-light='on'] select,
+:root[data-light='on'] input:focus,
+:root[data-light='on'] textarea:focus,
+:root[data-light='on'] .search-box input {
+  background: var(--surface-input) !important;
+}
+
+:root[data-light='on'] .search-box input:focus {
+  background: var(--surface-input-focus) !important;
+}
+
+/* 吸顶栏不再用整块不透明底色，底图可以透过来 */
+.cat-bar,
+.ip-sticky {
+  background: var(--sticky-bg);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+
+/* 面板、浮层、弹窗、抽屉 */
+.panel,
+.look-pop,
+.ctx-menu,
+.drawer,
+.dlp-panel,
+.dlpick-box,
+.dms-panel,
+.dmx-panel,
+.qr-panel,
+.upd-panel,
+.confirm-box,
+.actor-modal,
+.err-boundary,
+.notice,
+.live-bar,
+.live-groups {
+  background: var(--surface-panel);
+}
+
+.panel,
+.live-groups,
+.look-pop,
+.ctx-menu,
+.dms-panel,
+.dmx-panel,
+.qr-panel,
+.upd-panel,
+.confirm-box,
+.actor-modal {
+  backdrop-filter: blur(16px) saturate(1.12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+}
+
+.theme-custom,
+.live-import-text,
+.line-select,
+.dms-input,
+.qr-url,
+.upd-notes,
+.dms-item,
+.ai-cfg-input {
+  background: var(--surface-input);
+}
+
+/* 卡片、列表行、按钮底：从写死的 rgba(255,255,255,x) 改为按主题色调制 */
+.source-chip,
+.source-item,
+.episode:not(.on):not(.active),
+.chip:not(.active):not(.on),
+.seg,
+.btn:not(.btn-primary):not(.btn-soft),
+.icon-btn,
+.back-link,
+.live-channel:not(.active),
+.live-line-btn:not(.active),
+.dlp-row,
+.dlpick-item:not(.is-on),
+.dl-row,
+.dl-ff.is-ok,
+.local-row,
+.local-hint,
+.comment-item,
+.rt-item,
+.cast-item,
+.dmx-card,
+.ai-card,
+.ai-tool,
+.ai-bubble:not(.me),
+.dmx-tabs,
+.dms-tabs {
+  background: var(--surface-card);
+}
+
+.source-chip:hover,
+.source-item:hover,
+.episode:not(.on):not(.active):hover,
+.chip:not(.active):not(.on):hover,
+.btn:not(.btn-primary):not(.btn-soft):hover:not(:disabled),
+.live-channel:not(.active):hover,
+.live-line-btn:not(.active):hover,
+.dlpick-item:not(.is-on):hover,
+.local-row:hover,
+.cast-item:hover {
+  background: var(--surface-hover);
+}
+
+/* 详情页：沉浸背景和玻璃卡片跟着主题/底图走 */
+.detail-page .section {
+  background: var(--surface-card);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+
+.detail-hero {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--text) 8%, transparent),
+    var(--surface-card)
+  );
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+}
+
+.actor-head {
+  background:
+    radial-gradient(420px 180px at 0% 0%, var(--accent-dim), transparent 70%),
+    var(--surface-card);
+}
+
+.cast-item:hover {
+  background: var(--surface-hover);
+}
+
+/* 海报占位、骨架屏也跟随主题底色 */
+.poster {
+  background: linear-gradient(160deg, var(--bg-3), var(--bg-2));
+}
+
+.skeleton {
+  background: var(--surface-soft);
+}
+
+/* 首页骨架卡片不再用固定深灰 */
+.sk-poster {
+  background: var(--surface-card);
+}
+
+/* 补齐剩余小矩形和大块：订阅项、筛选 chip、下载按钮条、AI 面板、弹幕设置项 */
+.sub-item,
+.ip-chip,
+.dl-act,
+.dl-btn,
+.dl-mini,
+.dlp-acts button,
+.dlp-foot button,
+.ai-chip,
+.ai-mini,
+.dmx-pill,
+.confirm-icon,
+.drawer-tabs,
+.search-kbd {
+  background: var(--surface-soft);
+}
+
+.ai-chip,
+.ai-composer,
+.ai-thinking,
+.ai-card {
+  background: var(--surface-panel);
+}
+
+.ai-cfg-input,
+.dmx-slider,
+.dlpick-item {
+  background: var(--surface-input);
+}
+
+.dlp-x,
+.dlpick-x,
+.dms-x,
+.dmx-close {
+  background: var(--surface-soft);
+}
+
+.dlp-x:hover,
+.dlpick-x:hover,
+.dms-x:hover,
+.dmx-close:hover,
+.sub-item:hover,
+.ip-chip:hover,
+.dl-act:hover,
+.dl-btn:hover,
+.dl-mini:hover,
+.dlp-acts button:hover,
+.dlp-foot button:hover,
+.ai-mini:hover {
+  background: var(--surface-hover);
+}
+
+.dms-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.drawer-tabs button.on {
+  background: var(--accent-dim);
+}
+
+.dlpick-item.is-on {
+  background: var(--accent-dim);
+  border-color: var(--accent-line);
+}
