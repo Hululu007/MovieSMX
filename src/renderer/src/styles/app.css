@@ -8991,13 +8991,43 @@ select:focus {
 
 /* ===== 本轮外观微调：顶栏与分类栏背景衔接、按钮不受渐变影响、搜索框更透 ===== */
 
-/* 顶栏底条和下方分类栏用同一块底色，去掉分割线，视觉上连成一片 */
+/* ===== 顶栏 + 分类栏融合为一条磨砂带 =====
+ * 之前是两段各自带 backdrop-filter 的毛玻璃（顶栏一段、分类栏一段），
+ * 海报滚过去时在 y=58 交界处能看到模糊拼缝、出现分层。
+ * 现在模糊统一交给 .app-main::before 一整条带（z 39：压在海报上、按钮下），
+ * 顶栏和分类栏本身只画半透明颜色，不再各自模糊，视觉上就是同一条背景。 */
+.app-main:has(.page-cat) {
+  position: relative;
+}
+
 .app-main:has(.page-cat) .topbar,
 :root[data-light='on'] .app-main:has(.page-cat) .topbar {
   background: var(--sticky-bg) !important;
   border-bottom-color: transparent !important;
-  backdrop-filter: blur(22px) saturate(1.2) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(1.2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.app-main:has(.page-cat)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* 一整条盖住顶栏(58px)+分类栏(--catbar-h)，底部随颜色一起渐隐 */
+  height: calc(58px + var(--catbar-h, 54px));
+  z-index: 39;
+  pointer-events: none;
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 74%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 74%, transparent 100%);
+}
+
+/* 漫威 / DC：分类栏是实底，模糊插到底，与下方筛选栏的毛玻璃衔接 */
+.app-main:has(.page-cat.is-ip)::before {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 100%);
 }
 
 /* 分类栏的渐变只画在 ::before 背景层上，分类按钮和工具按钮保持原样不被淡出 */
@@ -9021,8 +9051,6 @@ select:focus {
     color-mix(in srgb, var(--sticky-bg) 45%, transparent) 78%,
     transparent 100%
   );
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
