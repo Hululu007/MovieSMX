@@ -243,9 +243,12 @@ export function registerIpc(win: BrowserWindow): void {
 
   // ---- 豆瓣 / 烂番茄
   ipcMain.handle(IPC.metaDetail, (_e, name: string, year: string) => meta.metaDetail(name, year))
-  ipcMain.handle(IPC.metaComments, (_e, name: string, year: string) => meta.cachedComments(name, year))
+  ipcMain.handle(IPC.metaComments, (_e, name: string, year: string) => meta.metaComments(name, year))
   ipcMain.handle(IPC.metaCredits, (_e, subjectId: string, name?: string, year?: string) => meta.metaCredits(subjectId, name, year))
-  ipcMain.handle(IPC.metaActor, (_e, actorId: string) => meta.metaActor(actorId))
+  ipcMain.handle(IPC.metaPortraits, (_e, names: string[]) => meta.metaPortraits(names))
+  ipcMain.handle(IPC.metaActor, (_e, actorId: string, name?: string, latin?: string) =>
+    meta.metaActor(actorId, name, latin)
+  )
   ipcMain.handle(IPC.ipFeed, (_e, owner: 'marvel' | 'dc', force?: boolean) => ipfeed.ipFeed(owner, force))
   ipcMain.handle(IPC.metaHints, (_e, list: { name: string; year: string }[]) => meta.metaHints(list))
   ipcMain.handle(IPC.metaWarm, (_e, list: { name: string; year: string; sub?: string }[]) =>

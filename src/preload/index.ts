@@ -57,7 +57,9 @@ const api = {
     detail: (name: string, year: string) => ipcRenderer.invoke(IPC.metaDetail, name, year),
     comments: (name: string, year: string) => ipcRenderer.invoke(IPC.metaComments, name, year),
     credits: (subjectId: string, name?: string, year?: string) => ipcRenderer.invoke(IPC.metaCredits, subjectId, name, year),
-    actor: (actorId: string) => ipcRenderer.invoke(IPC.metaActor, actorId),
+    portraits: (names: string[]) => ipcRenderer.invoke(IPC.metaPortraits, names),
+    actor: (actorId: string, name?: string, latin?: string) =>
+      ipcRenderer.invoke(IPC.metaActor, actorId, name, latin),
     touch: (name: string, year: string, sub?: string) => ipcRenderer.invoke(IPC.metaTouch, name, year, sub),
     hints: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaHints, list),
     warm: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaWarm, list),

@@ -15,6 +15,7 @@ import {
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dataDir } from './store'
+import { smartLookup } from './net'
 
 /**
  * 封面走自己的协议 smximg://，先把图落到 data\covers，命中就直接给本地文件。
@@ -46,6 +47,8 @@ const MAX_DL = 36
 const MAX_PER_HOST = 18
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: MAX_PER_HOST, maxFreeSockets: MAX_PER_HOST, timeout: 30_000 })
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: MAX_PER_HOST, maxFreeSockets: MAX_PER_HOST, timeout: 30_000 })
+
+const coverLookup = smartLookup
 /** 网格卡片缩略图：长边 420 宽，手机上解码快、占内存少 */
 const THUMB_W = 420
 const THUMB_Q = 74
@@ -425,7 +428,7 @@ async function openStream(remote: string, referer: string | null): Promise<Strea
         }
         const req = (isHttps ? https : http).request(
           u,
-          { method: 'GET', headers, agent: isHttps ? httpsAgent : httpAgent },
+          { method: 'GET', headers, agent: isHttps ? httpsAgent : httpAgent, lookup: coverLookup },
           (r) => finish(r)
         )
         const onAbort = (): void => {

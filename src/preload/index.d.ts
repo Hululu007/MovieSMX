@@ -107,7 +107,8 @@ declare global {
         detail: (name: string, year: string) => Promise<FilmMeta | null>
         comments: (name: string, year: string) => Promise<DoubanComment[]>
         credits: (subjectId: string, name?: string, year?: string) => Promise<{ directors: Credit[]; actors: Credit[] }>
-        actor: (actorId: string) => Promise<ActorInfo | null>
+        portraits: (names: string[]) => Promise<Record<string, string>>
+        actor: (actorId: string, name?: string, latin?: string) => Promise<ActorInfo | null>
         touch: (name: string, year: string, sub?: string) => Promise<RatingHint | null>
         hints: (list: { name: string; year: string }[]) => Promise<RatingHint[]>
         warm: (list: { name: string; year: string; sub?: string }[]) => Promise<number>

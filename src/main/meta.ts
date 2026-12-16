@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { ActorInfo, ActorWork, Credit, DoubanComment, DoubanMeta, FilmMeta, RatingHint, TomatoMeta } from '@shared/types'
 import { metaKey } from '@shared/metakey'
 import { dataDir } from './store'
+import { httpGetText } from './net'
 
 /**
  * 影片资料：豆瓣（评分/简介/类型/短评）+ 烂番茄（新鲜度）。
@@ -112,44 +113,44 @@ function noteResult(ok: boolean): void {
 }
 
 async function slot(high = false): Promise<void> {
-  if (running >= MAX_PARALLEL) await new Promise<void>((r) => (high ? qHigh : qLow).push(r))
+  // 低优先级（首页角标预热）最多占 1 条并发，始终给详情页留一条通道，避免详情等在慢请求后面
+  const limit = high ? MAX_PARALLEL : MAX_PARALLEL - 1
+  while (running >= limit) await new Promise<void>((r) => (high ? qHigh : qLow).push(r))
   running++
-  const wait = gap - (Date.now() - lastAt)
+  const cap = high ? Math.min(gap, 1800) : Math.max(gap, 3500)
+  const wait = cap - (Date.now() - lastAt)
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   lastAt = Date.now()
 }
 
 function free(): void {
   running--
-  const next = qHigh.shift() ?? qLow.shift()
-  if (next) next()
+  if (qHigh.length && running < MAX_PARALLEL) {
+    qHigh.shift()!()
+    return
+  }
+  if (qLow.length && running < MAX_PARALLEL - 1) qLow.shift()!()
 }
 
 async function getText(url: string, referer: string, mobile = false, timeout = 12000): Promise<string> {
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), timeout)
   const cookie = url.includes('douban.com') ? doubanCookie() : ''
   try {
-    const res = await fetch(url, {
+    const body = await httpGetText(url, {
+      timeout,
       headers: {
         'user-agent': mobile ? UA_MOBILE : UA_PC,
         referer,
         accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
         'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
         ...(cookie ? { cookie } : {})
-      },
-      signal: ctl.signal
+      }
     })
-    // 403 / 429 / 5xx 才是被限流或抽风，正常 200（哪怕查不到片）都算通
-    noteResult(res.ok)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return await res.text()
+    noteResult(true)
+    return body
   } catch (e) {
     // 带 HTTP 状态码的失败上面已经记过一次，别重复翻倍；网络异常/超时在这里补记
     if (!(e instanceof Error) || !/^HTTP \d/.test(e.message)) noteResult(false)
     throw e
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -188,6 +189,7 @@ function normTitle(s: string): string {
 interface Cand {
   id: string
   title: string
+  year: string
   score: number
   /** 搜索结果里就带着评分，拿角标不用再进详情页 */
   rating: number
@@ -202,39 +204,63 @@ function yearOf(raw: string): number {
 }
 
 /** 手机版搜索结果页带 id + 标题；json 那个 suggest 接口现在对本机 IP 一律回空数组 */
-async function doubanSearch(name: string): Promise<Cand[]> {
-  const html = await getText(
-    `https://m.douban.com/search/?query=${encodeURIComponent(name)}`,
-    'https://m.douban.com/search/',
-    true,
-    12000
-  )
-  const want = normTitle(name)
+/** 解析两类 rexxar 搜索 JSON：/search/movie 的 items 与 /search?type=movie 的 subjects.items */
+function parseSearchCands(data: any, want: string): Cand[] {
+  const items: any[] = Array.isArray(data?.items)
+    ? data.items
+    : Array.isArray(data?.subjects?.items)
+      ? data.subjects.items
+      : []
   const out: Cand[] = []
-  for (const seg of html.split('/movie/subject/').slice(1)) {
-    const id = /^(\d+)/.exec(seg)?.[1]
-    if (!id || out.some((o) => o.id === id)) continue
-    const title = decode(/class="subject-title">([^<]+)</.exec(seg)?.[1] ?? '').trim()
-    if (!title) continue
-    const t = normTitle(title)
+  for (const it of items) {
+    const t = it?.target
+    if (!t) continue
+    const tt = String(it?.target_type ?? '')
+    if (tt && tt !== 'movie') continue
+    const uri = String(t.uri ?? '')
+    if (!tt && uri && !uri.includes('/movie/')) continue
+    const id = String(t.id ?? '')
+    const title = String(t.title ?? '').trim()
+    if (!/^\d+$/.test(id) || !title) continue
+    const nt = normTitle(title)
     let score = 0
-    if (t === want) score = 120
-    else if (t.startsWith(want) || want.startsWith(t)) score = 85
-    else if (t.includes(want) || want.includes(t)) score = 45
+    if (nt === want) score = 120
+    else if (nt.startsWith(want) || want.startsWith(nt)) score = 85
+    else if (nt.includes(want) || want.includes(nt)) score = 45
     if (!score) continue
-    // 分数写在 data-rating（79.0 这种百分制）或 <span>7.9</span>
-    let rating = 0
-    const dr = /data-rating="([\d.]+)"/.exec(seg)?.[1]
-    if (dr) rating = Math.round((Number(dr) / 10) * 10) / 10
-    if (!rating) {
-      const p = /<p class="rating">([\s\S]{0,900}?)<\/p>/.exec(seg)?.[1] ?? ''
-      const m = /<span>(\d\.\d)<\/span>/.exec(p)?.[1]
-      if (m) rating = Number(m)
-    }
-    out.push({ id, title, score, rating, count: 0 })
+    out.push({
+      id,
+      title,
+      year: String(t.year ?? '').trim(),
+      score,
+      rating: Number(t?.rating?.value ?? 0) || 0,
+      count: Number(t?.rating?.count ?? 0) || 0
+    })
   }
-  out.sort((a, b) => b.score - a.score)
+  out.sort((a, b) => b.score - a.score || b.count - a.count)
   return out.slice(0, 4)
+}
+
+async function doubanSearch(name: string): Promise<Cand[]> {
+  const want = normTitle(name)
+  const q = encodeURIComponent(name)
+  // 专用 /search/movie 接口近年频繁返回 need_login；通用 /search?type=movie 对未登录仍可用，两个一起兜底
+  const urls = [
+    `https://m.douban.com/rexxar/api/v2/search/movie?q=${q}&for_mobile=1`,
+    `https://m.douban.com/rexxar/api/v2/search?q=${q}&type=movie&for_mobile=1`
+  ]
+  let lastErr: unknown = null
+  for (const url of urls) {
+    try {
+      const raw = await getText(url, 'https://m.douban.com/search/', true, 6000)
+      const out = parseSearchCands(JSON.parse(raw), want)
+      if (out.length) return out
+    } catch (e) {
+      lastErr = e
+    }
+  }
+  if (lastErr) throw lastErr
+  return []
 }
 
 /* --------------------------------------------------------- 豆瓣：详情页 */
@@ -242,7 +268,7 @@ async function doubanSearch(name: string): Promise<Cand[]> {
 const COUNTRY_RE =
   /^(中国大陆|中国|美国|日本|韩国|英国|法国|德国|中国香港|中国台湾|香港|台湾|印度|泰国|加拿大|澳大利亚|西班牙|意大利|俄罗斯|巴西|墨西哥|瑞典|丹麦|挪威|芬兰|荷兰|比利时|波兰|土耳其|伊朗|以色列|新西兰|阿根廷|智利|奥地利|瑞士|爱尔兰|葡萄牙|希腊|乌克兰|捷克|匈牙利|冰岛|南非|埃及|越南|新加坡|马来西亚|菲律宾|印度尼西亚|巴基斯坦|哥伦比亚|秘鲁|罗马尼亚|保加利亚|塞尔维亚|克罗地亚|斯洛文尼亚|斯洛伐克|立陶宛|拉脱维亚|爱沙尼亚|卢森堡|摩纳哥|冰岛)$/
 
-function parseSubject(html: string, id: string): DoubanMeta | null {
+export function parseSubject(html: string, id: string): DoubanMeta | null {
   const title = /<div class="sub-title">([^<]+)<\/div>/.exec(html)?.[1]
   if (!title) return null
   const titleText = decode(title.trim())
@@ -307,8 +333,90 @@ function parseSubject(html: string, id: string): DoubanMeta | null {
   }
 }
 
+/** rexxar v2 影片 JSON（m.douban.com 的 HTML 详情页现在对本机 IP 403，改走这个接口） */
+function parseSubjectJson(j: any, id: string): DoubanMeta | null {
+  if (!j || !j.title) return null
+  const tv = Boolean(j.is_tv) || j.type === 'tv'
+  const rawRating = Number(j?.rating?.value ?? 0) || 0
+  const rating = Math.round(rawRating * 10) / 10
+  const ratingCount = Number(j?.rating?.count ?? 0) || 0
+  const pickPic = (v: any): string =>
+    String(v?.large ?? v?.normal ?? v?.small ?? (typeof v === 'string' ? v : '')).replace(/^http:\/\//, 'https://')
+  const creditOf = (raw: any, role: string): Credit => {
+    const rawAvatar = raw?.avatar
+    const avatar =
+      typeof rawAvatar === 'string'
+        ? rawAvatar
+        : pickPic(rawAvatar?.large ? rawAvatar.large : rawAvatar?.normal ? rawAvatar.normal : rawAvatar?.small)
+    const char = String(raw?.character ?? '').trim()
+    return {
+      name: String(raw?.name ?? '').trim(),
+      avatar: avatar ? avatar.replace(/^http:\/\//, 'https://') : undefined,
+      role: char ? char.replace(/^饰\s*/, '') : role,
+      id: raw?.id !== undefined ? String(raw.id) : undefined,
+      latin: String(raw?.latin_name ?? '').trim() || undefined
+    }
+  }
+  const pubRaw = Array.isArray(j.pubdate) ? j.pubdate[0] : j.pubdate
+  const pubdate = String(pubRaw ?? '')
+  return {
+    id: String(j.id ?? id),
+    title: String(j.title).trim(),
+    year: String(j.year ?? ''),
+    rating,
+    ratingCount,
+    stars: Number(j?.rating?.star_count ?? 0) || Math.round(rating / 2),
+    genres: Array.isArray(j.genres) ? j.genres.map(String) : [],
+    countries: Array.isArray(j.countries) ? j.countries.map(String) : [],
+    durations: Array.isArray(j.durations) ? j.durations.map(String) : [],
+    pubdate,
+    languages: Array.isArray(j.languages) ? j.languages.map(String) : [],
+    directors: (Array.isArray(j.directors) ? j.directors : []).map((x: any) => creditOf(x, '导演')).filter((x: Credit) => x.name),
+    actors: (Array.isArray(j.actors) ? j.actors : []).map((x: any) => creditOf(x, '演员')).filter((x: Credit) => x.name),
+    intro: String(j.intro ?? ''),
+    aka: Array.isArray(j.aka) ? j.aka.map(String) : [],
+    originalTitle: String(j.original_title ?? ''),
+    isTv: tv,
+    url: `https://movie.douban.com/subject/${String(j.id ?? id)}/`,
+    pic: pickPic(j.pic) || String(j.cover_url ?? '').replace(/^http:\/\//, 'https://')
+  }
+}
+
+/** 热门短评：rexxar interests 接口（HTML 详情页 403 后的替代来源） */
+async function fetchInterestsComments(id: string, limit = 12): Promise<DoubanComment[]> {
+  try {
+    const raw = await getText(
+      `https://m.douban.com/rexxar/api/v2/movie/${id}/interests?count=${limit}&start=0&order_by=hot`,
+      `https://m.douban.com/movie/subject/${id}/`,
+      true,
+      10000
+    )
+    const data = JSON.parse(raw) as any
+    const list: any[] = Array.isArray(data?.interests) ? data.interests : []
+    const out: DoubanComment[] = []
+    for (const it of list) {
+      const text = String(it?.comment ?? '').trim()
+      if (!text) continue
+      const u = it?.user ?? {}
+      out.push({
+        user: String(u?.name ?? '豆瓣用户').trim(),
+        avatar: String(u?.avatar ?? '').replace(/^http:\/\//, 'https://'),
+        rating: Number(it?.rating?.value ?? 0) || 0,
+        text,
+        votes: Number(it?.vote_count ?? 0) || 0,
+        at: String(it?.create_time ?? '').slice(0, 10),
+        source: '豆瓣'
+      })
+      if (out.length >= limit) break
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
 /** 手机版页面里的影评/短评列表（热门在前） */
-function parseComments(html: string, limit = 12): DoubanComment[] {
+export function parseComments(html: string, limit = 12): DoubanComment[] {
   const out: DoubanComment[] = []
   const blocks = html.split('class="user-info"').slice(1)
   for (const b of blocks) {
@@ -339,7 +447,7 @@ function asciiCandidates(name: string, original: string, aka: string[]): string[
   return [...new Set(out.map((s) => s.trim()).filter((s) => s.length > 1))]
 }
 
-async function tomatoLookup(queries: string[], year: string): Promise<TomatoMeta | null> {
+async function tomatoLookup(queries: string[], year: string, timeout = 8000): Promise<TomatoMeta | null> {
   const wantYear = yearOf(year)
   for (const q of queries.slice(0, 2)) {
     try {
@@ -347,7 +455,7 @@ async function tomatoLookup(queries: string[], year: string): Promise<TomatoMeta
         `https://www.rottentomatoes.com/search?search=${encodeURIComponent(q)}`,
         'https://www.rottentomatoes.com/',
         false,
-        12000
+        timeout
       )
       interface Row {
         score: number
@@ -429,41 +537,85 @@ async function fetchMeta(name: string, year: string): Promise<FilmMeta> {
   const wantYear = yearOf(year)
   let douban: DoubanMeta | undefined
   let comments: DoubanComment[] = []
+  let skipTomato = false
   try {
     const cands = await doubanSearch(name)
     // 精确同名优先，最多核对两部（同名不同年份的重拍片要挑对）
     const tries = cands.filter((c) => c.score >= 85).slice(0, 2)
     if (!tries.length && cands.length) tries.push(cands[0])
-    let best: { meta: DoubanMeta; comments: DoubanComment[]; diff: number } | null = null
+    let best: { meta: DoubanMeta; comments: DoubanComment[]; diff: number; partial: boolean } | null = null
     for (const c of tries) {
-      const html = await getText(
-        `https://m.douban.com/movie/subject/${c.id}/`,
-        `https://m.douban.com/movie/subject/${c.id}/`,
-        true,
-        12000
-      )
-      const parsed = parseSubject(html, c.id)
-      if (!parsed) continue
+      let parsed: DoubanMeta | null = null
+      let cmts: DoubanComment[] = []
+      let partial = false
+      // 首选 rexxar v2 JSON（HTML 详情页现在对本机 IP 403，不再花十几秒等它）
+      try {
+        const raw = await getText(
+          `https://m.douban.com/rexxar/api/v2/movie/${c.id}`,
+          `https://m.douban.com/movie/subject/${c.id}/`,
+          true,
+          10000
+        )
+        parsed = parseSubjectJson(JSON.parse(raw), c.id)
+      } catch {
+        /* 详情接口抖动时用搜索结果里的 id/评分兜底，至少评分和演职员入口还能用 */
+      }
+      if (parsed) {
+        cmts = await fetchInterestsComments(c.id)
+      } else {
+        partial = true
+        const stars = Math.round(c.rating)
+        parsed = {
+          id: c.id,
+          title: c.title,
+          year: c.year,
+          rating: c.rating,
+          ratingCount: c.count,
+          stars,
+          genres: [],
+          countries: [],
+          durations: [],
+          pubdate: '',
+          languages: [],
+          directors: [],
+          actors: [],
+          intro: '',
+          aka: [],
+          originalTitle: '',
+          isTv: false,
+          url: `https://movie.douban.com/subject/${c.id}/`,
+          pic: ''
+        }
+      }
       const py = Number(parsed.year) || 0
       const diff = wantYear && py ? Math.abs(py - wantYear) : 0
-      if (!best || diff < best.diff) best = { meta: parsed, comments: parseComments(html), diff }
+      if (!best || diff < best.diff) best = { meta: parsed, comments: cmts, diff, partial }
       if (diff <= 1) break
     }
     // 年份差太远说明是另一部同名片，宁可不给分
     if (best && (!wantYear || best.diff <= 3)) {
       douban = best.meta
       comments = best.comments
+      if (best.partial) skipTomato = true
+      // 详情页实测能通说明风控已解除，别让海报角标还继续等冷却
+      if (doubanBlockedUntil) {
+        doubanBlockedUntil = 0
+        doubanStrikes = 0
+        saveCool()
+      }
     }
-  } catch {
+  } catch (e) {
+    if (/HTTP 403|HTTP 429/.test(e instanceof Error ? e.message : String(e))) blockDouban()
     /* 豆瓣挂了就只留烂番茄 */
   }
 
   let tomato: TomatoMeta | undefined
-  if (douban) {
+  if (douban && !skipTomato) {
     const queries = asciiCandidates(name, douban.originalTitle, douban.aka)
     if (queries.length) {
       try {
-        const t = await tomatoLookup(queries, douban.year || year)
+        // 详情页不被烂番茄拖住：只试一个写法、最多等 3.5 秒，拿不到就先出豆瓣资料
+        const t = await tomatoLookup(queries.slice(0, 1), douban.year || year, 3500)
         if (t) tomato = t
       } catch {
         /* ignore */
@@ -491,7 +643,8 @@ async function fetchMeta(name: string, year: string): Promise<FilmMeta> {
 export async function metaDetail(name: string, year: string): Promise<FilmMeta | null> {
   const key = metaKey(name, year)
   const hit = load()[key]
-  if (hit && Date.now() - hit.at < TTL) return hit
+  // 只有查到了实质资料的才走半年缓存；空结果（限流/瞬断）不直接返回，下次打开详情页还能重试补全
+  if (hit && (hit.douban || hit.tomato) && Date.now() - hit.at < TTL) return hit
   const job = inflight.get(key)
   if (job) return job
   const p = (async (): Promise<FilmMeta> => {
@@ -763,6 +916,7 @@ export function metaWarm(
   let queued = 0
   for (const it of list) {
     if (queued >= WARM_MAX) break
+    if (qLow.length >= 30) break
     if (!it?.name) continue
     const year = it.year ?? ''
     const key = metaKey(it.name, year)
@@ -775,6 +929,8 @@ export function metaWarm(
     void (async (): Promise<RatingHint | null> => {
       await slot()
       try {
+        // 豆瓣整域风控冷却期间别让整页海报预热都去撞烂番茄，把通道留给详情页
+        if (Date.now() < doubanBlockedUntil) return null
         return await fetchScore(it.name, year, it.sub ?? '')
       } finally {
         free()
@@ -794,6 +950,122 @@ export function metaWarm(
 export function cachedComments(name: string, year: string): DoubanComment[] {
   const meta = load()[metaKey(name, year)]
   return meta?.comments ?? []
+}
+
+/* ------------------------------------------------------------ 猫眼短评 */
+
+const maoyanCommentCache = new Map<string, { at: number; data: DoubanComment[] }>()
+const MAOYAN_COMMENT_TTL = 30 * 60_000
+
+function titleNorm(s: string): string {
+  return String(s ?? '')
+    .toLowerCase()
+    .replace(/[\s:：·\-—.。!！?？,，'"“”‘’（）()【】[\]]/g, '')
+}
+
+function firstYearOfMovie(x: Record<string, unknown>): number {
+  const years: number[] = []
+  for (const key of ['rt', 'frt', 'pubDesc']) {
+    const raw = String(x[key] ?? '')
+    for (const m of raw.matchAll(/(19|20)\d{2}/g)) years.push(Number(m[0]))
+  }
+  return years.length ? Math.min(...years) : 0
+}
+
+async function maoyanMovieId(name: string, year: string): Promise<string> {
+  const raw = await httpGetText(
+    `https://m.maoyan.com/ajax/search?kw=${encodeURIComponent(name)}&cityId=1&stype=-1`,
+    {
+      headers: {
+        'user-agent': UA_MOBILE,
+        referer: 'https://m.maoyan.com/',
+        'accept-language': 'zh-CN,zh;q=0.9'
+      },
+      timeout: 7000
+    }
+  )
+  const data = JSON.parse(raw) as { movies?: { list?: Record<string, unknown>[] } }
+  const list = Array.isArray(data?.movies?.list) ? data.movies!.list! : []
+  const want = titleNorm(name)
+  const wy = yearOf(year)
+  let best: { id: string; diff: number; wish: number } | null = null
+  for (const it of list) {
+    if (titleNorm(String(it.nm ?? '')) !== want) continue
+    const id = String(it.id ?? '').trim()
+    if (!/^\d+$/.test(id)) continue
+    const py = firstYearOfMovie(it)
+    const diff = wy && py ? Math.abs(py - wy) : 0
+    if (wy && py && diff > 3) continue
+    const wish = Number(it.wish ?? 0) || 0
+    if (!best || diff < best.diff || (diff === best.diff && wish > best.wish)) {
+      best = { id, diff, wish }
+    }
+  }
+  return best?.id ?? ''
+}
+
+async function fetchMaoyanComments(name: string, year: string, limit = 12): Promise<DoubanComment[]> {
+  const key = `${metaKey(name, year)}`
+  const hit = maoyanCommentCache.get(key)
+  if (hit && Date.now() - hit.at < MAOYAN_COMMENT_TTL) return hit.data
+  try {
+    const id = await maoyanMovieId(name, year)
+    if (!id) {
+      maoyanCommentCache.set(key, { at: Date.now(), data: [] })
+      return []
+    }
+    const raw = await httpGetText(
+      `https://m.maoyan.com/mmdb/comments/movie/${id}.json?v=yes&offset=0&limit=${limit}`,
+      {
+        headers: {
+          'user-agent': UA_MOBILE,
+          referer: `https://m.maoyan.com/movie/${id}`,
+          'accept-language': 'zh-CN,zh;q=0.9'
+        },
+        timeout: 7000
+      }
+    )
+    const data = JSON.parse(raw) as { cmts?: Record<string, unknown>[]; hcmts?: Record<string, unknown>[] }
+    const rawList = [...(Array.isArray(data?.hcmts) ? data.hcmts : []), ...(Array.isArray(data?.cmts) ? data.cmts : [])]
+    const seen = new Set<string>()
+    const out: DoubanComment[] = []
+    for (const c of rawList) {
+      const cid = String(c.id ?? '')
+      if (cid && seen.has(cid)) continue
+      if (cid) seen.add(cid)
+      const text = String(c.content ?? '').replace(/\s+/g, ' ').trim()
+      if (!text) continue
+      out.push({
+        user: String(c.nickName ?? c.nick ?? '猫眼用户').trim() || '猫眼用户',
+        avatar: String(c.avatarurl ?? '').replace(/^http:\/\//, 'https://'),
+        rating: Number(c.score ?? 0) || 0,
+        text,
+        votes: Number(c.approve ?? 0) || 0,
+        at: String(c.time ?? c.startTime ?? '').slice(0, 10),
+        source: '猫眼'
+      })
+      if (out.length >= limit) break
+    }
+    maoyanCommentCache.set(key, { at: Date.now(), data: out })
+    return out
+  } catch {
+    return []
+  }
+}
+
+/** 短评多源聚合：豆瓣（随详情缓存）+ 猫眼（按需拉取），交错排列让两边热门都能露出来 */
+export async function metaComments(name: string, year: string): Promise<DoubanComment[]> {
+  const douban = cachedComments(name, year).map((c) => ({ ...c, source: c.source || '豆瓣' }))
+  const maoyan = await fetchMaoyanComments(name, year)
+  if (!douban.length) return maoyan
+  if (!maoyan.length) return douban
+  const out: DoubanComment[] = []
+  const max = Math.max(douban.length, maoyan.length)
+  for (let i = 0; i < max; i++) {
+    if (douban[i]) out.push(douban[i])
+    if (maoyan[i]) out.push(maoyan[i])
+  }
+  return out
 }
 
 /* ------------------------------------------------------- 豆瓣：演员表 / 影人 */
@@ -825,57 +1097,27 @@ function personOf(raw: any, fallbackRole = ''): Credit {
 
 /** 拉一部片的导演 + 演员（带头像 + 豆瓣影人 ID），结果按片 id 缓存 12 小时 */
 async function subjectIdBySearch(name: string, year: string): Promise<string> {
-  const q = encodeURIComponent(name)
-  // 新版分类型接口不要求登录；老接口带 cookie 时作兜底
-  const urls = [
-    `https://m.douban.com/rexxar/api/v2/search/movie?q=${q}&for_mobile=1`,
-    `https://m.douban.com/rexxar/api/v2/search?q=${q}&type=movie&for_mobile=1`
-  ]
-  const want = normTitle(name)
+  let cands: Cand[] = []
+  try {
+    cands = await doubanSearch(name)
+  } catch {
+    return ''
+  }
   let best = ''
   let bestScore = -1
-  for (const url of urls) {
-    try {
-      const raw = await getText(url, 'https://m.douban.com/search/', true, 8000)
-      const data = JSON.parse(raw) as any
-      const items: any[] = data?.subjects?.items ?? data?.items ?? []
-      for (const it of items) {
-        const t = it?.target
-        if (!t || (it?.target_type && it?.target_type !== 'movie')) continue
-        const id = String(t.id ?? '')
-        const title = String(t.title ?? '')
-        if (!/^\d+$/.test(id) || !title) continue
-        const nt = normTitle(title)
-        let sc = 0
-        if (nt === want) sc = 100
-        else if (nt.includes(want) || want.includes(nt)) sc = 50
-        if (!sc) continue
-        if (year && String(t.year ?? '') === String(year)) sc += 40
-        const votes = Number(t?.rating?.count ?? 0) || 0
-        if (votes > 0) sc += Math.min(20, Math.log10(votes))
-        if (sc > bestScore) {
-          bestScore = sc
-          best = id
-        }
-      }
-      if (best) return best
-    } catch {
-      /* 换下一个接口 */
+  for (const c of cands) {
+    let sc = c.score
+    if (year && c.year === String(year)) sc += 40
+    if (c.count > 0) sc += Math.min(20, Math.log10(c.count))
+    if (sc > bestScore) {
+      bestScore = sc
+      best = c.id
     }
   }
   return best
 }
 
-export async function metaCredits(subjectId: string, name = '', year = ''): Promise<CreditsResult> {
-  let id = String(subjectId ?? '').trim()
-  if (!/^\d+$/.test(id)) {
-    if (!name) return { directors: [], actors: [] }
-    // 不走全局慢队列：演员表只发 1~2 个请求，跟在豆瓣详情页 12s 超时后面等太久
-    id = await subjectIdBySearch(name, year)
-  }
-  if (!/^\d+$/.test(id)) return { directors: [], actors: [] }
-  const hit = creditsCache.get(id)
-  if (hit && Date.now() - hit.at < CAST_TTL) return hit.data
+async function fetchCelebrities(id: string): Promise<CreditsResult | null> {
   try {
     const raw = await getText(
       `https://m.douban.com/rexxar/api/v2/movie/${id}/celebrities?for_mobile=1`,
@@ -890,98 +1132,506 @@ export async function metaCredits(subjectId: string, name = '', year = ''): Prom
     const actors: Credit[] = (Array.isArray(data?.actors) ? data.actors : [])
       .map((x: any) => personOf(x, '演员'))
       .filter((x: Credit) => x.name)
-    const out: CreditsResult = { directors, actors }
-    creditsCache.set(id, { at: Date.now(), data: out })
-    return out
+    if (!directors.length && !actors.length) return null
+    return { directors, actors }
   } catch {
-    return { directors: [], actors: [] }
+    return null
   }
 }
 
-/** 演员详情 + 出演作品：作品按「出名程度」（豆瓣评价人数）从高到低排 */
-export async function metaActor(actorId: string): Promise<ActorInfo | null> {
-  const id = String(actorId ?? '').trim()
-  if (!/^\d+$/.test(id)) return null
-  const hit = actorCache.get(id)
-  if (hit && Date.now() - hit.at < CAST_TTL) return hit.data
+/* ------------------------------------------- 多源影人资料（豆瓣之外） */
+
+interface ExternalProfile {
+  name: string
+  latin: string
+  avatar: string
+  bio: string
+  facts: [string, string][]
+  /** 代表作只拿到片名时存字符串 */
+  works: string[]
+  source: string
+}
+
+const externalCache = new Map<string, { at: number; data: ExternalProfile | null }>()
+const externalPending = new Map<string, Promise<ExternalProfile | null>>()
+const EXTERNAL_TTL = 7 * 24 * 60 * 60_000
+const EXTERNAL_FAIL_TTL = 15 * 60_000
+
+function normPersonName(s: string): string {
+  return String(s || '')
+    .replace(/[\s·•．.\-—_'"“”‘’()（）[\]【】]/g, '')
+    .toLowerCase()
+}
+
+function httpsUrl(u: unknown): string {
+  return String(u ?? '')
+    .trim()
+    .replace(/&amp;/g, '&')
+    .replace(/^http:\/\//, 'https://')
+}
+
+function plainText(s: unknown): string {
+  return decode(String(s ?? '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** 百度百科开放的词条卡片接口：免登录，直接给头像、简介和基本资料 */
+async function fetchBaiduBaikeProfile(name: string): Promise<ExternalProfile | null> {
   try {
-    const referer = `https://m.douban.com/movie/celebrity/${id}/`
-    const infoRaw = await getText(
-      `https://m.douban.com/rexxar/api/v2/celebrity/${id}`,
-      referer,
-      true,
-      12000
+    const raw = await getText(
+      `https://baike.baidu.com/api/openapi/BaikeLemmaCardApi?scope=103&format=json&appid=379020&bk_key=${encodeURIComponent(name)}&bk_length=600`,
+      'https://baike.baidu.com/',
+      false,
+      6500
     )
-    const info = JSON.parse(infoRaw) as any
-    const rawWorks: any[] = []
-    for (let start = 0; start < 150; start += 50) {
-      try {
-        const wRaw = await getText(
-          `https://m.douban.com/rexxar/api/v2/celebrity/${id}/works?start=${start}&count=50`,
-          referer,
-          true,
-          12000
-        )
-        const w = JSON.parse(wRaw) as any
-        const list = Array.isArray(w?.works) ? w.works : []
-        rawWorks.push(...list)
-        if (list.length < 50 || rawWorks.length >= Number(w?.total ?? 0)) break
-      } catch {
-        break
-      }
-      await new Promise((r) => setTimeout(r, 350))
+    const j = JSON.parse(raw) as any
+    const title = plainText(j?.title || j?.key || '')
+    const baseTitle = title.replace(/[（(].*?[)）]/g, '').trim()
+    // 只接受同名/主词条，避免“陈坤”搜到同名词条以外的内容
+    if (!baseTitle || normPersonName(baseTitle) !== normPersonName(name)) return null
+    if (j?.redirect && j.redirect.redirectTitle && normPersonName(String(j.redirect.redirectTitle)) !== normPersonName(name)) {
+      return null
     }
-    const seen = new Set<string>()
-    const works: ActorWork[] = []
-    for (const it of rawWorks) {
-      const w = it?.work
-      if (!w) continue
-      const wid = String(w.id ?? '')
-      if (!wid || seen.has(wid)) continue
-      seen.add(wid)
-      const cover = w.pic ?? {}
-      const pic = String(cover?.normal ?? cover?.large ?? cover?.small ?? '').replace(/^http:\/\//, 'https://')
-      const rating = Number(w?.rating?.value ?? 0) || 0
-      const count = Number(w?.rating?.count ?? 0) || 0
-      works.push({
-        id: wid,
-        title: String(w.title ?? '').trim(),
-        year: String(w.year ?? '').trim(),
-        rating,
-        count,
-        pic,
-        roles: Array.isArray(it?.roles) ? it.roles.map((x: any) => String(x)) : [],
-        url: String(w.url ?? `https://movie.douban.com/subject/${wid}/`)
-      })
+    const avatar = httpsUrl(j?.image || j?.customImg || '')
+    const bio = plainText(j?.abstract || '')
+    const cards: any[] = Array.isArray(j?.card) ? j.card : []
+    const map = new Map<string, string>()
+    for (const c of cards) {
+      const k = plainText(c?.name)
+      const vals = Array.isArray(c?.value) ? c.value : Array.isArray(c?.format) ? c.format : [c?.value]
+      const v = plainText(vals.filter(Boolean).join('、'))
+      if (k && v && !map.has(k)) map.set(k, v)
     }
-    // 评价人数越多越出名；同人数的按评分高的在前
-    works.sort((a, b) => b.count - a.count || b.rating - a.rating)
-    const infoPairs: [string, string][] = []
-    const extraInfo = info?.extra?.info
-    if (Array.isArray(extraInfo)) {
-      for (const pair of extraInfo) {
-        if (Array.isArray(pair) && pair.length >= 2) {
-          infoPairs.push([String(pair[0]), String(pair[1])])
-        }
+    const latin = map.get('外文名') || map.get('英文名') || ''
+    const preferred = [
+      '外文名',
+      '出生日期',
+      '出生地',
+      '国籍',
+      '民族',
+      '职业',
+      '毕业院校',
+      '经纪公司',
+      '代表作品',
+      '主要成就',
+      '身高',
+      '血型',
+      '星座'
+    ]
+    const facts: [string, string][] = []
+    for (const k of preferred) {
+      const v = map.get(k)
+      if (v && !facts.some((x) => x[0] === k)) facts.push([k, v])
+    }
+    // 百科卡片字段因词条而异，前面没凑够再补几个常见字段
+    if (facts.length < 4) {
+      for (const [k, v] of map) {
+        if (facts.length >= 6) break
+        if (!facts.some((x) => x[0] === k) && k !== '本名' && k !== '性别') facts.push([k, v])
       }
     }
-    const avatar = String(
-      info?.cover_img?.url ?? info?.cover?.large?.url ?? info?.cover?.normal?.url ?? ''
-    ).replace(/^http:\/\//, 'https://')
-    const out: ActorInfo = {
-      id,
-      name: String(info?.title ?? '').trim(),
-      latin: String(info?.latin_title ?? '').trim(),
+    const works: string[] = []
+    const workText = map.get('代表作品') || map.get('主要作品') || ''
+    for (const m of workText.matchAll(/《([^》]{1,32})》/g)) works.push(m[1].trim())
+    if (!works.length && workText) {
+      for (const part of workText.split(/[、,，]/)) {
+        const t = part.replace(/[《》]/g, '').trim()
+        if (t) works.push(t)
+      }
+    }
+    return {
+      name: title || name,
+      latin,
       avatar,
-      info: infoPairs,
-      works: works.slice(0, 60)
+      bio,
+      facts,
+      works: works.slice(0, 12),
+      source: '百度百科'
     }
-    actorCache.set(id, { at: Date.now(), data: out })
-    return out
   } catch {
-    actorCache.set(id, { at: Date.now(), data: null })
     return null
   }
+}
+
+/** 360 百科兜底：找完全同名的词条文档，解析简介和头像 */
+async function fetch360BaikeProfile(name: string): Promise<ExternalProfile | null> {
+  try {
+    const searchHtml = await getText(
+      `https://baike.so.com/search/?q=${encodeURIComponent(name)}`,
+      'https://baike.so.com/',
+      false,
+      6000
+    )
+    let doc = ''
+    const re = /<a[^>]+href=["']([^"']*baike\.so\.com\/doc\/\d+-\d+\.html)["'][^>]*>([\s\S]*?)<\/a>/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(searchHtml))) {
+      const t = plainText(m[2])
+      const base = t.replace(/[（(].*?[)）]/g, '').replace(/_360百科$/, '').trim()
+      if (normPersonName(base) === normPersonName(name)) {
+        doc = m[1]
+        break
+      }
+    }
+    if (!doc) return null
+    const page = await getText(doc, 'https://baike.so.com/', false, 6500)
+    const titleRaw = /<title>([^<]+)<\/title>/i.exec(page)?.[1] ?? ''
+    const title = plainText(titleRaw).replace(/_360百科$/, '').trim()
+    if (normPersonName(title.replace(/[（(].*?[)）]/g, '')) !== normPersonName(name)) return null
+    const descMatch =
+      /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i.exec(page)?.[1] ??
+      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i.exec(page)?.[1] ??
+      ''
+    const bio = plainText(descMatch)
+    const imgMatch =
+      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(page)?.[1] ??
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(page)?.[1] ??
+      /class=["'][^"']*(?:lemma-picture|summary-pic|lemma-pic)[^"']*["'][\s\S]{0,400}?<img[^>]+src=["']([^"']+)["']/i.exec(
+        page
+      )?.[1] ??
+      ''
+    const avatar = /^https?:\/\//i.test(imgMatch) ? httpsUrl(imgMatch) : ''
+    if (!avatar && !bio) return null
+    return {
+      name: title || name,
+      latin: '',
+      avatar,
+      bio,
+      facts: [],
+      works: [],
+      source: '360百科'
+    }
+  } catch {
+    return null
+  }
+}
+
+/** IMDb 建议接口：外文名查头像与 known-for 代表作（免 API Key） */
+async function fetchImdbProfile(query: string): Promise<ExternalProfile | null> {
+  const q = String(query ?? '').trim()
+  if (!q) return null
+  try {
+    const raw = await getText(
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(q)}.json`,
+      'https://www.imdb.com/',
+      false,
+      6000
+    )
+    const j = JSON.parse(raw) as any
+    const list: any[] = Array.isArray(j?.d) ? j.d : []
+    for (const it of list) {
+      if (!String(it?.id ?? '').startsWith('nm')) continue
+      const s = String(it?.s ?? '')
+      if (!/actor|actress|director|writer|producer/i.test(s)) continue
+      const name = String(it?.l ?? '').trim()
+      const avatar = httpsUrl(it?.i?.imageUrl ?? '')
+      const works: string[] = []
+      const m = /(?:actor|actress|director|writer|producer),\s*(.+?)\s*\((\d{4})\)/i.exec(s)
+      if (m) works.push(`${m[1].trim()}|${m[2]}`)
+      return {
+        name,
+        latin: name,
+        avatar,
+        bio: '',
+        facts: [],
+        works,
+        source: 'IMDb'
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** 必应图片兜底：优先带名字、来自百科/资料页的正脸写真 */
+async function fetchBingActorAvatar(name: string): Promise<string> {
+  try {
+    const html = await getText(
+      `https://cn.bing.com/images/async?q=${encodeURIComponent(`${name} 演员 个人资料 照片`)}&first=0&count=18&mmasync=1`,
+      'https://cn.bing.com/',
+      false,
+      6500
+    )
+    const re = /m="(\{[^"]+\})"/g
+    let best = ''
+    let bestScore = -99
+    let m: RegExpExecArray | null
+    const key = normPersonName(name)
+    while ((m = re.exec(html))) {
+      let j: any
+      try {
+        j = JSON.parse(decode(m[1]))
+      } catch {
+        continue
+      }
+      const t = plainText(j?.t ?? '')
+      if (!t || !normPersonName(t).includes(key)) continue
+      if (/壁纸|表情包|头像大全|简笔画|漫画/.test(t)) continue
+      let sc = 0
+      if (/演员|明星|影人|个人资料|写真|简介|百科/.test(t)) sc += 4
+      const purl = String(j?.purl ?? '')
+      if (/baike\.baidu\.com|baike\.so\.com|douban\.com|weibo\.|zhihu\.com|wikipedia\.org/i.test(purl)) sc += 3
+      if (/百度百科|360百科|豆瓣/.test(t)) sc += 3
+      const url = httpsUrl(j?.turl || j?.murl || '')
+      if (!/^https?:\/\//i.test(url)) continue
+      if (sc > bestScore) {
+        bestScore = sc
+        best = url
+      }
+    }
+    return bestScore > 0 ? best : ''
+  } catch {
+    return ''
+  }
+}
+
+async function resolveExternalProfile(name: string, hintLatin = ''): Promise<ExternalProfile | null> {
+  const key = normPersonName(name)
+  if (!key) return null
+  const hit = externalCache.get(key)
+  if (hit && Date.now() - hit.at < (hit.data ? EXTERNAL_TTL : EXTERNAL_FAIL_TTL)) return hit.data
+  const pending = externalPending.get(key)
+  if (pending) return pending
+  const job = (async () => {
+    let prof = await fetchBaiduBaikeProfile(name)
+    if (!prof) prof = await fetch360BaikeProfile(name)
+    const imdbQuery = hintLatin || prof?.latin || name
+    let imdb: ExternalProfile | null = null
+    // 中文名 IMDb 基本搜不到，有外文名再查
+    if (/[a-zA-Z]/.test(imdbQuery)) imdb = await fetchImdbProfile(imdbQuery)
+    let avatar = prof?.avatar || imdb?.avatar || ''
+    if (!avatar) avatar = await fetchBingActorAvatar(name)
+    const latin = prof?.latin || imdb?.latin || hintLatin || ''
+    const bio = prof?.bio || imdb?.bio || ''
+    const facts = prof?.facts ?? []
+    const workSet = new Set<string>()
+    for (const w of [...(prof?.works ?? []), ...(imdb?.works ?? [])]) {
+      if (w) workSet.add(w)
+    }
+    const works = Array.from(workSet).slice(0, 12)
+    if (!avatar && !bio && !facts.length && !works.length && !latin) {
+      externalCache.set(key, { at: Date.now(), data: null })
+      return null
+    }
+    const out: ExternalProfile = {
+      name: prof?.name || imdb?.name || name,
+      latin,
+      avatar,
+      bio,
+      facts,
+      works,
+      source: prof?.source || imdb?.source || (avatar ? '必应图片' : '网络资料')
+    }
+    externalCache.set(key, { at: Date.now(), data: out })
+    return out
+  })()
+  externalPending.set(key, job)
+  try {
+    return await job
+  } finally {
+    externalPending.delete(key)
+  }
+}
+
+/** 给详情页演员列表补齐豆瓣没有的头像（百度百科 → 360百科 → IMDb → 必应图片） */
+export async function metaPortraits(names: string[]): Promise<Record<string, string>> {
+  const uniq = Array.from(new Set((names ?? []).map((n) => String(n ?? '').trim()).filter(Boolean))).slice(0, 40)
+  const out: Record<string, string> = {}
+  if (!uniq.length) return out
+  let idx = 0
+  const worker = async (): Promise<void> => {
+    while (idx < uniq.length) {
+      const name = uniq[idx++]
+      const p = await resolveExternalProfile(name)
+      if (p?.avatar) out[name] = p.avatar
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, uniq.length) }, () => worker()))
+  return out
+}
+
+export async function metaCredits(subjectId: string, name = '', year = ''): Promise<CreditsResult> {
+  let id = String(subjectId ?? '').trim()
+  let searched = false
+  if (!/^\d+$/.test(id)) {
+    if (!name) return { directors: [], actors: [] }
+    // 不走全局慢队列：演员表只发 1~2 个请求，跟在豆瓣详情页 12s 超时后面等太久
+    searched = true
+    id = await subjectIdBySearch(name, year)
+  }
+  if (/^\d+$/.test(id)) {
+    const hit = creditsCache.get(id)
+    if (hit && Date.now() - hit.at < CAST_TTL && (hit.data.actors.length || hit.data.directors.length)) return hit.data
+    // 豆瓣偶发 403/限流：同一 id 再试一次，别让一次抖动把整页演职员变成纯文字
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const got = await fetchCelebrities(id)
+      if (got) {
+        creditsCache.set(id, { at: Date.now(), data: got })
+        return got
+      }
+      await new Promise((r) => setTimeout(r, 450))
+    }
+  }
+  // 指定 id 拿不到时，用片名重新搜一次别的条目 id 兜底（同名重拍/接口抖动）
+  if (name && !searched) {
+    const alt = await subjectIdBySearch(name, year)
+    if (alt && alt !== id) {
+      const got = await fetchCelebrities(alt)
+      if (got) {
+        creditsCache.set(alt, { at: Date.now(), data: got })
+        return got
+      }
+    }
+  }
+  return { directors: [], actors: [] }
+}
+
+function externalWorks(list: string[]): ActorWork[] {
+  return list
+    .map((raw, i) => {
+      const [title, year = ''] = raw.split('|')
+      const t = String(title ?? '').trim()
+      return {
+        id: `ext-${i}-${normPersonName(t)}`,
+        title: t,
+        year: String(year ?? '').trim(),
+        rating: 0,
+        count: 0,
+        pic: '',
+        roles: [],
+        url: ''
+      }
+    })
+    .filter((w) => w.title)
+}
+
+function mergeExternal(out: ActorInfo, ext: ExternalProfile | null): void {
+  if (!ext) return
+  if (!out.avatar && ext.avatar) out.avatar = ext.avatar
+  if (!out.latin && ext.latin) out.latin = ext.latin
+  if (!out.bio && ext.bio) out.bio = ext.bio
+  if (!out.info.length && ext.facts.length) out.info = ext.facts.slice(0, 6)
+  if (!out.works.length && ext.works.length) out.works = externalWorks(ext.works)
+  if (ext.avatar && out.avatar === ext.avatar && ext.source !== out.source) {
+    out.source = `${out.source || '网络资料'} + ${ext.source}`
+  }
+}
+
+/** 演员详情 + 出演作品：优先豆瓣；豆瓣没 ID/抓不到时用百科、IMDb、必应补齐 */
+export async function metaActor(actorId: string, name = '', latin = ''): Promise<ActorInfo | null> {
+  const id = /^\d+$/.test(String(actorId ?? '').trim()) ? String(actorId ?? '').trim() : ''
+  const cleanName = String(name ?? '').trim()
+  const cacheKey = id || `n:${normPersonName(cleanName)}`
+  if (!cacheKey || cacheKey === 'n:') return null
+  const hit = actorCache.get(cacheKey)
+  if (hit && Date.now() - hit.at < (hit.data ? CAST_TTL : 10 * 60_000)) return hit.data
+  let out: ActorInfo | null = null
+  if (id) {
+    try {
+      const referer = `https://m.douban.com/movie/celebrity/${id}/`
+      const infoRaw = await getText(
+        `https://m.douban.com/rexxar/api/v2/celebrity/${id}`,
+        referer,
+        true,
+        12000
+      )
+      const info = JSON.parse(infoRaw) as any
+      const rawWorks: any[] = []
+      for (let start = 0; start < 150; start += 50) {
+        try {
+          const wRaw = await getText(
+            `https://m.douban.com/rexxar/api/v2/celebrity/${id}/works?start=${start}&count=50`,
+            referer,
+            true,
+            12000
+          )
+          const w = JSON.parse(wRaw) as any
+          const list = Array.isArray(w?.works) ? w.works : []
+          rawWorks.push(...list)
+          if (list.length < 50 || rawWorks.length >= Number(w?.total ?? 0)) break
+        } catch {
+          break
+        }
+        await new Promise((r) => setTimeout(r, 350))
+      }
+      const seen = new Set<string>()
+      const works: ActorWork[] = []
+      for (const it of rawWorks) {
+        const w = it?.work
+        if (!w) continue
+        const wid = String(w.id ?? '')
+        if (!wid || seen.has(wid)) continue
+        seen.add(wid)
+        const cover = w.pic ?? {}
+        const pic = String(cover?.normal ?? cover?.large ?? cover?.small ?? '').replace(/^http:\/\//, 'https://')
+        const rating = Number(w?.rating?.value ?? 0) || 0
+        const count = Number(w?.rating?.count ?? 0) || 0
+        works.push({
+          id: wid,
+          title: String(w.title ?? '').trim(),
+          year: String(w.year ?? '').trim(),
+          rating,
+          count,
+          pic,
+          roles: Array.isArray(it?.roles) ? it.roles.map((x: any) => String(x)) : [],
+          url: String(w.url ?? `https://movie.douban.com/subject/${wid}/`)
+        })
+      }
+      // 评价人数越多越出名；同人数的按评分高的在前
+      works.sort((a, b) => b.count - a.count || b.rating - a.rating)
+      const infoPairs: [string, string][] = []
+      const extraInfo = info?.extra?.info
+      if (Array.isArray(extraInfo)) {
+        for (const pair of extraInfo) {
+          if (Array.isArray(pair) && pair.length >= 2) {
+            infoPairs.push([String(pair[0]), String(pair[1])])
+          }
+        }
+      }
+      const avatar = String(
+        info?.cover_img?.url ?? info?.cover?.large?.url ?? info?.cover?.normal?.url ?? ''
+      ).replace(/^http:\/\//, 'https://')
+      out = {
+        id,
+        name: String(info?.title ?? '').trim() || cleanName,
+        latin: String(info?.latin_title ?? '').trim() || latin,
+        avatar,
+        info: infoPairs,
+        works: works.slice(0, 60),
+        source: '豆瓣'
+      }
+    } catch {
+      out = null
+    }
+  }
+  if (out && (!out.avatar || !out.info.length || !out.works.length)) {
+    const ext = await resolveExternalProfile(cleanName || out.name, out.latin || latin)
+    mergeExternal(out, ext)
+  }
+  if (!out) {
+    const ext = await resolveExternalProfile(cleanName, latin)
+    if (ext) {
+      out = {
+        id: '',
+        name: ext.name || cleanName,
+        latin: ext.latin || latin,
+        avatar: ext.avatar,
+        info: ext.facts.slice(0, 6),
+        works: externalWorks(ext.works),
+        bio: ext.bio,
+        source: ext.source
+      }
+    }
+  }
+  if (out) {
+    actorCache.set(cacheKey, { at: Date.now(), data: out })
+    if (cleanName) actorCache.set(`n:${normPersonName(cleanName)}`, { at: Date.now(), data: out })
+  } else {
+    actorCache.set(cacheKey, { at: Date.now(), data: null })
+  }
+  return out
 }
 
 /** 资料热一下：启动如果别处已经抓到过，直接读缓存 */

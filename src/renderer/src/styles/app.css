@@ -4873,6 +4873,48 @@ body.mx-menu .pb-btn[data-tip]::after {
 
 /* 短评 */
 
+.comment-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.comment-sources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.comment-sources .chip {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.comment-source {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.comment-source[data-source='豆瓣'] {
+  color: #58c977;
+  background: rgba(88, 201, 119, 0.13);
+}
+
+.comment-source[data-source='猫眼'] {
+  color: #ff8a5c;
+  background: rgba(255, 138, 92, 0.14);
+}
+
 .comment-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -8113,6 +8155,18 @@ body.mx-idle .local-top {
   font-size: 12.5px;
 }
 
+.actor-bio {
+  margin: 0;
+  padding: 12px 24px 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-dim, #b9b9c2);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .actor-body {
   padding: 18px 24px 24px;
   overflow-y: auto;
@@ -8162,6 +8216,17 @@ body.mx-idle .local-top {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.actor-work-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.24);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015));
 }
 
 .actor-work-score {
@@ -9315,4 +9380,10 @@ select:focus {
     padding-left: 18px;
     padding-right: 18px;
   }
+}
+
+/* 详情页选集：线路 chips 与下方剧集按钮留出间距
+ * （分类栏的 .chip-row 全局 margin-bottom:0 把这里的间距一起吃掉了，之前贴在一起） */
+.detail-page .chip-row.line-chips {
+  margin: 4px 0 14px;
 }

@@ -18,6 +18,61 @@ function countText(n: number): string {
   return `${n} 人评价`
 }
 
+/** 不同图床的防盗链要求不同：豆瓣、百科、必应各带各的 Referer */
+function avatarReferer(url?: string): string {
+  const u = String(url ?? '').toLowerCase()
+  if (u.includes('doubanio.com') || u.includes('douban.com')) return 'https://movie.douban.com/'
+  if (u.includes('bcebos.com') || u.includes('baidu.com')) return 'https://baike.baidu.com/'
+  if (u.includes('bing.net') || u.includes('bing.com')) return 'https://cn.bing.com/'
+  if (u.includes('360tres.com') || u.includes('qhimg.com') || u.includes('so.com')) return 'https://baike.so.com/'
+  if (u.includes('meituan.net') || u.includes('maoyan.com')) return 'https://m.maoyan.com/'
+  if (u.includes('media-amazon.com') || u.includes('imdb.com')) return 'https://www.imdb.com/'
+  return 'https://movie.douban.com/'
+}
+
+/**
+ * 走 smximg 缓存的图片：偶尔遇到图床超时/软失败先自动重试两轮（rt=N 跳过失败记号），
+ * 仍然失败就撤掉 img，露出底下的首字占位，不会出现破图图标和一串 alt 文字。
+ */
+function RetryImg({
+  src,
+  referer,
+  thumb,
+  loading,
+  onDead
+}: {
+  src?: string
+  referer?: string
+  thumb?: boolean
+  loading?: 'lazy' | 'eager'
+  onDead?: () => void
+}): JSX.Element | null {
+  const [attempt, setAttempt] = useState(0)
+  const [dead, setDead] = useState(false)
+  useEffect(() => {
+    setAttempt(0)
+    setDead(false)
+  }, [src])
+  if (!src || dead) return null
+  let url = imgUrl(src, referer, thumb)
+  if (attempt > 0) url += `${url.includes('?') ? '&' : '?'}rt=${attempt}`
+  return (
+    <img
+      src={url}
+      alt=""
+      loading={loading}
+      referrerPolicy="no-referrer"
+      onError={() => {
+        if (attempt < 2) setAttempt(attempt + 1)
+        else {
+          setDead(true)
+          onDead?.()
+        }
+      }}
+    />
+  )
+}
+
 export function Detail(): JSX.Element {
   const { siteId = '', vodId = '' } = useParams()
   const navigate = useNavigate()
@@ -34,7 +89,12 @@ export function Detail(): JSX.Element {
   const [meta, setMeta] = useState<FilmMeta | null>(null)
   const [metaLoading, setMetaLoading] = useState(false)
   const [cmtOpen, setCmtOpen] = useState(false)
+  const [comments, setComments] = useState<DoubanComment[]>([])
+  const [cmtLoading, setCmtLoading] = useState(false)
+  const [cmtSource, setCmtSource] = useState('全部')
   const [credits, setCredits] = useState<{ directors: Credit[]; actors: Credit[] } | null>(null)
+  const [portraits, setPortraits] = useState<Record<string, string>>({})
+  const [actorSeed, setActorSeed] = useState<Credit | null>(null)
   const [actorOpen, setActorOpen] = useState(false)
   const [actorInfo, setActorInfo] = useState<ActorInfo | null>(null)
   const [actorLoading, setActorLoading] = useState(false)
@@ -53,7 +113,12 @@ export function Detail(): JSX.Element {
     setShowFull(false)
     setMeta(null)
     setCmtOpen(false)
+    setComments([])
+    setCmtLoading(false)
+    setCmtSource('全部')
     setCredits(null)
+    setPortraits({})
+    setActorSeed(null)
     setActorOpen(false)
     setActorInfo(null)
     window.api
@@ -62,19 +127,6 @@ export function Detail(): JSX.Element {
         if (!alive) return
         setPayload(p)
         if (p.detail?.name) {
-          // 豆瓣/烂番茄资料单独拉，慢也不挡播放
-          setMetaLoading(true)
-          void window.api
-            .meta
-            .detail(p.detail.name, p.detail.year ?? '')
-            .then((m) => {
-              if (alive) setMeta(m)
-            })
-            .catch(() => undefined)
-            .finally(() => {
-              if (alive) setMetaLoading(false)
-            })
-
           setOthersLoading(true)
           void window.api
             .others(siteId, vodId, p.detail.name)
@@ -106,9 +158,7 @@ export function Detail(): JSX.Element {
     }
   }, [siteId, vodId])
 
-  // 短评跟着详情页一起抓进来了，展开只是控制显示
   const db = meta?.douban
-  const comments: DoubanComment[] = meta?.comments ?? []
 
   const saved = useMemo(() => {
     for (const group of history) {
@@ -135,22 +185,137 @@ export function Detail(): JSX.Element {
   const detail: VodDetail | null = payload?.detail ?? (prefill ? { ...prefill, lines: [] } : null)
   const lines = detail?.lines ?? []
 
+  // 豆瓣/烂番茄资料：拿到片名就开始拉，不等采集站详情接口（站点慢或超时也不能耽误演职员头像）
+  const metaName = detail?.name || ''
+  const metaYear = detail?.year || ''
+  useEffect(() => {
+    if (!metaName) return
+    let alive = true
+    setMetaLoading(true)
+    void (async () => {
+      try {
+        let m = await window.api.meta.detail(metaName, metaYear)
+        for (let k = 0; k < 2 && alive && (!m || (!m.douban && !m.tomato)); k++) {
+          await new Promise((r) => window.setTimeout(r, 3500 * (k + 1)))
+          if (!alive) return
+          m = await window.api.meta.detail(metaName, metaYear)
+        }
+        if (alive) setMeta(m)
+      } catch {
+        /* ignore */
+      } finally {
+        if (alive) setMetaLoading(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [siteId, vodId, metaName, metaYear])
+
+  // 短评多源：豆瓣（详情缓存）+ 猫眼（按片名年份匹配后拉热评）
+  useEffect(() => {
+    if (!metaName) return
+    let alive = true
+    setCmtLoading(true)
+    void window.api.meta
+      .comments(metaName, metaYear)
+      .then((list) => {
+        if (!alive) return
+        const merged = Array.isArray(list) ? list : []
+        if (merged.length) setComments(merged)
+        else if (meta?.comments?.length) setComments(meta.comments.map((c) => ({ ...c, source: c.source || '豆瓣' })))
+      })
+      .catch(() => {
+        if (alive && meta?.comments?.length) {
+          setComments(meta.comments.map((c) => ({ ...c, source: c.source || '豆瓣' })))
+        }
+      })
+      .finally(() => {
+        if (alive) setCmtLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteId, vodId, metaName, metaYear, meta])
+
   // 豆瓣演员表（带头像 + 影人 ID）：旧缓存里 db.actors 是空的，这里按豆瓣 id 单独补一份
   useEffect(() => {
     const id = meta?.douban?.id
+    // 等豆瓣详情（通常 1 秒内，缓存命中最快）给出准确 id，避免先用片名猜一次浪费请求
+    if (!id && metaLoading) return
     // 不等豆瓣详情页长超时：先用片名+年份反查影人表，后面拿到豆瓣 id 再补一遍（会命中缓存）
     if (!id && !detail?.name) return
     let alive = true
+    let timer: number | undefined
+    const run = async (attempt: number): Promise<void> => {
+      try {
+        const c = await window.api.meta
+          .credits(id || '', detail?.name || '', detail?.year || '')
+          .catch(() => null)
+        if (!alive) return
+        if (c && (c.actors.length || c.directors.length)) {
+          setCredits(c)
+          return
+        }
+      } catch {
+        /* 下面重试 */
+      }
+      // 豆瓣偶发限流/超时返回空：隔一会儿再试几次，别让演职员一直停在无头像的文字占位
+      if (alive && attempt < 3) {
+        timer = window.setTimeout(() => void run(attempt + 1), 1200 * (attempt + 1))
+      }
+    }
+    void run(0)
+    return () => {
+      alive = false
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [meta?.douban?.id, metaLoading, detail?.name, detail?.year])
+
+  // 演职员：优先用豆瓣带头像的完整名单；没拉到之前先用采集站的主演文字占位
+  const splitNames = (raw?: string): string[] =>
+    String(raw ?? '')
+      .split(/[\/,，、|]+/)
+      .map((x) => x.trim())
+      .filter((x) => x && x !== '未知' && x !== '佚名')
+  const castDirectors: Credit[] = credits?.directors?.length
+    ? credits.directors
+    : db?.directors?.length
+      ? db.directors
+      : splitNames(detail?.director).slice(0, 4).map((name) => ({ name, role: '导演' }))
+  const castActors: Credit[] = credits?.actors?.length
+    ? credits.actors
+    : db?.actors?.length
+      ? db.actors
+      : splitNames(detail?.actor).slice(0, 12).map((name) => ({ name, role: '演员' }))
+  const castList: Credit[] = [
+    ...castDirectors.map((d) => ({ ...d, role: d.role || '导演' })),
+    ...castActors.map((a) => ({ ...a, role: a.role || '演员' }))
+  ]
+  const castMissing = Array.from(new Set(castList.filter((c) => !c.avatar).map((c) => c.name))).filter(Boolean)
+  const castMissingKey = castMissing.join('|')
+
+  // 豆瓣没头像 / 连豆瓣都没匹配到时，用百度百科、360百科、IMDb、必应图片把头像补齐
+  useEffect(() => {
+    if (!castMissing.length) return
+    let alive = true
     void window.api.meta
-      .credits(id || '', detail?.name || '', detail?.year || '')
-      .then((c) => {
-        if (alive && c && (c.actors.length || c.directors.length)) setCredits(c)
+      .portraits(castMissing)
+      .then((map) => {
+        if (alive && map && Object.keys(map).length) {
+          setPortraits((prev) => ({ ...prev, ...map }))
+        }
       })
       .catch(() => undefined)
     return () => {
       alive = false
     }
-  }, [meta?.douban?.id, detail?.name, detail?.year])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [castMissingKey])
+  const castWithAvatars: Credit[] = castList.map((c) =>
+    c.avatar ? c : { ...c, avatar: portraits[c.name] || '' }
+  )
   const line = lines[Math.min(lineIndex, Math.max(0, lines.length - 1))]
 
   // 什么都没有（直接敲地址 / 刷新页面）才用整页占位，其余一律先出骨架
@@ -189,37 +354,21 @@ export function Detail(): JSX.Element {
   const genres = db?.genres?.length ? db.genres.join(' / ') : detail.typeName
   const runtime = db?.durations?.[0] || ''
   const hasRating = Boolean(db?.rating) || Boolean(meta?.tomato?.critics)
-
-  // 演职员：优先用豆瓣带头像的完整名单；没拉到之前先用采集站的主演文字占位
-  const splitNames = (raw?: string): string[] =>
-    String(raw ?? '')
-      .split(/[\/,，、|]+/)
-      .map((x) => x.trim())
-      .filter((x) => x && x !== '未知' && x !== '佚名')
-  const castDirectors: Credit[] = credits?.directors?.length
-    ? credits.directors
-    : db?.directors?.length
-      ? db.directors
-      : splitNames(detail.director).slice(0, 4).map((name) => ({ name, role: '导演' }))
-  const castActors: Credit[] = credits?.actors?.length
-    ? credits.actors
-    : db?.actors?.length
-      ? db.actors
-      : splitNames(detail.actor).slice(0, 12).map((name) => ({ name, role: '演员' }))
-  const castList: Credit[] = [
-    ...castDirectors.map((d) => ({ ...d, role: d.role || '导演' })),
-    ...castActors.map((a) => ({ ...a, role: a.role || '演员' }))
-  ]
+  const cmtSources = Array.from(new Set(comments.map((c) => c.source || '豆瓣')))
+  const shownComments =
+    cmtSource === '全部' ? comments : comments.filter((c) => (c.source || '豆瓣') === cmtSource)
 
   async function openActor(person: Credit): Promise<void> {
     setActorOpen(true)
     setActorQuery(person.name)
+    setActorSeed(person)
     setActorInfo(null)
-    if (!person.id) return
     setActorLoading(true)
     try {
-      const info = await window.api.meta.actor(person.id)
+      const info = await window.api.meta.actor(person.id || '', person.name, person.latin || '')
       if (info) setActorInfo(info)
+    } catch {
+      /* ignore */
     } finally {
       setActorLoading(false)
     }
@@ -412,26 +561,9 @@ export function Detail(): JSX.Element {
             >
               <Icon name="star" size={16} /> {faved ? '已收藏' : '收藏'}
             </button>
-            {db?.id ? (
-              <button type="button" className="btn btn-lg" onClick={() => setCmtOpen(true)}>
-                <Icon name="chat" size={16} /> 短评 {comments.length ? comments.length : ''}
-              </button>
-            ) : (
-              // 豆瓣没匹配上（大多是没填登录 Cookie 被 403）：别把入口藏了，直接把人送到豆瓣
-              <button
-                type="button"
-                className="btn btn-lg"
-                title="豆瓣需要登录 Cookie 才能在本页显示短评，这里直接打开豆瓣"
-                onClick={() => {
-                  toast('豆瓣没匹配到这部，已在浏览器打开搜索')
-                  void window.api.openExternal(
-                    `https://www.douban.com/search?q=${encodeURIComponent(detail.name)}`
-                  )
-                }}
-              >
-                <Icon name="chat" size={16} /> 豆瓣短评
-              </button>
-            )}
+            <button type="button" className="btn btn-lg" onClick={() => setCmtOpen(true)}>
+              <Icon name="chat" size={16} /> 短评 {comments.length ? comments.length : ''}
+            </button>
             <span className="muted fs-12">
               {metaLine([`${lines.length} 条线路`, `${line?.episodes.length ?? 0} 集`, detail.siteName])}
             </span>
@@ -502,7 +634,7 @@ export function Detail(): JSX.Element {
           </div>
         ) : null}
 
-        <div className="chip-row">
+        <div className="chip-row line-chips">
           {lines.length
             ? lines.map((l, i) => (
                 <button
@@ -581,11 +713,11 @@ export function Detail(): JSX.Element {
           <div className="section-head">
             <h3 className="section-title">演职员</h3>
             <span className="section-more muted">
-              {credits ? '资料来自豆瓣 · 点人看详情与代表作' : '点人看详情与代表作'}
+              资料来自豆瓣、百度百科等公开资料 · 点人看详情与代表作
             </span>
           </div>
           <div className="cast-row">
-            {castList.slice(0, 20).map((p, i) => (
+            {castWithAvatars.slice(0, 20).map((p, i) => (
               <button
                 type="button"
                 className="cast-item"
@@ -595,9 +727,7 @@ export function Detail(): JSX.Element {
                 onClick={() => void openActor(p)}
               >
                 <div className="cast-avatar">
-                  {p.avatar ? (
-                    <img src={imgUrl(p.avatar, "https://movie.douban.com/", true)} alt={p.name} loading="lazy" referrerPolicy="no-referrer" />
-                  ) : null}
+                  <RetryImg src={p.avatar} referer={avatarReferer(p.avatar)} thumb loading="lazy" />
                   <span>{p.name.slice(0, 1)}</span>
                 </div>
                 <div className="cast-name" title={p.name}>
@@ -612,39 +742,70 @@ export function Detail(): JSX.Element {
         </section>
       ) : null}
 
-      {db ? (
-        <section className="section">
-          <div className="section-head">
-            <h3 className="section-title">豆瓣短评</h3>
-            <div className="section-actions">
-              {!cmtOpen ? (
-                <button type="button" className="link-btn" onClick={() => setCmtOpen(true)}>
-                  看热门短评
-                </button>
-              ) : null}
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">短评</h3>
+          <div className="section-actions">
+            {!cmtOpen ? (
+              <button type="button" className="link-btn" onClick={() => setCmtOpen(true)}>
+                看热门短评
+              </button>
+            ) : null}
+            {db?.url ? (
               <button
                 type="button"
                 className="link-btn"
                 onClick={() => void window.api.openExternal(`${db.url}comments?status=P`)}
               >
-                豆瓣全部短评 →
+                到豆瓣看全部 →
               </button>
-            </div>
+            ) : null}
           </div>
+        </div>
 
-          {cmtOpen ? (
-            comments.length ? (
+        {cmtOpen ? (
+          <>
+            <div className="comment-tools">
+              <div className="comment-sources">
+                <button
+                  type="button"
+                  className={`chip ${cmtSource === '全部' ? 'active' : ''}`}
+                  onClick={() => setCmtSource('全部')}
+                >
+                  全部 {comments.length}
+                </button>
+                {cmtSources.map((s) => (
+                  <button
+                    type="button"
+                    key={s}
+                    className={`chip ${cmtSource === s ? 'active' : ''}`}
+                    onClick={() => setCmtSource(s)}
+                  >
+                    {s} {comments.filter((c) => (c.source || '豆瓣') === s).length}
+                  </button>
+                ))}
+              </div>
+              {cmtLoading ? <span className="muted fs-12">正在补充其他来源…</span> : null}
+            </div>
+            {shownComments.length ? (
               <div className="comment-list">
-                {comments.map((c, i) => (
-                  <div className="comment-item" key={`${c.user}-${i}`}>
+                {shownComments.map((c, i) => (
+                  <div className="comment-item" key={`${c.source || '豆瓣'}-${c.user}-${i}`}>
                     <div className="comment-avatar">
-                      {c.avatar ? <img src={imgUrl(c.avatar, "https://movie.douban.com/", true)} alt={c.user} loading="lazy" referrerPolicy="no-referrer" /> : null}
+                      <RetryImg src={c.avatar} referer={avatarReferer(c.avatar)} thumb loading="lazy" />
                       <span>{c.user.slice(0, 1)}</span>
                     </div>
                     <div className="comment-body">
                       <div className="comment-head">
+                        <span className="comment-source" data-source={c.source || '豆瓣'}>
+                          {c.source || '豆瓣'}
+                        </span>
                         <span className="comment-user">{c.user}</span>
-                        {c.rating ? <span className="comment-stars">{starsOf(c.rating)}</span> : null}
+                        {c.rating ? (
+                          <span className="comment-stars">
+                            {starsOf(c.rating <= 5 ? c.rating * 2 : c.rating)}
+                          </span>
+                        ) : null}
                         {c.votes ? <span className="comment-votes">👍 {c.votes}</span> : null}
                       </div>
                       <p className="comment-text">{c.text}</p>
@@ -652,18 +813,19 @@ export function Detail(): JSX.Element {
                   </div>
                 ))}
               </div>
+            ) : cmtLoading ? (
+              <p className="muted fs-13">正在加载短评…</p>
             ) : (
-              <p className="muted fs-13">这部片在豆瓣还没有短评。</p>
-            )
-          ) : (
-            <p className="muted fs-13">
-              {db.ratingCount
-                ? `豆瓣 ${countText(db.ratingCount)}，点「看热门短评」抓一批过来。`
-                : '点「看热门短评」抓一批过来。'}
-            </p>
-          )}
-        </section>
-      ) : null}
+              <p className="muted fs-13">暂时还没有从豆瓣、猫眼等平台抓到这部片的短评。</p>
+            )}
+          </>
+        ) : (
+          <p className="muted fs-13">
+            汇总豆瓣、猫眼等平台的热门短评
+            {db?.ratingCount ? `（豆瓣 ${countText(db.ratingCount)}）` : ''}，点「看热门短评」展开。
+          </p>
+        )}
+      </section>
 
       {actorOpen ? (
         <div className="actor-mask" onClick={() => setActorOpen(false)}>
@@ -673,7 +835,11 @@ export function Detail(): JSX.Element {
             </button>
             <div className="actor-head">
               <div className="actor-avatar-big">
-                {actorInfo?.avatar ? <img src={imgUrl(actorInfo.avatar, "https://movie.douban.com/", true)} alt={actorInfo.name || actorQuery} referrerPolicy="no-referrer" /> : null}
+                <RetryImg
+                  src={actorInfo?.avatar || actorSeed?.avatar}
+                  referer={avatarReferer(actorInfo?.avatar || actorSeed?.avatar)}
+                  thumb
+                />
                 <span>{(actorInfo?.name || actorQuery || '?').slice(0, 1)}</span>
               </div>
               <div className="actor-head-copy">
@@ -692,13 +858,14 @@ export function Detail(): JSX.Element {
                 ) : null}
                 <p className="actor-sub muted">
                   {actorLoading
-                    ? '正在读取豆瓣影人资料与代表作…'
+                    ? '正在读取影人资料与代表作…'
                     : actorInfo
-                      ? `出演作品按知名度排序，共展示 ${actorInfo.works.length} 部`
-                      : '这部片的演员还没匹配到豆瓣影人 ID，暂时看不了完整代表作。'}
+                      ? `资料来自${actorInfo.source || '公开资料'}${actorInfo.works.length ? ` · 代表作 ${actorInfo.works.length} 部` : ''}`
+                      : '暂时没有在豆瓣、百度百科等公开资料里匹配到这位影人。'}
                 </p>
               </div>
             </div>
+            {actorInfo?.bio ? <p className="actor-bio">{actorInfo.bio}</p> : null}
             <div className="actor-body">
               {actorLoading ? (
                 <div className="actor-works">
@@ -718,7 +885,8 @@ export function Detail(): JSX.Element {
                       onClick={() => void openWork(w.title, w.year)}
                     >
                       <span className="actor-work-poster">
-                        {w.pic ? <img src={imgUrl(w.pic, undefined, true)} alt={w.title} loading="lazy" /> : null}
+                        <RetryImg src={w.pic} thumb loading="lazy" />
+                        {!w.pic ? <span className="actor-work-fallback">{w.title.slice(0, 1)}</span> : null}
                         {w.rating > 0 ? <span className="actor-work-score">{w.rating.toFixed(1)}</span> : null}
                         {workBusy === w.title ? <span className="actor-work-busy">查找中…</span> : null}
                       </span>
@@ -732,7 +900,7 @@ export function Detail(): JSX.Element {
                   ))}
                 </div>
               ) : (
-                <p className="muted fs-13">豆瓣暂时没有给出这位影人的作品列表。</p>
+                <p className="muted fs-13">公开资料里暂时没有给出这位影人的作品列表。</p>
               )}
             </div>
           </div>

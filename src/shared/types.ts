@@ -91,6 +91,10 @@ export interface ActorInfo {
   avatar: string
   info: [string, string][]
   works: ActorWork[]
+  /** 影人简介（豆瓣没资料时由百科等来源补） */
+  bio?: string
+  /** 资料主要来源：豆瓣 / 百度百科 / 360百科 / 必应 / IMDb */
+  source?: string
 }
 
 export interface DoubanMeta {
@@ -148,6 +152,8 @@ export interface DoubanComment {
   text: string
   votes: number
   at: string
+  /** 短评来源：豆瓣 / 猫眼 */
+  source?: string
 }
 
 /** 同名影片在各站点的分布，用于「换片源」 */
@@ -683,6 +689,7 @@ export const IPC = {
   metaDetail: 'meta:detail',
   metaComments: 'meta:comments',
   metaCredits: 'meta:credits',
+  metaPortraits: 'meta:portraits',
   metaActor: 'meta:actor',
   metaRating: 'meta:rating',
   ipFeed: 'ip:feed',
