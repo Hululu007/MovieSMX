@@ -26,6 +26,19 @@ const CHIPS: { key: TabKey; label: string }[] = [
 /** 隐藏分类：平时不出现，连续快速点「电影 / DC」5 次才解锁显示 */
 const ETHICS_CHIP: { key: TabKey; label: string } = { key: 'ethics', label: '伦理片' }
 const ETHICS_KEY = 'moviesmx.cat.ethics'
+/** 解锁后显示 5 分钟，到点自动隐藏 */
+const ETHICS_TTL = 5 * 60_000
+
+function readEthicsUntil(): number {
+  try {
+    const n = Number(localStorage.getItem(ETHICS_KEY) || 0)
+    if (Number.isFinite(n) && n > Date.now()) return n
+    localStorage.removeItem(ETHICS_KEY)
+  } catch {
+    /* ignore */
+  }
+  return 0
+}
 
 /** 漫威 / DC 走本地规则表的片池，不走站点分类接口 */
 const IP_KEYS = new Set<TabKey>(['marvel', 'dc'])
@@ -241,14 +254,29 @@ export function Categories(): JSX.Element {
   const [err, setErr] = useState('')
   const ratings = useStore((s) => s.ratings)
   const settings = useStore((s) => s.settings)
-  const [ethicsUnlocked, setEthicsUnlocked] = useState(() => {
-    try {
-      return localStorage.getItem(ETHICS_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
+  const [ethicsUntil, setEthicsUntil] = useState<number>(readEthicsUntil)
+  const ethicsUnlocked = ethicsUntil > Date.now()
   const ethicsClickRef = useRef({ n: 0, at: 0 })
+
+  /* 伦理片只解锁 5 分钟，到点自动收回并隐藏页签 */
+  useEffect(() => {
+    if (!ethicsUntil) return
+    const left = ethicsUntil - Date.now()
+    const expire = (): void => {
+      try {
+        localStorage.removeItem(ETHICS_KEY)
+      } catch {
+        /* ignore */
+      }
+      setEthicsUntil(0)
+    }
+    if (left <= 0) {
+      expire()
+      return
+    }
+    const timer = window.setTimeout(expire, left)
+    return () => window.clearTimeout(timer)
+  }, [ethicsUntil])
 
   /* 首页自定义：模块开关决定显示哪些页签（设置里关掉的就不出现在分类栏） */
   const chips = useMemo(() => {
@@ -580,12 +608,13 @@ export function Categories(): JSX.Element {
                     ref.at = now
                     if (n >= 5) {
                       ref.n = 0
+                      const until = Date.now() + ETHICS_TTL
                       try {
-                        localStorage.setItem(ETHICS_KEY, '1')
+                        localStorage.setItem(ETHICS_KEY, String(until))
                       } catch {
-                        /* 存不了就只在本轮生效 */
+                        /* 存不了就只在本轮短时生效 */
                       }
-                      setEthicsUnlocked(true)
+                      setEthicsUntil(until)
                     }
                   }
                 } else {
