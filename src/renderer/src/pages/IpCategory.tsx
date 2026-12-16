@@ -160,7 +160,7 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
   const seriesRows = useMemo(() => groups?.filter((g) => g.items.length > 1) ?? null, [groups])
   const singles = useMemo(() => groups?.filter((g) => g.items.length === 1).flatMap((g) => g.items) ?? [], [groups])
 
-  /** 只看某一个系列 */
+  /** 点击系列封面后只看某一个系列 */
   const [focus, setFocus] = useState<string | null>(null)
   const focused = useMemo(() => groups?.find((g) => g.key === focus) ?? null, [groups, focus])
 
@@ -277,28 +277,6 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
           ) : null}
       </div>
 
-      {/* 系列筛选：点一个只看那一族，长列表就不用一路往下翻了 */}
-      {groups && groups.length > 2 ? (
-        <div className="ip-filter">
-          <button
-            type="button"
-            className={`ip-chip${focus === null ? ' on' : ''}`}
-            onClick={() => setFocus(null)}
-          >
-            全部 <span>{pool.length}</span>
-          </button>
-          {groups.map((g) => (
-            <button
-              key={g.key}
-              type="button"
-              className={`ip-chip${focus === g.key ? ' on' : ''}`}
-              onClick={() => setFocus(focus === g.key ? null : g.key)}
-            >
-              {g.label} <span>{g.items.length}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
       </div>
 
       {/* 只看一个系列：铺成网格，一屏看全 */}
