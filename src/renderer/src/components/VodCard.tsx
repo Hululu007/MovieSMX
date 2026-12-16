@@ -4,7 +4,7 @@ import { useStore } from '@/store'
 import { Poster } from './Poster'
 import { specOf } from '@/lib/spec'
 
-export function VodCard({ vod }: { vod: Vod }): JSX.Element {
+export function VodCard({ vod, eager }: { vod: Vod; eager?: boolean }): JSX.Element {
   const to = `/detail/${encodeURIComponent(vod.siteId)}/${encodeURIComponent(vod.vodId)}`
   const showSpec = useStore((s) => s.settings.specBadges !== false)
   const specs = showSpec ? specOf(vod.name, vod.remarks, vod.sub) : []
@@ -18,6 +18,7 @@ export function VodCard({ vod }: { vod: Vod }): JSX.Element {
         sub={vod.sub}
         siteId={vod.siteId}
         vodId={vod.vodId}
+        eager={eager}
       />
       {specs.length ? (
         <div className="spec-badges" aria-hidden>

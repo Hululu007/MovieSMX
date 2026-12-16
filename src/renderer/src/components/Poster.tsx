@@ -18,6 +18,10 @@ interface Props {
   className?: string
   /** 关掉就不显示豆瓣/烂番茄角标（播放页里的小图不需要） */
   noBadge?: boolean
+  /** 不等进入视口，挂载就立刻加载（首页精选墙用） */
+  eager?: boolean
+  /** 网格小图走缩略图缓存；详情大图传 false 走原图 */
+  thumb?: boolean
 }
 
 const isHttp = (u: string): boolean => /^https?:\/\//i.test(u)
@@ -32,7 +36,7 @@ const isHttp = (u: string): boolean => /^https?:\/\//i.test(u)
  * 加中间那两级是因为主进程偶尔拿不到某张图（图床针对 UA/超时），
  * 而渲染进程直连往往能拿到；实在不行还有别的站的图。
  */
-export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge }: Props): JSX.Element {
+export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge, eager, thumb = true }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
   const [near, setNear] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -55,6 +59,10 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
    */
   useLayoutEffect(() => {
     const el = box.current
+    if (eager) {
+      setNear(true)
+      return
+    }
     if (!el || near) return
     const r = el.getBoundingClientRect()
     const vh = window.innerHeight || 800
@@ -78,7 +86,7 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [near])
+  }, [near, eager])
 
   /**
    * 兜底：窗口被拖大拖小、最小化再回来、内层容器滚动时，
@@ -106,10 +114,10 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
   // 链路：缓存版原图 → 直连原图 → 别站海报（走缓存）
   const chain: string[] = []
   if (src) {
-    chain.push(imgUrl(src))
+    chain.push(imgUrl(src, undefined, thumb))
     if (isHttp(src)) chain.push(src)
   }
-  for (const a of alts) chain.push(imgUrl(a))
+  for (const a of alts) chain.push(imgUrl(a, undefined, thumb))
   const finalSrc = chain[idx] ?? ''
 
   /** 往下退一级：链走完了再去捞别站海报，最后才认输显示首字 */
@@ -155,12 +163,12 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
   }
 
   // 地址有时候既不 load 也不 error（图床把请求挂住），光靠 onError 会留一块空白。
-  // 给 8 秒再不出图就先原地重试，重试用完才往下退一级。
+  // 主进程 4 秒就掐掉无响应的请求，这里给 5 秒兜底；超时先原地重试，重试用完再退一级。
   useEffect(() => {
     if (!near || loaded || broken || !finalSrc) return
     const t = window.setTimeout(() => {
       if (!retryLater()) stepDown()
-    }, 8000)
+    }, 5000)
     return () => window.clearTimeout(t)
   }, [near, loaded, broken, finalSrc, retry, stepDown])
 

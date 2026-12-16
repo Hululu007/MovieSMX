@@ -11,6 +11,8 @@ import type {
   DlRequest,
   DlState,
   DoubanComment,
+  ActorInfo,
+  Credit,
   DoubanInterestPage,
   FavoriteItem,
   FfState,
@@ -46,6 +48,8 @@ declare global {
       openExternal: (url: string) => Promise<void>
       /** 复制到剪贴板（主进程写，安卓 APK 直链用） */
       copyText: (text: string) => Promise<boolean>
+      coverPrefetch: (urls: string[]) => Promise<void>
+      pickBgImage: () => Promise<string>
       settings: {
         get: () => Promise<AppSettings>
         set: (patch: Partial<AppSettings>) => Promise<AppSettings>
@@ -102,6 +106,8 @@ declare global {
       meta: {
         detail: (name: string, year: string) => Promise<FilmMeta | null>
         comments: (name: string, year: string) => Promise<DoubanComment[]>
+        credits: (subjectId: string, name?: string, year?: string) => Promise<{ directors: Credit[]; actors: Credit[] }>
+        actor: (actorId: string) => Promise<ActorInfo | null>
         touch: (name: string, year: string, sub?: string) => Promise<RatingHint | null>
         hints: (list: { name: string; year: string }[]) => Promise<RatingHint[]>
         warm: (list: { name: string; year: string; sub?: string }[]) => Promise<number>

@@ -29,6 +29,26 @@ const GRADE_TEXT: Record<Grade, string> = {
   dead: '不通'
 }
 
+/** 频道排序：CCTV-1、2、3、4…按编号从小到大，5+ 紧跟 5，4K/8K 放最后；其它频道按中文名稳定排 */
+function channelRank(name: string): [number, string] {
+  const n = String(name || '').trim()
+  let m = /^CCTV-?(\d+)\+/i.exec(n)
+  if (m) return [10 + Number(m[1]) * 10 + 1, n]
+  m = /^CCTV-?(\d+)\s*K/i.exec(n)
+  if (m) return [180 + Number(m[1]), n]
+  m = /^CCTV-?(\d+)(\D|$)/i.exec(n)
+  if (m) return [10 + Number(m[1]) * 10, n]
+  if (/^(CGTN|央视|第一剧场|怀旧剧场|风云|兵器|CCTV)/i.test(n)) return [260, n]
+  return [300, n]
+}
+
+function cmpChannel(a: { name: string }, b: { name: string }): number {
+  const ka = channelRank(a.name)
+  const kb = channelRank(b.name)
+  if (ka[0] !== kb[0]) return ka[0] - kb[0]
+  return ka[1].localeCompare(kb[1], 'zh-CN', { numeric: true })
+}
+
 function gradeOf(ms: number | undefined): Grade | null {
   if (ms === undefined) return null
   if (ms < 0) return 'dead'
@@ -54,7 +74,25 @@ export function Live(): JSX.Element {
   const [pasteName, setPasteName] = useState('')
   const [importBusy, setImportBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const playerRef = useRef<HTMLDivElement>(null)
   const groupListRef = useRef<HTMLDivElement>(null)
+  const [isFs, setIsFs] = useState(false)
+
+  // 直播播放窗口的全屏状态：全屏后按钮变成「退出全屏」
+  useEffect(() => {
+    const onFs = (): void => setIsFs(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
+  async function toggleFullscreen(): Promise<void> {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await playerRef.current?.requestFullscreen()
+    } catch {
+      toast('当前窗口不支持全屏')
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -91,7 +129,7 @@ export function Live(): JSX.Element {
         map.set(c.name, { name: c.name, lines: [c] })
       }
     }
-    return [...map.values()]
+    return [...map.values()].sort(cmpChannel)
   }, [group, query])
 
   const filtered = useMemo(() => {
@@ -99,15 +137,8 @@ export function Live(): JSX.Element {
       if (gradeFilter === 'all') return true
       return ch.lines.some((l) => gradeOf(speed[l.url]) === gradeFilter)
     })
-    if (!Object.keys(speed).length) return out
-    // 测过速的：通且快的排前面，不通的沉底
-    const best = (ch: ChannelEntry): number => {
-      const ms = ch.lines.map((l) => speed[l.url]).filter((x): x is number => x !== undefined)
-      if (!ms.length) return 99999
-      const alive = ms.filter((x) => x >= 0)
-      return alive.length ? Math.min(...alive) : 99998
-    }
-    return [...out].sort((a, b) => best(a) - best(b))
+    // 固定按 CCTV-1、2、3… 的频道顺序排，测速结果只做标记不把顺序打乱
+    return [...out].sort(cmpChannel)
   }, [channels, gradeFilter, speed])
 
   // 起直播播放器
@@ -324,7 +355,7 @@ export function Live(): JSX.Element {
       ) : null}
 
       {playing ? (
-        <div className="live-player">
+        <div className="live-player" ref={playerRef}>
           <div className="live-stage" ref={stageRef} />
           <div className="live-bar">
             <span className="live-dot" />
@@ -353,6 +384,13 @@ export function Live(): JSX.Element {
                 })}
               </span>
             ) : null}
+            <button
+              type="button"
+              className="btn btn-sm live-fs-btn"
+              onClick={() => void toggleFullscreen()}
+            >
+              <Icon name={isFs ? 'collapse' : 'expand'} size={14} /> {isFs ? '退出全屏' : '全屏'}
+            </button>
             {playingLine ? (
               <button
                 type="button"

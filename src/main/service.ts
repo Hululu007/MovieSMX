@@ -638,14 +638,65 @@ export async function curatedPicks(bucket: CatKey, n = 12, salt = 0): Promise<Vo
 const MIX_TTL = 30 * 60_000
 const mixCache = new Map<string, { at: number; data: Vod[] }>()
 
+const MIX_DISK = 'mix-last.json'
+
+function readMixDisk(): { at: number; data: Vod[] } | null {
+  try {
+    const raw = readFileSync(join(dataDir(), MIX_DISK), 'utf8')
+    const obj = JSON.parse(raw) as { at?: number; data?: Vod[] }
+    if (obj && Array.isArray(obj.data) && obj.data.length && Number(obj.at)) {
+      return { at: Number(obj.at), data: obj.data }
+    }
+  } catch {
+    /* no cache yet */
+  }
+  return null
+}
+
+function writeMixDisk(data: Vod[]): void {
+  try {
+    writeFileSync(join(dataDir(), MIX_DISK), JSON.stringify({ at: Date.now(), data }), 'utf8')
+  } catch {
+    /* ignore */
+  }
+}
+
+let mixRefreshing = false
+
 export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
-  const sites = activeSites().slice(0, 6)
-  if (!sites.length) return []
   const slot = Math.floor(Date.now() / (10 * 60_000))
   const seed = slot * 37 + salt * 911
   const key = `mix:${n}:${seed}`
   const hit = mixCache.get(key)
   if (hit && Date.now() - hit.at < MIX_TTL) return hit.data
+
+  // 上次开机算好的同一批片单：先秒开显示（海报也都还在本地缓存里），后台再慢慢换新的
+  if (!mixRefreshing && salt === 0) {
+    const disk = readMixDisk()
+    const age = disk ? Date.now() - disk.at : Infinity
+    if (disk && age < 12 * 3600_000 && disk.data.length >= Math.min(n, 12)) {
+      mixCache.set(key, { at: disk.at, data: disk.data })
+      if (age > 20 * 60_000) {
+        mixRefreshing = true
+        setTimeout(() => {
+          void buildMix(n, salt, key)
+            .catch(() => undefined)
+            .finally(() => {
+              mixRefreshing = false
+            })
+        }, 400)
+      }
+      return disk.data.slice(0, n)
+    }
+  }
+  return buildMix(n, salt, key)
+}
+
+async function buildMix(n: number, salt: number, key: string): Promise<Vod[]> {
+  const sites = activeSites().slice(0, 6)
+  if (!sites.length) return []
+  const slot = Math.floor(Date.now() / (10 * 60_000))
+  const seed = slot * 37 + salt * 911
 
   const want = shuffled(CURATED, seed).slice(0, Math.min(CURATED.length, Math.max(Math.ceil(n * 1.6), 36)))
   const out: Vod[] = []
@@ -689,7 +740,10 @@ export async function curatedMixPicks(n = 24, salt = 0): Promise<Vod[]> {
   // 名气优先：片单里排得越靠前，页面上越靠前
   out.sort((a, b) => curatedRank(a.name) - curatedRank(b.name))
   const result = out.slice(0, n)
-  if (result.length) mixCache.set(key, { at: Date.now(), data: result })
+  if (result.length) {
+    mixCache.set(key, { at: Date.now(), data: result })
+    if (salt === 0) writeMixDisk(result)
+  }
   return result
 }
 
@@ -984,6 +1038,12 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
       音乐频道: '音乐戏曲'
     }
     const dropGroups = new Set(['更新时间', '解说频道', '春晚频道'])
+    // CCTV5 / CCTV-5 / CCTV-5 体育 这几种写法归到同一个频道名下，合成多条线路
+    const cctvKey = (nm: string): string => {
+      const m = /^CCTV-?(\d+)(\+|K)?/i.exec(String(nm || '').trim())
+      if (!m) return ''
+      return `cctv${m[1]}${(m[2] || '').toUpperCase()}`
+    }
     const junk = /^(支持作者|更新时间|www\.|https?:)|^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}/
     const sources = subStore
       .get()
@@ -1001,10 +1061,19 @@ export async function live(refresh = false): Promise<LiveGroup[]> {
           const mine = groups.find((x) => x.name === `内置频道库·${base}`)
           if (mine) {
             const seen = new Set(mine.channels.map((c) => c.url))
+            const nameByKey = new Map<string, string>()
+            for (const c of mine.channels) {
+              const k = cctvKey(c.name)
+              if (k && !nameByKey.has(k)) nameByKey.set(k, c.name)
+            }
             for (const c of channels) {
               if (seen.has(c.url)) continue
               seen.add(c.url)
-              mine.channels.push({ ...c })
+              const k = cctvKey(c.name)
+              const fixedName = k
+                ? nameByKey.get(k) ?? `CCTV-${/^CCTV-?(\d+)(\+|K)?/i.exec(c.name.trim())?.[1] ?? ''}${/^CCTV-?\d+(\+|K)/i.exec(c.name.trim())?.[1] ?? ''}`
+                : c.name
+              mine.channels.push({ ...c, name: fixedName })
             }
           } else {
             groups.push({ name: `${src.name}·${base}`, channels })

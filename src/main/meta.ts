@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DoubanComment, DoubanMeta, FilmMeta, RatingHint, TomatoMeta } from '@shared/types'
+import type { ActorInfo, ActorWork, Credit, DoubanComment, DoubanMeta, FilmMeta, RatingHint, TomatoMeta } from '@shared/types'
 import { metaKey } from '@shared/metakey'
 import { dataDir } from './store'
 
@@ -794,4 +794,197 @@ export function metaWarm(
 export function cachedComments(name: string, year: string): DoubanComment[] {
   const meta = load()[metaKey(name, year)]
   return meta?.comments ?? []
+}
+
+/* ------------------------------------------------------- 豆瓣：演员表 / 影人 */
+
+export interface CreditsResult {
+  directors: Credit[]
+  actors: Credit[]
+}
+
+const creditsCache = new Map<string, { at: number; data: CreditsResult }>()
+const actorCache = new Map<string, { at: number; data: ActorInfo | null }>()
+const CAST_TTL = 12 * 60 * 60_000
+
+function personOf(raw: any, fallbackRole = ''): Credit {
+  const av = raw?.avatar
+  const avatar =
+    typeof av === 'string'
+      ? av
+      : String(av?.large ?? av?.normal ?? av?.small ?? '').replace(/^http:\/\//, 'https://')
+  const char = String(raw?.character ?? raw?.simple_character ?? '').trim()
+  return {
+    name: String(raw?.name ?? '').trim(),
+    avatar,
+    role: char ? char.replace(/^饰\s*/, '') : fallbackRole,
+    id: raw?.id !== undefined ? String(raw.id) : undefined,
+    latin: String(raw?.latin_name ?? '').trim() || undefined
+  }
+}
+
+/** 拉一部片的导演 + 演员（带头像 + 豆瓣影人 ID），结果按片 id 缓存 12 小时 */
+async function subjectIdBySearch(name: string, year: string): Promise<string> {
+  const q = encodeURIComponent(name)
+  // 新版分类型接口不要求登录；老接口带 cookie 时作兜底
+  const urls = [
+    `https://m.douban.com/rexxar/api/v2/search/movie?q=${q}&for_mobile=1`,
+    `https://m.douban.com/rexxar/api/v2/search?q=${q}&type=movie&for_mobile=1`
+  ]
+  const want = normTitle(name)
+  let best = ''
+  let bestScore = -1
+  for (const url of urls) {
+    try {
+      const raw = await getText(url, 'https://m.douban.com/search/', true, 8000)
+      const data = JSON.parse(raw) as any
+      const items: any[] = data?.subjects?.items ?? data?.items ?? []
+      for (const it of items) {
+        const t = it?.target
+        if (!t || (it?.target_type && it?.target_type !== 'movie')) continue
+        const id = String(t.id ?? '')
+        const title = String(t.title ?? '')
+        if (!/^\d+$/.test(id) || !title) continue
+        const nt = normTitle(title)
+        let sc = 0
+        if (nt === want) sc = 100
+        else if (nt.includes(want) || want.includes(nt)) sc = 50
+        if (!sc) continue
+        if (year && String(t.year ?? '') === String(year)) sc += 40
+        const votes = Number(t?.rating?.count ?? 0) || 0
+        if (votes > 0) sc += Math.min(20, Math.log10(votes))
+        if (sc > bestScore) {
+          bestScore = sc
+          best = id
+        }
+      }
+      if (best) return best
+    } catch {
+      /* 换下一个接口 */
+    }
+  }
+  return best
+}
+
+export async function metaCredits(subjectId: string, name = '', year = ''): Promise<CreditsResult> {
+  let id = String(subjectId ?? '').trim()
+  if (!/^\d+$/.test(id)) {
+    if (!name) return { directors: [], actors: [] }
+    // 不走全局慢队列：演员表只发 1~2 个请求，跟在豆瓣详情页 12s 超时后面等太久
+    id = await subjectIdBySearch(name, year)
+  }
+  if (!/^\d+$/.test(id)) return { directors: [], actors: [] }
+  const hit = creditsCache.get(id)
+  if (hit && Date.now() - hit.at < CAST_TTL) return hit.data
+  try {
+    const raw = await getText(
+      `https://m.douban.com/rexxar/api/v2/movie/${id}/celebrities?for_mobile=1`,
+      `https://m.douban.com/movie/subject/${id}/`,
+      true,
+      12000
+    )
+    const data = JSON.parse(raw) as any
+    const directors: Credit[] = (Array.isArray(data?.directors) ? data.directors : [])
+      .map((x: any) => personOf(x, '导演'))
+      .filter((x: Credit) => x.name)
+    const actors: Credit[] = (Array.isArray(data?.actors) ? data.actors : [])
+      .map((x: any) => personOf(x, '演员'))
+      .filter((x: Credit) => x.name)
+    const out: CreditsResult = { directors, actors }
+    creditsCache.set(id, { at: Date.now(), data: out })
+    return out
+  } catch {
+    return { directors: [], actors: [] }
+  }
+}
+
+/** 演员详情 + 出演作品：作品按「出名程度」（豆瓣评价人数）从高到低排 */
+export async function metaActor(actorId: string): Promise<ActorInfo | null> {
+  const id = String(actorId ?? '').trim()
+  if (!/^\d+$/.test(id)) return null
+  const hit = actorCache.get(id)
+  if (hit && Date.now() - hit.at < CAST_TTL) return hit.data
+  try {
+    const referer = `https://m.douban.com/movie/celebrity/${id}/`
+    const infoRaw = await getText(
+      `https://m.douban.com/rexxar/api/v2/celebrity/${id}`,
+      referer,
+      true,
+      12000
+    )
+    const info = JSON.parse(infoRaw) as any
+    const rawWorks: any[] = []
+    for (let start = 0; start < 150; start += 50) {
+      try {
+        const wRaw = await getText(
+          `https://m.douban.com/rexxar/api/v2/celebrity/${id}/works?start=${start}&count=50`,
+          referer,
+          true,
+          12000
+        )
+        const w = JSON.parse(wRaw) as any
+        const list = Array.isArray(w?.works) ? w.works : []
+        rawWorks.push(...list)
+        if (list.length < 50 || rawWorks.length >= Number(w?.total ?? 0)) break
+      } catch {
+        break
+      }
+      await new Promise((r) => setTimeout(r, 350))
+    }
+    const seen = new Set<string>()
+    const works: ActorWork[] = []
+    for (const it of rawWorks) {
+      const w = it?.work
+      if (!w) continue
+      const wid = String(w.id ?? '')
+      if (!wid || seen.has(wid)) continue
+      seen.add(wid)
+      const cover = w.pic ?? {}
+      const pic = String(cover?.normal ?? cover?.large ?? cover?.small ?? '').replace(/^http:\/\//, 'https://')
+      const rating = Number(w?.rating?.value ?? 0) || 0
+      const count = Number(w?.rating?.count ?? 0) || 0
+      works.push({
+        id: wid,
+        title: String(w.title ?? '').trim(),
+        year: String(w.year ?? '').trim(),
+        rating,
+        count,
+        pic,
+        roles: Array.isArray(it?.roles) ? it.roles.map((x: any) => String(x)) : [],
+        url: String(w.url ?? `https://movie.douban.com/subject/${wid}/`)
+      })
+    }
+    // 评价人数越多越出名；同人数的按评分高的在前
+    works.sort((a, b) => b.count - a.count || b.rating - a.rating)
+    const infoPairs: [string, string][] = []
+    const extraInfo = info?.extra?.info
+    if (Array.isArray(extraInfo)) {
+      for (const pair of extraInfo) {
+        if (Array.isArray(pair) && pair.length >= 2) {
+          infoPairs.push([String(pair[0]), String(pair[1])])
+        }
+      }
+    }
+    const avatar = String(
+      info?.cover_img?.url ?? info?.cover?.large?.url ?? info?.cover?.normal?.url ?? ''
+    ).replace(/^http:\/\//, 'https://')
+    const out: ActorInfo = {
+      id,
+      name: String(info?.title ?? '').trim(),
+      latin: String(info?.latin_title ?? '').trim(),
+      avatar,
+      info: infoPairs,
+      works: works.slice(0, 60)
+    }
+    actorCache.set(id, { at: Date.now(), data: out })
+    return out
+  } catch {
+    actorCache.set(id, { at: Date.now(), data: null })
+    return null
+  }
+}
+
+/** 资料热一下：启动如果别处已经抓到过，直接读缓存 */
+export function cachedActor(id: string): ActorInfo | null | undefined {
+  return actorCache.get(String(id ?? ''))?.data
 }

@@ -68,6 +68,29 @@ export interface Credit {
   name: string
   avatar?: string
   role?: string
+  /** 豆瓣影人 ID（点开看演员详情与作品） */
+  id?: string
+  latin?: string
+}
+
+export interface ActorWork {
+  id: string
+  title: string
+  year: string
+  rating: number
+  count: number
+  pic: string
+  roles: string[]
+  url: string
+}
+
+export interface ActorInfo {
+  id: string
+  name: string
+  latin: string
+  avatar: string
+  info: [string, string][]
+  works: ActorWork[]
 }
 
 export interface DoubanMeta {
@@ -342,6 +365,10 @@ export interface AppSettings {
   liveSpeed?: Record<string, number>
   /** 已加载过的内置频道库标记 */
   liveBuiltinAt?: number
+  /** 个性化背景底图（本地图片绝对路径，空=不用底图） */
+  bgImage?: string
+  /** 背景底图模糊值（px，0~30） */
+  bgBlur?: number
 }
 
 /** 直播频道的一条线路（一个频道名下可以有多条地址） */
@@ -649,6 +676,8 @@ export const IPC = {
   metaWarm: 'meta:warm',
   metaDetail: 'meta:detail',
   metaComments: 'meta:comments',
+  metaCredits: 'meta:credits',
+  metaActor: 'meta:actor',
   metaRating: 'meta:rating',
   ipFeed: 'ip:feed',
   updateCheck: 'update:check',
@@ -763,5 +792,9 @@ export const IPC = {
   /** 直播：测速归类 / 导入本地文件 / 粘贴文本导入 */
   liveSpeed: 'live:speed',
   liveImport: 'live:import',
-  liveImportText: 'live:import-text'
+  liveImportText: 'live:import-text',
+  /** 封面后台预取（先落内存/磁盘缓存，切页不断流） */
+  coverPrefetch: 'cover:prefetch',
+  /** 个性化：选本地图片当软件底图 */
+  pickBgImage: 'app:pick-bg-image'
 } as const

@@ -5,6 +5,8 @@ const api = {
   info: () => ipcRenderer.invoke(IPC.info),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   copyText: (text: string) => ipcRenderer.invoke(IPC.copyText, text),
+  coverPrefetch: (urls: string[]) => ipcRenderer.invoke(IPC.coverPrefetch, urls),
+  pickBgImage: () => ipcRenderer.invoke(IPC.pickBgImage),
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),
     set: (patch: unknown) => ipcRenderer.invoke(IPC.settingsSet, patch)
@@ -54,6 +56,8 @@ const api = {
   meta: {
     detail: (name: string, year: string) => ipcRenderer.invoke(IPC.metaDetail, name, year),
     comments: (name: string, year: string) => ipcRenderer.invoke(IPC.metaComments, name, year),
+    credits: (subjectId: string, name?: string, year?: string) => ipcRenderer.invoke(IPC.metaCredits, subjectId, name, year),
+    actor: (actorId: string) => ipcRenderer.invoke(IPC.metaActor, actorId),
     touch: (name: string, year: string, sub?: string) => ipcRenderer.invoke(IPC.metaTouch, name, year, sub),
     hints: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaHints, list),
     warm: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaWarm, list),

@@ -108,14 +108,62 @@ function hydrateFeeds(): void {
 // 模块一加载就把上次的片单读回来，别等任何 effect 排到
 hydrateFeeds()
 
-/** 分类首屏的封面也顺手预取：图本来就在 data\covers，这里只是让 Chromium 提前解码 */
+/** 预取用的 Image 对象要留着引用：GC 掉了 Chromium 有时会中止还没下完的请求 */
+const KEEP_IMGS: HTMLImageElement[] = []
+
+/** 分类首屏的封面也顺手预取：主进程后台落缓存 + 渲染层提前解码，切页/切分类都不断流 */
 function prefetchPics(items: Vod[], limit: number): void {
+  const urls: string[] = []
   for (const v of items.slice(0, limit)) {
     const pic = String(v.pic ?? '')
     if (!/^https?:\/\//i.test(pic)) continue
+    urls.push(pic)
     const im = new Image()
     im.decoding = 'async'
-    im.src = imgUrl(pic)
+    im.src = imgUrl(pic, undefined, true)
+    KEEP_IMGS.push(im)
+  }
+  if (KEEP_IMGS.length > 400) KEEP_IMGS.splice(0, KEEP_IMGS.length - 400)
+  // 主进程用原图落盘：即使马上切到直播页，后台下载也不会被渲染层卸载打断
+  try {
+    void window.api.coverPrefetch?.(urls)
+  } catch {
+    /* ignore */
+  }
+}
+
+let picksWarmStarted = false
+/** 开机后台把默认首页「精选口碑好片」的片单和整屏海报一起拉好（不依赖首页组件是否还挂着） */
+function warmPicksFeed(): void {
+  if (picksWarmStarted) return
+  picksWarmStarted = true
+  void window.api
+    .curatedMix(30, 0)
+    .then((list) => {
+      const ok = (list ?? []).filter((v) => v && v.pic && !isAdult(v))
+      if (!ok.length) {
+        picksWarmStarted = false
+        return
+      }
+      prefetchPics(ok, ok.length)
+      void primeRatings(ok.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' })))
+    })
+    .catch(() => {
+      picksWarmStarted = false
+    })
+}
+
+/** 后台分类只让主进程悄悄落缓存：不额外占浏览器连接，把首屏连接留给当前首页海报 */
+function prefetchPicsBehind(items: Vod[], limit: number): void {
+  const urls: string[] = []
+  for (const v of items.slice(0, limit)) {
+    const pic = String(v.pic ?? '')
+    if (/^https?:\/\//i.test(pic)) urls.push(pic)
+  }
+  try {
+    void window.api.coverPrefetch?.(urls)
+  } catch {
+    /* ignore */
   }
 }
 
@@ -123,7 +171,7 @@ function prefetchPics(items: Vod[], limit: number): void {
 function warmOne(key: CatKey, tries = 0): void {
   const hit = FEED_CACHE.get(key)
   if (hit && Date.now() - hit.at < FEED_TTL) {
-    prefetchPics(hit.items, 18)
+    prefetchPicsBehind(hit.items, 18)
     return
   }
   void window.api
@@ -133,7 +181,7 @@ function warmOne(key: CatKey, tries = 0): void {
       const entry: FeedEntry = { items: res.items, hasMore: res.hasMore, at: Date.now() }
       FEED_CACHE.set(key, entry)
       writeFeed(key, entry)
-      prefetchPics(res.items, 18)
+      prefetchPicsBehind(res.items, 18)
       void primeRatings(
         res.items.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' }))
       )
@@ -149,6 +197,7 @@ export function warmCategoryFeeds(): void {
   if (warmStarted) return
   warmStarted = true
   hydrateFeeds()
+  warmPicksFeed()
   WARM_KEYS.forEach((key, i) => {
     window.setTimeout(() => warmOne(key), 1400 + i * 900)
   })
@@ -173,10 +222,8 @@ function scoreOf(v: Vod, ratings: Record<string, RatingHint>): number {
 }
 
 export function Categories(): JSX.Element {
-  const [cat, setCat] = useState<TabKey>(() => {
-    const saved = localStorage.getItem(LAST_KEY)
-    return (CHIPS.find((c) => c.key === saved)?.key ?? 'picks') as TabKey
-  })
+  // 每次打开软件都默认进「精选口碑好片」，不再沿用上次点过的分类
+  const [cat, setCat] = useState<TabKey>('picks')
   const [sort, setSort] = useState<SortKey>(() => {
     const saved = localStorage.getItem(SORT_KEY)
     return (SORTS.find((s) => s.key === saved)?.key ?? 'default') as SortKey
@@ -193,11 +240,12 @@ export function Categories(): JSX.Element {
   const chips = useMemo(
     () =>
       CHIPS.filter((c) => {
-        if (c.key === 'picks') return settings.modPicks !== false
+        // 精选口碑好片是默认首页，始终保留
+        if (c.key === 'picks') return true
         if (c.key === 'marvel' || c.key === 'dc') return settings.modIp !== false
         return true
       }),
-    [settings.modPicks, settings.modIp]
+    [settings.modIp]
   )
 
   // 当前页签被关掉了就落到「电影」，别停在一个看不见的分区上
@@ -366,6 +414,8 @@ export function Categories(): JSX.Element {
         if (!live) return
         const ok = (list ?? []).filter((v) => v && v.pic && !isAdult(v))
         setMix(ok)
+        if (ok.length) prefetchPics(ok, ok.length)
+        if (ok.length) prefetchPics(ok, ok.length)
         if (!ok.length) setMixErr('这一批没搜到，点「换一批」再试试')
       })
       .catch((e) => {
@@ -566,7 +616,7 @@ export function Categories(): JSX.Element {
           {mix.length ? (
             <div className="home-grid cat-grid">
               {mix.map((vod) => (
-                <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} />
+                <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} eager />
               ))}
             </div>
           ) : mixLoading ? (

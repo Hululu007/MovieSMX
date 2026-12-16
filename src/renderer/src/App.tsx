@@ -60,9 +60,34 @@ function Layout(): JSX.Element {
     const glowB = (amb === 0 ? 0 : amb === 2 ? 0.1 : 0.05) * mul
     root.style.setProperty('--ambient-a', glowA > 0 ? `rgba(${r}, ${g}, ${b}, ${glowA})` : 'transparent')
     root.style.setProperty('--ambient-b', glowB > 0 ? `rgba(${r}, ${g}, ${b}, ${glowB})` : 'transparent')
+    // 强调色是浅色（黑主题的银白）时按钮文字用深色，深色强调色用白字
+    const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+    root.style.setProperty('--accent-fg', lum > 0.62 ? '#0b0d10' : '#ffffff')
     root.dataset.ambient = String(amb)
     root.dataset.glass = settings.glass === false ? 'off' : 'on'
-  }, [settings.accent, settings.ambient, settings.glass])
+    root.dataset.light = th.light ? 'on' : 'off'
+
+    // 个性化底图：本地图片路径转成 file:// URL，模糊值写进 CSS 变量
+    const bgRaw = String(settings.bgImage ?? '').trim()
+    let bgCss = 'none'
+    if (bgRaw) {
+      let norm = bgRaw.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+      if (/^[a-zA-Z]:\//.test(norm)) norm = '/' + norm
+      else if (!norm.startsWith('/')) norm = '/' + norm
+      try {
+        const safe = norm
+          .split('/')
+          .map((seg, i) => (i <= 2 ? seg : encodeURIComponent(seg)))
+          .join('/')
+        bgCss = `url("${'file://' + safe}")`
+      } catch {
+        bgCss = 'none'
+      }
+    }
+    const blur = Math.max(0, Math.min(30, Number(settings.bgBlur ?? 8) || 0))
+    root.style.setProperty('--bg-image', bgCss)
+    root.style.setProperty('--bg-blur', `${blur}px`)
+  }, [settings.accent, settings.ambient, settings.glass, settings.bgImage, settings.bgBlur])
 
   // 鼠标侧键：上侧键后退、下侧键前进。
   // 首页时 history.state.idx 是 0，后退直接忽略，不会退到空白页；
@@ -88,6 +113,7 @@ function Layout(): JSX.Element {
 
   return (
     <div className={`app${bare ? ' app-player' : ''}`}>
+      {!bare && settings.bgImage ? <div className="app-backdrop" aria-hidden /> : null}
       {!bare ? <Sidebar /> : null}
       <main className="app-main">
         {!bare ? <TopBar /> : null}

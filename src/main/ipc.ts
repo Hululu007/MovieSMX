@@ -17,6 +17,7 @@ import { checkAndroidReleases, checkForUpdate, downloadUpdate, installUpdate, li
 import { doubanLogin } from './douban-login'
 import { doubanInterests, resetDoubanUserCache } from './douban-user'
 import * as meta from './meta'
+import { prefetchCovers } from './covers'
 import * as svc from './service'
 import * as ipfeed from './ipfeed'
 import { getStats, hit as statsHit } from './sourceStats'
@@ -156,6 +157,17 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.updateReleases, (_e, which: ReleaseRepo, force?: boolean) =>
     listReleases(which, Boolean(force))
   )
+  ipcMain.handle(IPC.coverPrefetch, (_e, urls: string[]) => {
+    prefetchCovers(Array.isArray(urls) ? urls : [])
+  })
+  ipcMain.handle(IPC.pickBgImage, async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择软件背景底图',
+      properties: ['openFile'],
+      filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }]
+    })
+    return r.canceled ? '' : r.filePaths[0] ?? ''
+  })
   ipcMain.handle(IPC.settingsGet, () => svc.getSettings())
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<AppSettings>) => {
     // 换了豆瓣 Cookie 就立刻解除风控冷却，让它马上生效
@@ -232,6 +244,8 @@ export function registerIpc(win: BrowserWindow): void {
   // ---- 豆瓣 / 烂番茄
   ipcMain.handle(IPC.metaDetail, (_e, name: string, year: string) => meta.metaDetail(name, year))
   ipcMain.handle(IPC.metaComments, (_e, name: string, year: string) => meta.cachedComments(name, year))
+  ipcMain.handle(IPC.metaCredits, (_e, subjectId: string, name?: string, year?: string) => meta.metaCredits(subjectId, name, year))
+  ipcMain.handle(IPC.metaActor, (_e, actorId: string) => meta.metaActor(actorId))
   ipcMain.handle(IPC.ipFeed, (_e, owner: 'marvel' | 'dc', force?: boolean) => ipfeed.ipFeed(owner, force))
   ipcMain.handle(IPC.metaHints, (_e, list: { name: string; year: string }[]) => meta.metaHints(list))
   ipcMain.handle(IPC.metaWarm, (_e, list: { name: string; year: string; sub?: string }[]) =>
