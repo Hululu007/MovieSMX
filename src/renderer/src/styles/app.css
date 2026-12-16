@@ -8992,42 +8992,15 @@ select:focus {
 /* ===== 本轮外观微调：顶栏与分类栏背景衔接、按钮不受渐变影响、搜索框更透 ===== */
 
 /* ===== 顶栏 + 分类栏融合为一条磨砂带 =====
- * 之前是两段各自带 backdrop-filter 的毛玻璃（顶栏一段、分类栏一段），
- * 海报滚过去时在 y=58 交界处能看到模糊拼缝、出现分层。
- * 现在模糊统一交给 .app-main::before 一整条带（z 39：压在海报上、按钮下），
- * 顶栏和分类栏本身只画半透明颜色，不再各自模糊，视觉上就是同一条背景。 */
-.app-main:has(.page-cat) {
-  position: relative;
-}
-
+ * 单个带 mask 的 backdrop-filter 元素在 Chromium 里 mask 裁不掉模糊输出，
+ * 条底是一条硬边，海报滚过去就看到分层。改由 App 渲染的 .frost-band
+ * （固定层，五小段、模糊半径逐段衰减）负责模糊，顶栏和分类栏只画颜色。 */
 .app-main:has(.page-cat) .topbar,
 :root[data-light='on'] .app-main:has(.page-cat) .topbar {
   background: var(--sticky-bg) !important;
   border-bottom-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-}
-
-.app-main:has(.page-cat)::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  /* 一整条盖住顶栏(58px)+分类栏(--catbar-h)，底部随颜色一起渐隐 */
-  height: calc(58px + var(--catbar-h, 54px));
-  z-index: 39;
-  pointer-events: none;
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 74%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 74%, transparent 100%);
-}
-
-/* 漫威 / DC：分类栏是实底，模糊插到底，与下方筛选栏的毛玻璃衔接 */
-.app-main:has(.page-cat.is-ip)::before {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 100%);
 }
 
 /* 分类栏的渐变只画在 ::before 背景层上，分类按钮和工具按钮保持原样不被淡出 */
@@ -9135,4 +9108,74 @@ select:focus {
   opacity: 1;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* ===== 顶栏+分类栏磨砂带（FrostBand 组件）：分段渐隐模糊，海报滚过时无硬边 ===== */
+.frost-band {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(58px + var(--catbar-h, 54px));
+  z-index: 39;
+  display: none;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.app-main:has(.page-cat) ~ .frost-band {
+  display: flex;
+}
+
+.frost-band i {
+  flex: 1;
+}
+
+.frost-band i:nth-child(1) { backdrop-filter: blur(22px) saturate(1.2); -webkit-backdrop-filter: blur(22px) saturate(1.2); }
+.frost-band i:nth-child(2) { backdrop-filter: blur(17px) saturate(1.2); -webkit-backdrop-filter: blur(17px) saturate(1.2); }
+.frost-band i:nth-child(3) { backdrop-filter: blur(12px) saturate(1.18); -webkit-backdrop-filter: blur(12px) saturate(1.18); }
+.frost-band i:nth-child(4) { backdrop-filter: blur(7px) saturate(1.14); -webkit-backdrop-filter: blur(7px) saturate(1.14); }
+.frost-band i:nth-child(5) { backdrop-filter: blur(3px) saturate(1.1); -webkit-backdrop-filter: blur(3px) saturate(1.1); }
+
+/* 漫威 / DC：分类栏是实底，整条模糊保持满强度，与下方筛选栏的毛玻璃衔接 */
+.app-main:has(.page-cat.is-ip) ~ .frost-band i {
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+}
+
+/* ===== 自绘滚动轨（ScrollRail 组件）：起点放在分类栏下面，不与「换一批」那一行重叠 ===== */
+.app-content {
+  scrollbar-width: none;
+}
+
+.app-content::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.scroll-rail {
+  position: fixed;
+  right: 5px;
+  top: calc(58px + var(--catbar-h, 0px) + 18px);
+  bottom: 18px;
+  width: 4px;
+  z-index: 50;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.scroll-rail-thumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+  pointer-events: auto;
+  cursor: default;
+  transition: background 160ms var(--ease);
+}
+
+.scroll-rail-thumb:hover {
+  background: color-mix(in srgb, var(--text) 38%, transparent);
 }

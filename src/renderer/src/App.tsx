@@ -3,6 +3,8 @@ import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'r
 import { Sidebar } from '@/components/Sidebar'
 import { TopBar } from '@/components/TopBar'
 import { WinBar } from '@/components/WinBar'
+import { FrostBand } from '@/components/FrostBand'
+import { ScrollRail } from '@/components/ScrollRail'
 import { CloseConfirm } from '@/components/CloseConfirm'
 import { DropZone } from '@/components/DropZone'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -141,6 +143,8 @@ function Layout(): JSX.Element {
         </div>
       </main>
       <WinBar />
+      {!bare ? <FrostBand /> : null}
+      {!bare ? <ScrollRail /> : null}
       <CloseConfirm />
       <DropZone />
       {toastText ? <div className="toast">{toastText}</div> : null}
