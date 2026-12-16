@@ -8817,6 +8817,22 @@ select:focus {
   margin-left: auto;
 }
 
+.cat-tools {
+  margin-left: auto;
+}
+
+/* 分类数量文字：跟随主题文字亮度提亮，底图上也能看清，不再和背景糊在一起 */
+.cat-count {
+  color: color-mix(in srgb, var(--text) 86%, transparent);
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-light='on'] .cat-count {
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+  text-shadow: none;
+}
+
 .picks-progress {
   position: absolute;
   top: 0;

@@ -576,6 +576,11 @@ export function Categories(): JSX.Element {
                   </button>
                 ))}
               </div>
+              {items.length ? (
+                <span className="cat-count">
+                  {sort === 'rating' ? `${items.length} 部 · 已评分 ${ratedCount}` : `${items.length} 部`}
+                </span>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-sm cat-shuffle"
@@ -585,11 +590,6 @@ export function Categories(): JSX.Element {
               >
                 {busyShuffle ? <span className="spin" /> : <Icon name="refresh" size={12} />} 换一批
               </button>
-              {items.length ? (
-                <span className="cat-count">
-                  {sort === 'rating' ? `${items.length} 部 · 已评分 ${ratedCount}` : `${items.length} 部`}
-                </span>
-              ) : null}
             </>
           )}
         </div>
