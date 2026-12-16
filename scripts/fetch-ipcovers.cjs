@@ -24,31 +24,31 @@ const MIME = {
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex')
 
 async function grab(url) {
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 20000)
+  let origin = ''
   try {
-    let origin = ''
+    origin = new URL(url).origin
+  } catch {
+    /* ignore */
+  }
+  for (const ref of [origin, null]) {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 8000)
     try {
-      origin = new URL(url).origin
-    } catch {
-      /* ignore */
-    }
-    for (const ref of [null, origin]) {
       const headers = { 'user-agent': UA, accept: 'image/*,*/*;q=0.8' }
-      if (ref) headers.referer = ref
+      if (ref) headers.referer = ref + '/'
       const res = await fetch(url, { headers, signal: ctl.signal })
       if (!res.ok) continue
       const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
       const buf = Buffer.from(await res.arrayBuffer())
       if (!buf.length) continue
       return { buf, ext: MIME[type] || 'jpg' }
+    } catch {
+      /* 下一个 referer 再试 */
+    } finally {
+      clearTimeout(timer)
     }
-    return null
-  } catch {
-    return null
-  } finally {
-    clearTimeout(timer)
   }
+  return null
 }
 
 async function main() {

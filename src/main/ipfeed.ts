@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { app } from 'electron'
 import type { Vod } from '@shared/types'
 import { ipKeywords, ipTagOf } from '@shared/ipdb'
 import { searchSite } from './cms'
 import { activeSites } from './service'
 import { dataDir } from './store'
+import { prefetchCovers } from './covers'
 
 /**
  * 漫威 / DC 分类的片池。
@@ -12,12 +14,13 @@ import { dataDir } from './store'
  * 采集站没有「漫威」「DC」这种分类，只能拿系列名去各站搜索接口搜一遍，
  * 再用内置规则表核对片名，认准了才收。
  *
- * 扫描切成小份：每次前端来问，就顺手多扫几个关键词（最多 8 个），
- * 扫完一份立刻返回。这样主进程里不会挂一个跑几分钟的长任务，
- * 进度也不会回退，界面还能边扫边出片。
+ * 两个分类的片单基本固定：安装包里带一份 build/ipcache.json 快照，
+ * 首次启动直接落到数据目录，之后一直用这份缓存，不再按 TTL 自动重扫。
+ * 只有点界面上的「重扫」才会联网补片，扫到的新片合并进现有池子。
  */
 
 type Owner = 'marvel' | 'dc'
+const OWNERS: Owner[] = ['marvel', 'dc']
 
 interface Pool {
   at: number
@@ -28,7 +31,6 @@ interface Store {
   [owner: string]: Pool
 }
 
-const TTL = 12 * 3600_000
 /**
  * 扫几个站：关键词请求量按站数线性涨，但只扫三个站会漏不少冷门片
  * （同一个词，A 站只有前 10 条，B 站有另一批），五个站刚好覆盖到能用的站。
@@ -38,10 +40,40 @@ const SCAN_SITES = 4
 const BATCH = 6
 
 let db: Store | null = null
+let bundledDb: Store | null | undefined
 let saveTimer: NodeJS.Timeout | undefined
 
 function file(): string {
   return join(dataDir(), 'ip-cache.json')
+}
+
+function bundledFile(): string | null {
+  const dirs: string[] = []
+  if (process.resourcesPath) dirs.push(process.resourcesPath)
+  try {
+    dirs.push(join(app.getAppPath(), 'build'))
+  } catch {
+    /* ignore */
+  }
+  for (const dir of dirs) {
+    const f = join(dir, 'ipcache.json')
+    if (existsSync(f)) return f
+  }
+  return null
+}
+
+function loadBundled(): Store | null {
+  if (bundledDb !== undefined) return bundledDb
+  bundledDb = null
+  const f = bundledFile()
+  if (!f) return null
+  try {
+    const j = JSON.parse(readFileSync(f, 'utf8')) as Store
+    if (j && typeof j === 'object') bundledDb = j
+  } catch {
+    /* 快照坏了就当没有，退回联网扫描 */
+  }
+  return bundledDb
 }
 
 function load(): Store {
@@ -52,6 +84,27 @@ function load(): Store {
     db = null
   }
   if (!db) db = {}
+  // 快照兜底：本地缓存为空，或者上次联网重扫没扫全，都把随包片池并进来
+  const baked = loadBundled()
+  if (baked) {
+    let changed = false
+    for (const owner of OWNERS) {
+      const bi = baked[owner]?.items ?? []
+      if (!bi.length) continue
+      const local = db[owner]
+      if (!local || !local.items?.length) {
+        db[owner] = { at: baked[owner].at || Date.now(), items: bi }
+        changed = true
+      } else if (local.items.length < bi.length) {
+        const merged = dedupe([...bi, ...local.items])
+        if (merged.length > local.items.length) {
+          db[owner] = { at: Math.max(local.at || 0, baked[owner].at || 0), items: merged }
+          changed = true
+        }
+      }
+    }
+    if (changed) persist()
+  }
   return db
 }
 
@@ -80,9 +133,9 @@ function dedupe(list: Vod[]): Vod[] {
 }
 
 /** 单次请求硬超时：慢站挂住也不能拖住整批。返回 null 表示这个站这次没响应 */
-function withTimeout<T>(p: Promise<T>, ms: number, fallback: T | null): Promise<T | null> {
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([
-    p.catch(() => fallback),
+    p.catch(() => null),
     new Promise<T | null>((r) => setTimeout(() => r(null), ms))
   ])
 }
@@ -93,8 +146,9 @@ const deadSites = new Set<string>()
 function pickSites(): { id: string; name: string; api: string }[] {
   const all = activeSites()
   const alive = all.filter((s) => !deadSites.has(s.id))
-  // 活着的不够就退回全量，别把自己饿死
-  return (alive.length >= 2 ? alive : all).slice(0, SCAN_SITES)
+  // 活着的站排前面，不够再用没响应的补齐；不能因为活站不到 2 个就退回前 4 个死站
+  const ordered = [...alive, ...all.filter((s) => deadSites.has(s.id))]
+  return ordered.slice(0, SCAN_SITES)
 }
 
 interface ScanState {
@@ -135,7 +189,7 @@ async function bite(st: ScanState): Promise<void> {
     await Promise.all(
       slice.flatMap((kw) =>
         sites.map(async (site) => {
-          const got = await withTimeout(searchSite(site, kw, 5000), 7000, [] as Vod[])
+          const got = await withTimeout(searchSite(site, kw, 5000), 7000)
           // 整站没响应（null）记一笔，下一轮不再占并发
           if (got === null) deadSites.add(site.id)
           for (const v of got ?? []) {
@@ -158,7 +212,9 @@ async function bite(st: ScanState): Promise<void> {
 
   if (st.cursor >= st.keywords.length) {
     const all = load()
-    all[st.owner] = { at: Date.now(), items: dedupe(st.items) }
+    const prev = all[st.owner]?.items ?? []
+    // 新扫到的优先，旧的（含内置快照）保留，只加不丢
+    all[st.owner] = { at: Date.now(), items: dedupe([...st.items, ...prev]) }
     persist()
     scans.delete(st.owner)
   }
@@ -173,20 +229,40 @@ export interface IpFeedResult {
   at: number
 }
 
+function warmCovers(items: Vod[]): void {
+  prefetchCovers(items.map((v) => v.pic).filter((u) => /^https?:\/\//i.test(u || '')))
+}
+
 /**
- * 前端轮询入口：有新鲜缓存就直接给，没有就顺手扫一小批再给。
- * 每调用一次推进一点，直到 done === total。
+ * 开机预热：把随包 / 本地片池读进内存并催一遍封面缓存，界面一点漫威 / DC 就能直接出卡。
+ */
+export function warmIpFeeds(): void {
+  const all = load()
+  for (const owner of OWNERS) {
+    const items = all[owner]?.items ?? []
+    if (items.length) {
+      warmCovers(items)
+    } else {
+      // 没快照的旧环境才需要联网慢慢扫
+      void ipFeed(owner).catch(() => {})
+    }
+  }
+}
+
+/**
+ * 前端入口：有缓存就直接给（不再按 TTL 过期重扫）；
+ * 缓存为空或手动「重扫」时才联网，每次推进一批关键词。
  */
 export async function ipFeed(owner: Owner, force = false): Promise<IpFeedResult> {
   const pool = load()[owner]
-  if (!force && pool && Date.now() - pool.at < TTL) {
+  if (!force && !scans.has(owner) && pool && pool.items.length) {
+    warmCovers(pool.items)
     return { items: pool.items, running: false, done: 0, total: 0, at: pool.at }
   }
 
   if (force) {
     scans.delete(owner)
-    const all = load()
-    delete all[owner]
+    deadSites.clear()
   }
 
   const st = stateOf(owner)
@@ -194,13 +270,14 @@ export async function ipFeed(owner: Owner, force = false): Promise<IpFeedResult>
 
   const fresh = load()[owner]
   if (!scans.has(owner) && fresh) {
+    warmCovers(fresh.items)
     return { items: fresh.items, running: false, done: st.keywords.length, total: st.keywords.length, at: fresh.at }
   }
   return {
-    items: dedupe(st.items),
+    items: pool?.items ?? dedupe(st.items),
     running: true,
     done: Math.min(st.cursor, st.keywords.length),
     total: st.keywords.length,
-    at: 0
+    at: pool?.at ?? 0
   }
 }

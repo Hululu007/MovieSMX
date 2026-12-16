@@ -666,7 +666,7 @@ function pumpPrefetch(): void {
     pfRunning++;
     void (async () => {
       try {
-        if (memGet(job.remote) || cachedPath(job.remote)) return;
+        if (memGet(job.remote) || cachedPath(job.remote) || bundledPath(job.remote)) return;
         const got = await streamOrWait(job.remote, job.referer);
         if (got && got.ok && 'stream' in got) {
           const reader = got.stream.getReader();

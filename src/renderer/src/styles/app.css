@@ -8727,6 +8727,14 @@ select:focus {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
 }
 
+/* 漫威 / DC 子分类筛选栏（电影 / 剧集 / 排序 / 系列聚合）：底板全透明，只留控件本身 */
+.ip-sticky {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
 .page-cat {
   padding-top: 0;
 }

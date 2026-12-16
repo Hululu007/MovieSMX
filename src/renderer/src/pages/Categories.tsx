@@ -258,10 +258,10 @@ export function Categories(): JSX.Element {
    * 一卸一挂封面就得从磁盘重读一遍，中间会闪一整屏灰块，看着像作品丢了。
    * 第一次进到这两类里才挂，挂上就不拆了。
    */
-  const [ipOn, setIpOn] = useState(false)
+  const [ipOn, setIpOn] = useState(() => settings.modIp !== false)
   useEffect(() => {
-    if (isIp(cat)) setIpOn(true)
-  }, [cat])
+    if (isIp(cat) || settings.modIp !== false) setIpOn(true)
+  }, [cat, settings.modIp])
 
   const pageRef = useRef(0)
   const seqRef = useRef(0)

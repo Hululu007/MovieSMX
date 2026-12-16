@@ -12,6 +12,7 @@ import { getSettings, migrateOnce, repairLocalSubs, seedPreset, warmFeeds } from
 import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
 import { JsonFile } from './store'
+import { warmIpFeeds } from './ipfeed'
 
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -361,6 +362,8 @@ if (!gotLock) {
     createWindow()
     createTray()
     registerIpc(win!)
+    // 漫威 / DC 片池随包内置：开机就读进内存并预热封面，进分类零等待
+    warmIpFeeds()
     // 下载队列：队列一变就推给界面；上次没下完的起来接着排
     setDlPush(() => {
       if (!win || win.isDestroyed()) return
