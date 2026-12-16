@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useStore } from '@/store'
 import { Icon } from './Icon'
@@ -9,8 +9,8 @@ type NavIcon = ComponentProps<typeof Icon>['name']
 
 const NAV: { to: string; label: string; icon?: NavIcon; glyph?: string; end?: boolean }[] = [
   { to: '/', label: '首页', icon: 'home', end: true },
-  { to: '/ai', label: 'AI 搜剧', glyph: 'AI' },
   { to: '/continue', label: '继续观看', icon: 'continue' },
+  { to: '/ai', label: 'AI 搜剧', glyph: 'AI' },
   { to: '/live', label: '电视直播', icon: 'live' },
   { to: '/local', label: '本地视频', icon: 'folder' },
   { to: '/downloads', label: '下载', icon: 'download' },
@@ -22,6 +22,7 @@ const NAV: { to: string; label: string; icon?: NavIcon; glyph?: string; end?: bo
 /** 详情页、搜索结果算「首页」那一路，导航别丢了选中态 */
 const AS_HOME = [/^\/detail\//, /^\/search/, /^\/play\//, /^\/categories/]
 
+const SIDEBAR_KEY = 'moviesmx.sidebarExpanded'
 const REPO = 'https://github.com/sunmanxu/MovieSMX'
 
 export function Sidebar(): JSX.Element {
@@ -29,9 +30,14 @@ export function Sidebar(): JSX.Element {
   const favorites = useStore((s) => s.favorites)
   const path = useLocation().pathname
   const siteCount = subs.filter((s) => s.enabled).reduce((n, s) => n + s.sites.length, 0)
+  const [expanded, setExpanded] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1')
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_KEY, expanded ? '1' : '0')
+  }, [expanded])
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${expanded ? ' expanded' : ''}`}>
       <div className="sidebar-brand">
         <button
           type="button"
@@ -72,6 +78,20 @@ export function Sidebar(): JSX.Element {
           </NavLink>
         ))}
       </nav>
+
+      <div className="sidebar-foot">
+        <button
+          type="button"
+          className="sidebar-toggle"
+          title={expanded ? '收起侧栏' : '展开侧栏'}
+          aria-label={expanded ? '收起侧栏' : '展开侧栏'}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <Icon name={expanded ? 'chevron-left' : 'chevron-right'} size={17} />
+          <span className="nav-label">收起侧栏</span>
+        </button>
+      </div>
     </aside>
   )
 }

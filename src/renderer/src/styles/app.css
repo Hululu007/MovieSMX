@@ -8590,9 +8590,14 @@ select:focus {
   --sticky-bg: color-mix(in srgb, var(--bg) 16%, transparent);
 }
 
-/* 左侧栏默认只留图标，固定悬浮在左侧；鼠标移上去向右展开文字，不挤动主内容 */
+/* 左侧栏默认只留图标，固定悬浮在左侧；点左下角按钮展开文字，鼠标悬停不展开 */
 .app-main {
   margin-left: 64px;
+  transition: margin-left 190ms var(--ease-out);
+}
+
+.sidebar.expanded + .app-main {
+  margin-left: 176px;
 }
 
 /* 播放页没有侧栏，主区域必须回到全宽 */
@@ -8617,7 +8622,7 @@ select:focus {
     backdrop-filter 190ms var(--ease-out);
 }
 
-.sidebar:hover {
+.sidebar.expanded {
   width: 176px;
   background: linear-gradient(
     180deg,
@@ -8645,7 +8650,7 @@ select:focus {
   transition: max-width 190ms var(--ease-out), opacity 120ms var(--ease);
 }
 
-.sidebar:hover .brand-text {
+.sidebar.expanded .brand-text {
   max-width: 130px;
   opacity: 1;
   transition-delay: 45ms;
@@ -8684,14 +8689,52 @@ select:focus {
   transition: max-width 190ms var(--ease-out), opacity 120ms var(--ease);
 }
 
-.sidebar:hover .nav-label {
+.sidebar.expanded .nav-label {
   max-width: 120px;
   opacity: 1;
   transition-delay: 45ms;
 }
 
-.sidebar:not(:hover) .nav-count {
+.sidebar:not(.expanded) .nav-count {
   display: none;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.sidebar-toggle {
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.sidebar-toggle:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+:root[data-light='on'] .sidebar-toggle:hover {
+  background: rgba(15, 23, 42, 0.055);
+  color: var(--text);
+}
+
+.sidebar-toggle > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
 }
 
 .nav-glyph {
@@ -8700,20 +8743,21 @@ select:focus {
   height: 18px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  background: var(--surface-soft);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: inherit;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: 0;
+  letter-spacing: -0.02em;
   font-family: var(--font);
 }
 
 .nav-glyph.is-word {
-  font-size: 8.5px;
-  letter-spacing: -0.06em;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 
 /* 分类吸顶栏：去掉明显深色的整块底板，改成和顶栏一致的轻磨砂 */
@@ -8764,8 +8808,75 @@ select:focus {
 }
 
 .picks-page {
+  position: relative;
   padding-top: 0;
   padding-bottom: 26px;
+}
+
+.picks-tools {
+  margin-left: auto;
+}
+
+.picks-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 999px;
+  overflow: hidden;
+  z-index: 4;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.picks-progress span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--accent) 45%, var(--accent) 55%, transparent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: picksSweep 0.95s ease-in-out infinite;
+}
+
+@keyframes picksSweep {
+  from {
+    left: -36%;
+  }
+  to {
+    left: 104%;
+  }
+}
+
+.picks-page .home-grid {
+  transition: opacity 180ms var(--ease), filter 180ms var(--ease);
+}
+
+.picks-page.is-refreshing .home-grid {
+  opacity: 0.42;
+  filter: saturate(0.78);
+}
+
+.picks-refreshing {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-panel);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: var(--text-2);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .cat-grid {
@@ -8855,7 +8966,7 @@ select:focus {
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
 }
 
-:root[data-light='on'] .sidebar:hover {
+:root[data-light='on'] .sidebar.expanded {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(243, 246, 251, 0.9));
   box-shadow: 12px 0 36px rgba(15, 23, 42, 0.14);
 }

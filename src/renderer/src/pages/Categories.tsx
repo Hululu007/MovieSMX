@@ -543,10 +543,10 @@ export function Categories(): JSX.Element {
             </button>
           ))}
         </div>
-        <div className="cat-tools">
+        <div className={`cat-tools${cat === 'picks' ? ' picks-tools' : ''}`}>
           {cat === 'picks' ? (
             <>
-              <span className="cat-sort-label">按名气与评分排</span>
+              {mix.length ? <span className="cat-count">{mix.length} 部</span> : null}
               <button
                 type="button"
                 className="btn btn-sm cat-shuffle"
@@ -554,9 +554,9 @@ export function Categories(): JSX.Element {
                 disabled={mixLoading}
                 onClick={() => setMixSalt((n) => n + 1)}
               >
-                {mixLoading ? <span className="spin" /> : <Icon name="refresh" size={12} />} 换一批
+                {mixLoading ? <span className="spin" /> : <Icon name="refresh" size={12} />}{' '}
+                {mixLoading ? (mix.length ? '换一批中…' : '正在加载…') : '换一批'}
               </button>
-              {mix.length ? <span className="cat-count">{mix.length} 部</span> : null}
             </>
           ) : isIp(cat) ? null : (
             <>
@@ -606,7 +606,15 @@ export function Categories(): JSX.Element {
       ) : null}
 
       {cat === 'picks' ? (
-        <section className="picks-page" aria-label="精选口碑好片">
+        <section
+          className={`picks-page${mixLoading && mix.length ? ' is-refreshing' : ''}`}
+          aria-label="精选口碑好片"
+        >
+          {mixLoading && mix.length ? (
+            <div className="picks-progress" aria-hidden>
+              <span />
+            </div>
+          ) : null}
           {mix.length ? (
             <div className="home-grid cat-grid">
               {mix.map((vod) => (
@@ -634,8 +642,8 @@ export function Categories(): JSX.Element {
             </div>
           )}
           {mixLoading && mix.length ? (
-            <div className="cat-foot">
-              <span className="spin" />
+            <div className="picks-refreshing">
+              <span className="spin" /> 正在换一批…
             </div>
           ) : null}
         </section>
