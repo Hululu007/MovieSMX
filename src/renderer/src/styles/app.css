@@ -9009,10 +9009,14 @@ select:focus {
   -webkit-backdrop-filter: none !important;
 }
 
-/* 分类栏自身无底色；颜色/模糊全在 .frost-band 上，按钮浮在渐变上方 */
+/* 分类栏自身无底色；颜色/模糊全在 .frost-band 上，按钮浮在渐变上方
+ * （backdrop-filter 必须一并关掉：残留 blur(14px) 会在 cat-bar 顶/底
+ * 两条边界产生模糊量跳变，肉眼就是一条分层） */
 .cat-bar {
   background: transparent;
   box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -9120,12 +9124,23 @@ select:focus {
   flex: 1;
 }
 
-/* 漫威 / DC：整条实色 + 满强度模糊（覆盖 FrostBand 内联的颜色渐变和模糊衰减），
- * 与下方筛选栏的毛玻璃衔接 */
-.app-main:has(.page-cat.is-ip) ~ .frost-band i {
-  backdrop-filter: blur(22px) saturate(1.2) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(1.2) !important;
-  background: color-mix(in srgb, var(--sticky-bg) 100%) !important;
+/* 漫威 / DC：磨砂带向下加长覆盖子筛选行（电影/剧集/排序/系列聚合那一行），
+ * 同样走单层连续衰减——红框（顶栏+分类栏）与绿框、蓝框（子筛选行）共用
+ * 一条从窗口顶渐变到纯透明的磨砂带，不再是三层叠出来的三种深浅。
+ * ip-sticky 自身不再画底色/毛玻璃，按钮直接浮在这条带上（z 提到 40，
+ * 高于 frost-band 的 39，文字不会被 backdrop-filter 糊掉）。 */
+.app-main:has(.page-cat.is-ip) ~ .frost-band {
+  height: calc(58px + var(--catbar-h, 54px) + 42px);
+}
+
+.page-cat.is-ip .ip-sticky {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  z-index: 40;
 }
 
 /* ===== 自绘滚动轨（ScrollRail 组件）：起点放在分类栏下面，不与「换一批」那一行重叠 ===== */
