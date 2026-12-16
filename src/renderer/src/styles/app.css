@@ -343,6 +343,7 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
 .topbar {
@@ -4511,9 +4512,10 @@ body.mx-menu .pb-btn[data-tip]::after {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
-/* 分类页贴顶：页面顶部不留 padding，紧贴顶栏，吸顶前后位置一致，滚动时不缩 */
+/* 分类页贴顶：页面顶部不留 padding，紧贴顶栏。分类栏已提到滚动容器外，
+ * 这里用分类栏实测高度补齐顶部的占位 */
 .page-cat {
-  padding-top: 0;
+  padding-top: var(--catbar-h, 52px);
 }
 
 /* 右边的排序段 + 计数 */
@@ -8884,7 +8886,7 @@ select:focus {
 }
 
 .page-cat {
-  padding-top: 0;
+  padding-top: var(--catbar-h, 52px);
 }
 
 .picks-page {
@@ -9259,4 +9261,58 @@ select:focus {
 
 .scroll-rail-thumb:hover {
   background: color-mix(in srgb, var(--text) 38%, transparent);
+}
+
+/* ===== 分类栏挂载宿主：脱离滚动容器，浮在内容之上；滚动容器的顶部渐隐不会淡化按钮 ===== */
+.catbar-host {
+  position: absolute;
+  top: 58px;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 0 28px;
+  pointer-events: none;
+}
+
+.catbar-host .cat-bar {
+  position: static;
+  pointer-events: auto;
+}
+
+/* 漫威 / DC 分类栏里空着的工具行不占位（原 `.page-cat.is-ip .cat-bar .cat-tools{display:none}` 跨不出宿主） */
+.catbar-host .cat-tools:empty {
+  display: none;
+}
+
+/* ===== 首页海报顶部渐隐：滚动容器顶端 52px 蒙版，越靠上越透明，直至在搜索栏下沿前完全消失 ===== */
+.app-content:has(.page-cat) {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0.06) 8px,
+    rgba(0, 0, 0, 0.22) 16px,
+    rgba(0, 0, 0, 0.5) 26px,
+    rgba(0, 0, 0, 0.78) 36px,
+    rgba(0, 0, 0, 0.94) 44px,
+    #000 52px
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0.06) 8px,
+    rgba(0, 0, 0, 0.22) 16px,
+    rgba(0, 0, 0, 0.5) 26px,
+    rgba(0, 0, 0, 0.78) 36px,
+    rgba(0, 0, 0, 0.94) 44px,
+    #000 52px
+  );
+}
+
+@media (max-width: 900px) {
+  .catbar-host {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
 }

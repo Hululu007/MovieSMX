@@ -155,6 +155,8 @@ function Layout(): JSX.Element {
       {!bare ? <Sidebar /> : null}
       <main className="app-main">
         {!bare ? <TopBar /> : null}
+        {/* 分类栏挂载点：把 .cat-bar 提出滚动容器，滚动容器的顶部渐隐遮罩就不会连带淡化按钮 */}
+        {!bare ? <div id="catbar-host" className="catbar-host" /> : null}
         <div className="app-content">
           <ErrorBoundary resetKey={location.pathname + location.search}>
             <Routes>

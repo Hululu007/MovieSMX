@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { CatKey, RatingHint, SiteCatKey, Vod } from '@shared/types'
 import { isAdult } from '@shared/adult'
 import { curatedRank } from '@shared/curated'
@@ -270,6 +271,11 @@ export function Categories(): JSX.Element {
   const catRef = useRef<TabKey>(cat)
   const sentinel = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
+  /* 分类栏渲染到 Layout 的 #catbar-host（在滚动容器外），首帧渲染时宿主还没挂到 DOM，挂载后再取 */
+  const [barHost, setBarHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    setBarHost(document.getElementById('catbar-host'))
+  }, [])
   /** 采集站回空的自动重试次数，换分类或成功一次就归零 */
   const emptyTries = useRef(0)
 
@@ -519,14 +525,10 @@ export function Categories(): JSX.Element {
       ro.disconnect()
       document.documentElement.style.removeProperty('--catbar-h')
     }
-  }, [])
+  }, [barHost])
 
-  return (
-    <div
-      className={`page page-cat${isIp(cat) ? ' is-ip' : ''}`}
-      data-cols={settings.homeCols ? String(settings.homeCols) : undefined}
-    >
-      <div className="cat-bar" ref={barRef}>
+  const catBar = (
+    <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
           {chips.map((c) => (
             <button
@@ -594,6 +596,14 @@ export function Categories(): JSX.Element {
           )}
         </div>
       </div>
+  )
+
+  return (
+    <div
+      className={`page page-cat${isIp(cat) ? ' is-ip' : ''}`}
+      data-cols={settings.homeCols ? String(settings.homeCols) : undefined}
+    >
+      {barHost ? createPortal(catBar, barHost) : null}
 
       {ipOn ? (
         <div className="ip-panes">
