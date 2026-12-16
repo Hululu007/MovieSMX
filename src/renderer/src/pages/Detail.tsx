@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { ActorInfo, AllLineItem, Credit, DoubanComment, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
 import { Poster } from '@/components/Poster'
@@ -88,7 +88,7 @@ export function Detail(): JSX.Element {
   const [showFull, setShowFull] = useState(false)
   const [meta, setMeta] = useState<FilmMeta | null>(null)
   const [metaLoading, setMetaLoading] = useState(false)
-  const [cmtOpen, setCmtOpen] = useState(false)
+  const [cmtOpen, setCmtOpen] = useState(true)
   const [comments, setComments] = useState<DoubanComment[]>([])
   const [cmtLoading, setCmtLoading] = useState(false)
   const [cmtSource, setCmtSource] = useState('全部')
@@ -100,11 +100,13 @@ export function Detail(): JSX.Element {
   const [actorLoading, setActorLoading] = useState(false)
   const [actorQuery, setActorQuery] = useState('')
   const [workBusy, setWorkBusy] = useState('')
+  const detailRetriedRef = useRef(false)
   const favorites = useStore((s) => s.favorites)
   const history = useStore((s) => s.history)
 
   useEffect(() => {
     let alive = true
+    detailRetriedRef.current = false
     setLoading(true)
     setPayload(null)
     setOthers([])
@@ -112,7 +114,7 @@ export function Detail(): JSX.Element {
     setLineIndex(0)
     setShowFull(false)
     setMeta(null)
-    setCmtOpen(false)
+    setCmtOpen(true)
     setComments([])
     setCmtLoading(false)
     setCmtSource('全部')
@@ -158,6 +160,30 @@ export function Detail(): JSX.Element {
     }
   }, [siteId, vodId])
 
+  // 详情偶尔拿到空选集：自动补拉一次，避免选集区域一直空白
+  useEffect(() => {
+    const d = payload?.detail
+    if (loading || !d || d.lines.length || detailRetriedRef.current) return
+    detailRetriedRef.current = true
+    let alive = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      void window.api
+        .play(siteId, vodId)
+        .then((p) => {
+          if (alive && p?.detail) setPayload(p)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (alive) setLoading(false)
+        })
+    }, 700)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [loading, payload, siteId, vodId])
+
   const db = meta?.douban
 
   const saved = useMemo(() => {
@@ -184,6 +210,11 @@ export function Detail(): JSX.Element {
   // 接口回来之前，卡片带来的那几个字段先当详情用（lines 之类补上默认值）
   const detail: VodDetail | null = payload?.detail ?? (prefill ? { ...prefill, lines: [] } : null)
   const lines = detail?.lines ?? []
+
+  // 线路数变化（切换影片/重拉详情）时把越界的选中线路归零，避免选集取到空线路
+  useEffect(() => {
+    if (lines.length > 0 && lineIndex >= lines.length) setLineIndex(0)
+  }, [lines.length, lineIndex])
 
   // 豆瓣/烂番茄资料：拿到片名就开始拉，不等采集站详情接口（站点慢或超时也不能耽误演职员头像）
   const metaName = detail?.name || ''
@@ -561,7 +592,14 @@ export function Detail(): JSX.Element {
             >
               <Icon name="star" size={16} /> {faved ? '已收藏' : '收藏'}
             </button>
-            <button type="button" className="btn btn-lg" onClick={() => setCmtOpen(true)}>
+            <button
+              type="button"
+              className="btn btn-lg"
+              onClick={() => {
+                setCmtOpen(true)
+                document.getElementById('detail-comments')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+            >
               <Icon name="chat" size={16} /> 短评 {comments.length ? comments.length : ''}
             </button>
             <span className="muted fs-12">
@@ -669,7 +707,29 @@ export function Detail(): JSX.Element {
               })
             : loading
               ? Array.from({ length: 12 }).map((_, i) => <span className="sk-ep" key={i} />)
-              : null}
+              : (
+                  <div className="episode-empty">
+                    <span className="muted fs-13">
+                      这个片源暂时没有返回选集，可能正在重新获取；也可以在上方「全部线路」换一个来源。
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setLoading(true)
+                        void window.api
+                          .play(siteId, vodId)
+                          .then((p) => {
+                            if (p?.detail) setPayload(p)
+                          })
+                          .catch(() => undefined)
+                          .finally(() => setLoading(false))
+                      }}
+                    >
+                      重新加载选集
+                    </button>
+                  </div>
+                )}
         </div>
       </section>
 
@@ -742,15 +802,13 @@ export function Detail(): JSX.Element {
         </section>
       ) : null}
 
-      <section className="section">
+      <section className="section" id="detail-comments">
         <div className="section-head">
           <h3 className="section-title">短评</h3>
           <div className="section-actions">
-            {!cmtOpen ? (
-              <button type="button" className="link-btn" onClick={() => setCmtOpen(true)}>
-                看热门短评
-              </button>
-            ) : null}
+            <button type="button" className="link-btn" onClick={() => setCmtOpen((v) => !v)}>
+              {cmtOpen ? '收起短评' : '看热门短评'}
+            </button>
             {db?.url ? (
               <button
                 type="button"

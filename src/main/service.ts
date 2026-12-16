@@ -830,7 +830,27 @@ export async function search(wd: string, onChunk?: (bundles: VodBundle[]) => voi
 export async function detail(siteId: string, vodId: string): Promise<VodDetail | null> {
   const site = activeSites().find((s) => s.id === siteId)
   if (!site) throw new Error('站点不存在或已被禁用')
-  return cached(`detail:${siteId}:${vodId}`, 5 * 60_000, () => detailSite(site, vodId))
+  const key = `detail:${siteId}:${vodId}`
+  const hit = cache.get(key)
+  const cachedDetail = hit && Date.now() - hit.at < 5 * 60_000 ? (hit.data as VodDetail | null) : null
+  // 有过线路的详情才走 5 分钟缓存；空选集的响应不落缓存，避免偶然一次抽风让选集空白 5 分钟
+  if (cachedDetail && cachedDetail.lines.length) return cachedDetail
+  const running = inflight.get(key)
+  if (running) return running as Promise<VodDetail | null>
+  const p = (async (): Promise<VodDetail | null> => {
+    let d = await detailSite(site, vodId)
+    if (!d || !d.lines.length) {
+      // 采集站偶发返回缺少 vod_play_url 的详情，隔几百毫秒补拉一次
+      await new Promise((r) => setTimeout(r, 450))
+      const again = await detailSite(site, vodId).catch(() => null)
+      if (again && again.lines.length) d = again
+    }
+    if (d && d.lines.length) cache.set(key, { at: Date.now(), data: d })
+    else cache.delete(key)
+    return d
+  })().finally(() => inflight.delete(key))
+  inflight.set(key, p)
+  return p
 }
 
 export async function playPayload(siteId: string, vodId: string): Promise<PlayPayload> {

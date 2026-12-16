@@ -1403,6 +1403,15 @@ a.section-more:hover {
   gap: 10px;
 }
 
+.episode-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 0;
+}
+
 .episode {
   display: flex;
   align-items: center;
@@ -7958,15 +7967,37 @@ body.mx-idle .local-top {
 }
 
 .cast-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  align-content: start;
   gap: 10px;
-  overflow-x: auto;
-  padding: 2px 2px 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 4px 2px 2px;
   scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  overscroll-behavior: contain;
+}
+
+.cast-row::-webkit-scrollbar {
+  width: 6px;
+  height: 0;
+}
+
+.cast-row::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+.cast-row::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .cast-item {
-  flex: 0 0 98px;
+  flex: initial;
+  width: auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
