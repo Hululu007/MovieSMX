@@ -53,6 +53,8 @@ const api = {
   curated: (bucket: string, n: number, salt?: number) =>
     ipcRenderer.invoke(IPC.curated, bucket, n, salt ?? 0),
   curatedMix: (n: number, salt?: number) => ipcRenderer.invoke(IPC.curatedMix, n, salt ?? 0),
+  todayPicks: () => ipcRenderer.invoke(IPC.todayPicks),
+  categoryHero: (cat: string) => ipcRenderer.invoke(IPC.categoryHero, cat),
   search: (wd: string, streamId?: string) => ipcRenderer.invoke(IPC.search, wd, streamId),
   onSearchChunk: (fn: (streamId: string, bundles: unknown[]) => void) => {
     const handler = (_e: unknown, streamId: string, bundles: unknown[]): void => fn(streamId, bundles)

@@ -660,6 +660,76 @@ export async function metaDetail(name: string, year: string): Promise<FilmMeta |
   return p
 }
 
+/**
+ * 首页「今日精选」的横版剧照：
+ * 豆瓣图片接口里同名条目既有竖版海报也有横版剧照，这里按宽高比筛横图，
+ * 统一走带 Referer 的 /l/ 大图地址（实测横图多为 1200×796 / 1600×1080），
+ * 查到后写回豆瓣元数据缓存，下一轮同片不用再查。
+ */
+export async function metaBackdrop(
+  name: string,
+  year: string
+): Promise<{ id: string; still: string; rating: number; genres: string[] } | null> {
+  const key = metaKey(name, year)
+  const cached = load()[key]
+  if (cached?.douban?.still) {
+    return {
+      id: cached.douban.id,
+      still: cached.douban.still,
+      rating: cached.douban.rating,
+      genres: cached.douban.genres ?? []
+    }
+  }
+  let meta: FilmMeta | null = cached?.douban ? cached : await metaDetail(name, year)
+  if (!meta?.douban?.id) return null
+  const id = String(meta.douban.id)
+  try {
+    const raw = await getText(
+      `https://m.douban.com/rexxar/api/v2/movie/${id}/photos?type=R&count=40&start=0`,
+      `https://m.douban.com/movie/subject/${id}/`,
+      true,
+      10000
+    )
+    const data = JSON.parse(raw) as { photos?: any[] }
+    let best: { id: string; score: number } | null = null
+    for (const p of data?.photos ?? []) {
+      const pid = String(p?.id ?? '').trim()
+      const large = p?.image?.large
+      const w = Number(large?.width) || 0
+      const h = Number(large?.height) || 0
+      if (!pid || !w || !h) continue
+      const ratio = w / h
+      // 只要横图：明显宽于 4:3，太窄的横图铺满 Hero 会裁掉大半张脸
+      if (ratio < 1.42 || h < 260) continue
+      const score = w * h * (ratio >= 1.6 ? 1.35 : 1) * (p?.description ? 1.06 : 1)
+      if (!best || score > best.score) best = { id: pid, score }
+    }
+    if (best) {
+      const file = best.id.startsWith('p') ? best.id : `p${best.id}`
+      const still = `https://img3.doubanio.com/view/photo/l/public/${file}.jpg`
+      const db = load()
+      const record = db[key] ?? meta
+      record.douban = { ...(record.douban as DoubanMeta), still }
+      db[key] = record
+      persist()
+      return {
+        id,
+        still,
+        rating: record.douban.rating,
+        genres: record.douban.genres ?? []
+      }
+    }
+  } catch {
+    /* 剧照拿不到就不垫横图，前端还有海报模糊兜底 */
+  }
+  return {
+    id,
+    still: '',
+    rating: meta.douban.rating,
+    genres: meta.douban.genres ?? []
+  }
+}
+
 function hintOf(meta: FilmMeta): RatingHint | null {
   const out: RatingHint = { key: meta.key }
   if (meta.douban && meta.douban.rating > 0) {

@@ -119,6 +119,28 @@ export interface DoubanMeta {
   isTv: boolean
   url: string
   pic: string
+  /** 高清横版剧照（首页今日精选 Hero 使用，首次查到后随元数据缓存） */
+  still?: string
+}
+
+/** 首页「今日精选」里的一部片 */
+export interface TodayPick {
+  vod: Vod
+  /** 高清横版剧照；没查到时前端用海报模糊垫底 */
+  still?: string
+  doubanId?: string
+  rating?: number
+  genres?: string[]
+}
+
+/** 首页「今日精选」每日片单：同一天固定主题和 5 部片 */
+export interface TodayPicks {
+  date: string
+  theme: {
+    title: string
+    subtitle: string
+  }
+  items: TodayPick[]
 }
 
 export interface TomatoMeta {
@@ -952,6 +974,10 @@ export const IPC = {
   curated: 'cat:curated',
   /** 精选口碑好片整页：五个榜单混合抽取 */
   curatedMix: 'cat:curatedMix',
+  /** 首页今日精选：每日固定主题 + 5 部片 + 高清横版剧照 */
+  todayPicks: 'cat:todayPicks',
+  /** 五个分类页的每日精选 Hero：按分类从对应口碑片单里抽 5 部 */
+  categoryHero: 'cat:categoryHero',
   search: 'search:query',
   searchChunk: 'search:chunk',
   detail: 'detail:get',

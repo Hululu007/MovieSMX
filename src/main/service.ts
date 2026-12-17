@@ -19,6 +19,8 @@ import type {
   PlayPayload,
   Site,
   Subscription,
+  TodayPick,
+  TodayPicks,
   Vod,
   VodBundle,
   VodDetail
@@ -31,6 +33,7 @@ import { builtinLive, loadLive, parseLiveJson, parseLiveText } from './live'
 import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
 import { followHasUpdate, parseEpisodeCount } from '@shared/follow'
+import { metaBackdrop } from './meta'
 
 /* ------------------------------------------------------------------ 存储 */
 
@@ -815,6 +818,468 @@ async function buildMix(n: number, salt: number, key: string): Promise<Vod[]> {
     if (salt === 0) writeMixDisk(result)
   }
   return result
+}
+
+/* ------------------------------------------------------------ 首页今日精选 */
+
+interface TodayTheme {
+  title: string
+  subtitle: string
+  names: string[]
+}
+
+/**
+ * 每日一个编辑主题，按日期轮换。
+ * 每天固定抽 5 部，片源必须搜得到、有封面，同一天内不随「换一批」变化。
+ */
+const TODAY_THEMES: TodayTheme[] = [
+  {
+    title: '仰望星空',
+    subtitle: '把今晚交给宇宙和远方，看一场关于时间、勇气与想象力的梦。',
+    names: ['星际穿越', '盗梦空间', '流浪地球2', '火星救援', '降临', '月球', '流浪地球', '2001太空漫游']
+  },
+  {
+    title: '温柔治愈',
+    subtitle: '忙完一天，让这些故事慢慢把心情熨平，适合窝在椅子里安静看完。',
+    names: ['千与千寻', '龙猫', '寻梦环游记', '怦然心动', '放牛班的春天', '海蒂和爷爷', '菊次郎的夏天', '小森林']
+  },
+  {
+    title: '悬疑反转',
+    subtitle: '别急着猜结局，这几部片子最擅长在最后一刻把棋盘整个翻过来。',
+    names: ['肖申克的救赎', '控方证人', '看不见的客人', '致命魔术', '禁闭岛', '无间道', '消失的她', '盗梦空间']
+  },
+  {
+    title: '影史经典',
+    subtitle: '经过时间淘洗仍然发亮的名字，值得隔一段时间就重看一遍。',
+    names: ['霸王别姬', '阿甘正传', '泰坦尼克号', '这个杀手不太冷', '美丽人生', '辛德勒的名单', '教父', '海上钢琴师']
+  },
+  {
+    title: '华语佳片',
+    subtitle: '熟悉的语言、熟悉的土地，讲出一点不输任何地方的好故事。',
+    names: ['让子弹飞', '活着', '我不是药神', '无间道', '卧虎藏龙', '阳光灿烂的日子', '大话西游之大圣娶亲', '哪吒之魔童降世']
+  },
+  {
+    title: '一口气刷完',
+    subtitle: '适合连刷的高口碑剧集，人物立得住，越往后越舍不得停。',
+    names: ['漫长的季节', '琅琊榜', '甄嬛传', '请回答1988', '权力的游戏', '绝命毒师', '老友记', '庆余年']
+  },
+  {
+    title: '奇遇冒险',
+    subtitle: '跟着主角穿过门、跳上船、飞向天空，去一个现实到不了的地方。',
+    names: ['指环王', '哈利·波特与魔法石', '加勒比海盗', '疯狂动物城', '飞屋环游记', '机器人总动员', '少年派的奇幻漂流', '疯狂原始人']
+  },
+  {
+    title: '真实世界',
+    subtitle: '纪录片把镜头交给山河、城市和普通人，看完会重新认识日常。',
+    names: ['地球脉动', '蓝色星球', '人生一串', '舌尖上的中国', '河西走廊', '我在故宫修文物', '但是还有书籍', '蔚蓝之境']
+  }
+]
+
+interface TodayState {
+  date: string
+  themeIndex: number
+  theme?: { title: string; subtitle: string }
+  items: TodayPick[]
+  at: number
+}
+
+const TODAY_DISK = 'today-picks.json'
+let todayMemo: TodayState | null = null
+let todayInflight: Promise<TodayState | null> | null = null
+const todayStillRunning = new Set<string>()
+const todayStillTries = new Map<string, number>()
+
+function todayDateKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function todayDayNumber(date: string): number {
+  const [y, m, d] = date.split('-').map(Number)
+  return Math.floor(new Date(y, (m || 1) - 1, d || 1, 12).getTime() / 86400_000)
+}
+
+function todaySeed(date: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < date.length; i++) {
+    h ^= date.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h >>> 0
+}
+
+function readTodayDisk(): TodayState | null {
+  try {
+    const raw = readFileSync(join(dataDir(), TODAY_DISK), 'utf8')
+    const obj = JSON.parse(raw) as Partial<TodayState>
+    if (obj && typeof obj.date === 'string' && Array.isArray(obj.items) && obj.items.length && Number(obj.at)) {
+      return {
+        date: obj.date,
+        themeIndex: Number(obj.themeIndex) || 0,
+        ...(obj.theme?.title && obj.theme?.subtitle ? { theme: obj.theme } : {}),
+        items: obj.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic),
+        at: Number(obj.at)
+      }
+    }
+  } catch {
+    /* 首次运行还没有缓存 */
+  }
+  return null
+}
+
+function writeTodayDisk(state: TodayState): void {
+  try {
+    writeFileSync(
+      join(dataDir(), TODAY_DISK),
+      JSON.stringify({
+        date: state.date,
+        themeIndex: state.themeIndex,
+        ...(state.theme ? { theme: state.theme } : {}),
+        items: state.items,
+        at: state.at
+      }),
+      'utf8'
+    )
+  } catch {
+    /* ignore */
+  }
+}
+
+function todayResult(state: TodayState): TodayPicks {
+  const theme =
+    state.theme ?? TODAY_THEMES[state.themeIndex % TODAY_THEMES.length] ?? TODAY_THEMES[0]
+  return {
+    date: state.date,
+    theme: { title: theme.title, subtitle: theme.subtitle },
+    // 深拷贝一份：后台补齐剧照时不会改到本次 IPC 已经返回的对象
+    items: JSON.parse(JSON.stringify(state.items)) as TodayPick[]
+  }
+}
+
+/** 后台补齐横版剧照；同一批片单一轮只跑一次，单部最多试 5 次，拿不到就用海报兜底 */
+function ensureStateStills(
+  state: TodayState,
+  jobKey: string,
+  triesKey: string,
+  onDone: () => void
+): Promise<void> | null {
+  if (state.date !== todayDateKey()) return null
+  const itemTriesKey = (it: TodayPick): string => `${triesKey}|${it.vod.name}#${it.vod.year ?? ''}`
+  // 豆瓣偶发风控/超时会让整批暂时拿不到剧照，允许多试几次，等冷却结束或用户稍后切回来时补上
+  const STILL_MAX_TRIES = 5
+  const pending = state.items.filter((it) => {
+    if (it.still) return false
+    return (todayStillTries.get(itemTriesKey(it)) ?? 0) < STILL_MAX_TRIES
+  })
+  if (!pending.length || todayStillRunning.has(jobKey)) return null
+  todayStillRunning.add(jobKey)
+  const job = (async (): Promise<void> => {
+    await Promise.all(
+      pending.map(async (it) => {
+        const k = itemTriesKey(it)
+        todayStillTries.set(k, (todayStillTries.get(k) ?? 0) + 1)
+        try {
+          const got = await metaBackdrop(it.vod.name, it.vod.year ?? '')
+          if (!got) return
+          it.doubanId = got.id
+          if (got.rating > 0) it.rating = got.rating
+          if (got.genres?.length) it.genres = got.genres
+          if (got.still) it.still = got.still
+        } catch {
+          /* 单部失败不影响其它片 */
+        }
+      })
+    )
+    onDone()
+  })().finally(() => {
+    todayStillRunning.delete(jobKey)
+  })
+  return job
+}
+
+function ensureTodayStills(state: TodayState): Promise<void> | null {
+  return ensureStateStills(state, `today:${state.date}`, state.date, () => {
+    if (todayMemo?.date === state.date) {
+      todayMemo.at = Date.now()
+      writeTodayDisk(todayMemo)
+    }
+  })
+}
+
+async function buildTodayPicks(date: string): Promise<TodayState | null> {
+  const sites = activeSites().slice(0, 2)
+  if (!sites.length) return null
+  const themeIndex = ((todayDayNumber(date) % TODAY_THEMES.length) + TODAY_THEMES.length) % TODAY_THEMES.length
+  const theme = TODAY_THEMES[themeIndex]
+  const seed = todaySeed(date)
+  const picked: TodayPick[] = []
+  const taken = new Set<string>()
+  const dead = new Set<string>()
+  const tried = new Set<string>()
+
+  const pickOne = async (name: string): Promise<void> => {
+    const nkWant = nameKey(name)
+    if (!nkWant || taken.has(nkWant) || tried.has(nkWant)) return
+    tried.add(nkWant)
+    for (const site of sites) {
+      if (dead.has(site.id)) continue
+      try {
+        const list = await searchSite(site, name, 3500)
+        const ok = list.filter((v) => v.pic && !isAdult(v))
+        const got = ok.find((v) => nameKey(v.name) === nkWant) ?? ok.find((v) => nameHit(v.name, name))
+        if (!got) continue
+        const nk = nameKey(got.name)
+        if (taken.has(nk)) return
+        taken.add(nk)
+        picked.push({ vod: got })
+        return
+      } catch {
+        dead.add(site.id)
+      }
+    }
+  }
+
+  const runBatch = async (names: string[], size: number): Promise<void> => {
+    for (let i = 0; i < names.length && picked.length < 5; i += size) {
+      await Promise.all(names.slice(i, i + size).map(pickOne))
+    }
+  }
+
+  // 主题名单随机序取前 8 个，分两批并行搜，命中 5 部就收手
+  await runBatch(shuffled(theme.names, seed).slice(0, 8), 8)
+  if (picked.length < 5) {
+    await new Promise((r) => setTimeout(r, 600))
+    dead.clear()
+    const fallback = shuffled(CURATED, seed * 13 + 7)
+      .map((it) => it.name)
+      .filter((n) => !taken.has(nameKey(n)) && !tried.has(nameKey(n)))
+      .slice(0, 28)
+    await runBatch(fallback, 8)
+  }
+  if (!picked.length) return null
+
+  // 名气靠前的放第一个，Hero 首屏更稳
+  picked.sort((a, b) => {
+    const ra = curatedRank(a.vod.name)
+    const rb = curatedRank(b.vod.name)
+    return (ra < 0 ? 9999 : ra) - (rb < 0 ? 9999 : rb)
+  })
+  const state: TodayState = {
+    date,
+    themeIndex,
+    items: picked.slice(0, 5),
+    at: Date.now()
+  }
+  todayMemo = state
+  writeTodayDisk(state)
+  return state
+}
+
+export async function todayPicks(): Promise<TodayPicks | null> {
+  const date = todayDateKey()
+  if (todayMemo?.date === date && todayMemo.items.length) {
+    void ensureTodayStills(todayMemo)
+    return todayResult(todayMemo)
+  }
+  const disk = readTodayDisk()
+  if (disk && disk.date === date && disk.items.length >= 3) {
+    todayMemo = disk
+    void ensureTodayStills(disk)
+    return todayResult(disk)
+  }
+  if (!todayInflight) {
+    todayInflight = buildTodayPicks(date).finally(() => {
+      todayInflight = null
+    })
+  }
+  const built = await todayInflight
+  if (!built) return null
+  // 首次生成不用为了剧照干等太久：最多等 2.6 秒，剩下的后台继续补齐，前端稍后再取一次
+  const stillJob = ensureTodayStills(built)
+  if (stillJob) {
+    await Promise.race([stillJob, new Promise<void>((r) => setTimeout(r, 2600))])
+  }
+  return todayResult(built)
+}
+
+/* ------------------------------------------------- 五个分类页的每日精选 Hero */
+
+type HeroCat = 'movie' | 'tv' | 'show' | 'anime' | 'doc'
+
+const CATEGORY_THEMES: Record<HeroCat, { title: string; subtitle: string }> = {
+  movie: {
+    title: '光影佳片',
+    subtitle: '从影史经典到近年口碑之作，今天挑五部值得坐下来慢慢看的电影。'
+  },
+  tv: {
+    title: '好剧连刷',
+    subtitle: '人物立得住、故事有后劲，这几部高口碑剧集适合一集接一集看下去。'
+  },
+  show: {
+    title: '快乐下饭',
+    subtitle: '轻松、有趣、不费脑，吃饭或放空的时候打开刚刚好。'
+  },
+  anime: {
+    title: '热血与治愈',
+    subtitle: '从热血冒险到温柔日常，挑几部画风和故事都在线的动画。'
+  },
+  doc: {
+    title: '真实世界',
+    subtitle: '把镜头交给山河、城市和普通人，看完会重新认识身边的世界。'
+  }
+}
+
+const CAT_HERO_DISK = 'category-heroes.json'
+const catHeroMemo = new Map<string, TodayState>()
+const catHeroInflight = new Map<string, Promise<TodayState | null>>()
+
+function readCatHeroDisk(): Record<string, TodayState> {
+  try {
+    const raw = readFileSync(join(dataDir(), CAT_HERO_DISK), 'utf8')
+    const obj = JSON.parse(raw) as Record<string, Partial<TodayState>>
+    const out: Record<string, TodayState> = {}
+    if (!obj || typeof obj !== 'object') return out
+    for (const [k, v] of Object.entries(obj)) {
+      if (!v || typeof v.date !== 'string' || !Array.isArray(v.items) || !v.items.length) continue
+      const items = v.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic)
+      if (!items.length) continue
+      out[k] = {
+        date: v.date,
+        themeIndex: 0,
+        ...(v.theme?.title && v.theme?.subtitle ? { theme: v.theme } : {}),
+        items,
+        at: Number(v.at) || Date.now()
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeCatHeroDisk(key: string, state: TodayState): void {
+  try {
+    const all = readCatHeroDisk()
+    all[key] = state
+    const keys = Object.keys(all)
+    if (keys.length > 18) {
+      keys
+        .sort((a, b) => all[a].at - all[b].at)
+        .slice(0, keys.length - 18)
+        .forEach((k) => delete all[k])
+    }
+    writeFileSync(join(dataDir(), CAT_HERO_DISK), JSON.stringify(all), 'utf8')
+  } catch {
+    /* ignore */
+  }
+}
+
+function ensureCatHeroStills(cat: HeroCat, state: TodayState): Promise<void> | null {
+  const cacheKey = `${state.date}:${cat}`
+  return ensureStateStills(state, `cat:${cacheKey}`, cacheKey, () => {
+    const cur = catHeroMemo.get(cacheKey)
+    if (cur) {
+      cur.at = Date.now()
+      writeCatHeroDisk(cacheKey, cur)
+    }
+  })
+}
+
+async function buildCategoryHero(cat: HeroCat, date: string): Promise<TodayState | null> {
+  const sites = activeSites().slice(0, 2)
+  if (!sites.length) return null
+  const source = curatedOf(cat).map((it) => it.name)
+  if (!source.length) return null
+  const seed = todaySeed(`${date}:${cat}`)
+  const names = shuffled(source, seed)
+  const picked: TodayPick[] = []
+  const taken = new Set<string>()
+  const dead = new Set<string>()
+  const tried = new Set<string>()
+
+  const pickOne = async (name: string): Promise<void> => {
+    const nkWant = nameKey(name)
+    if (!nkWant || taken.has(nkWant) || tried.has(nkWant)) return
+    tried.add(nkWant)
+    for (const site of sites) {
+      if (dead.has(site.id)) continue
+      try {
+        const list = await searchSite(site, name, 3500)
+        const ok = list.filter((v) => v.pic && !isAdult(v))
+        const got = ok.find((v) => nameKey(v.name) === nkWant) ?? ok.find((v) => nameHit(v.name, name))
+        if (!got) continue
+        const nk = nameKey(got.name)
+        if (taken.has(nk)) return
+        taken.add(nk)
+        picked.push({ vod: got })
+        return
+      } catch {
+        dead.add(site.id)
+      }
+    }
+  }
+
+  const runBatch = async (list: string[], size: number): Promise<void> => {
+    for (let i = 0; i < list.length && picked.length < 5; i += size) {
+      await Promise.all(list.slice(i, i + size).map(pickOne))
+    }
+  }
+
+  await runBatch(names.slice(0, 18), 8)
+  if (picked.length < 5) {
+    await new Promise((r) => setTimeout(r, 600))
+    dead.clear()
+    await runBatch(names.slice(18, 40), 8)
+  }
+  if (!picked.length) return null
+
+  picked.sort((a, b) => {
+    const ra = curatedRank(a.vod.name)
+    const rb = curatedRank(b.vod.name)
+    return (ra < 0 ? 9999 : ra) - (rb < 0 ? 9999 : rb)
+  })
+  const state: TodayState = {
+    date,
+    themeIndex: 0,
+    theme: CATEGORY_THEMES[cat],
+    items: picked.slice(0, 5),
+    at: Date.now()
+  }
+  const cacheKey = `${date}:${cat}`
+  catHeroMemo.set(cacheKey, state)
+  writeCatHeroDisk(cacheKey, state)
+  return state
+}
+
+export async function categoryHero(cat: string): Promise<TodayPicks | null> {
+  if (!Object.prototype.hasOwnProperty.call(CATEGORY_THEMES, cat)) return null
+  const key = cat as HeroCat
+  const date = todayDateKey()
+  const cacheKey = `${date}:${key}`
+  const memo = catHeroMemo.get(cacheKey)
+  if (memo?.items.length) {
+    void ensureCatHeroStills(key, memo)
+    return todayResult(memo)
+  }
+  const disk = readCatHeroDisk()[cacheKey]
+  if (disk && disk.items.length >= 2) {
+    catHeroMemo.set(cacheKey, disk)
+    void ensureCatHeroStills(key, disk)
+    return todayResult(disk)
+  }
+  let job = catHeroInflight.get(cacheKey)
+  if (!job) {
+    job = buildCategoryHero(key, date).finally(() => {
+      catHeroInflight.delete(cacheKey)
+    })
+    catHeroInflight.set(cacheKey, job)
+  }
+  const built = await job
+  if (!built) return null
+  const stillJob = ensureCatHeroStills(key, built)
+  if (stillJob) {
+    await Promise.race([stillJob, new Promise<void>((r) => setTimeout(r, 2600))])
+  }
+  return todayResult(built)
 }
 
 /** 五个榜单：预热就按这个顺序来 */

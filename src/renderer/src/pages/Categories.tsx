@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { CatKey, RatingHint, SiteCatKey, Vod } from '@shared/types'
+import type { CatKey, RatingHint, SiteCatKey, TodayPicks, Vod } from '@shared/types'
 import { isAdult } from '@shared/adult'
 import { curatedRank } from '@shared/curated'
 import { VodCard } from '@/components/VodCard'
+import { TodayHero } from '@/components/TodayHero'
 import { Icon } from '@/components/Icon'
 import { primeRatings, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
@@ -22,6 +23,17 @@ const CHIPS: { key: TabKey; label: string }[] = [
   { key: 'marvel', label: '漫威' },
   { key: 'dc', label: 'DC' }
 ]
+
+/** 有「今日精选」大幅 Hero 的页签：首页精选页 + 五个内容分类 */
+const HERO_TABS = new Set<TabKey>(['picks', 'movie', 'tv', 'show', 'anime', 'doc'])
+const HERO_EYEBROW: Partial<Record<TabKey, string>> = {
+  picks: '今日精选',
+  movie: '电影 · 今日精选',
+  tv: '剧集 · 今日精选',
+  show: '综艺 · 今日精选',
+  anime: '动漫 · 今日精选',
+  doc: '纪录片 · 今日精选'
+}
 
 /** 隐藏分类：平时不出现，连续快速点「电影 / DC」5 次才解锁显示 */
 const ETHICS_CHIP: { key: TabKey; label: string } = { key: 'ethics', label: '伦理片' }
@@ -444,7 +456,48 @@ export function Categories(): JSX.Element {
   const [mixLoading, setMixLoading] = useState(false)
   const [mixErr, setMixErr] = useState('')
   const [mixSalt, setMixSalt] = useState(0)
+  const [hero, setHero] = useState<TodayPicks | null>(null)
+  const [heroLoading, setHeroLoading] = useState(false)
+  const heroCache = useRef(new Map<TabKey, TodayPicks>())
   const MIX_N = 30
+
+  // 今日精选独立于「换一批」：同一天固定主题和 5 部片，剧照补齐后再静默刷新一次
+  useEffect(() => {
+    if (!HERO_TABS.has(cat)) {
+      setHero(null)
+      setHeroLoading(false)
+      return
+    }
+    let live = true
+    let timer = 0
+    let tries = 0
+    const cached = heroCache.current.get(cat)
+    setHero(cached ?? null)
+    setHeroLoading(!cached)
+    const key = cat
+    const load = async (): Promise<void> => {
+      try {
+        const res =
+          key === 'picks' ? await window.api.todayPicks() : await window.api.categoryHero(key)
+        if (!live) return
+        if (res?.items.length) heroCache.current.set(key, res)
+        setHero(res)
+        setHeroLoading(false)
+        const missing = res?.items.filter((it) => !it.still).length ?? 0
+        if (missing > 0 && tries < 4) {
+          tries++
+          timer = window.setTimeout(() => void load(), 4200)
+        }
+      } catch {
+        if (live) setHeroLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [cat])
 
   useEffect(() => {
     if (cat !== 'picks') return
@@ -695,6 +748,21 @@ export function Categories(): JSX.Element {
             </div>
           ))}
         </div>
+      ) : null}
+
+      {HERO_TABS.has(cat) ? (
+        hero?.items.length ? (
+          <TodayHero picks={hero} eyebrow={HERO_EYEBROW[cat]} />
+        ) : heroLoading ? (
+          <div className="today-hero-skeleton" aria-hidden>
+            <span className="skeleton sk-hero" />
+            <div className="today-hero-skeleton-copy">
+              <span className="skeleton sk-line sm" />
+              <span className="skeleton sk-line lg" />
+              <span className="skeleton sk-line" />
+            </div>
+          </div>
+        ) : null
       ) : null}
 
       {cat === 'picks' ? (
