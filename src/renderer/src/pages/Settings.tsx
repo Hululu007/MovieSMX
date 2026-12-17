@@ -1218,7 +1218,7 @@ export function Settings(): JSX.Element {
           <div className="kv">
             <div className="kv-key">说明</div>
             <div className="kv-value muted">
-              自研播放器，只做搜片、播片、续播、直播、收藏与历史。片源由你自己的订阅提供，程序本身不内置任何影视内容。
+              MovieSMX 是一款由 AI 从头到尾搓出来的播放器，界面风格借鉴了各类 App，仅作学习参考，与相关 App 官方无关。目前软件体量还很小，内置播放源仅阶段性提供，后续会不定期清理或移除；需要时可在设置中自行导入订阅。软件本身不存储任何影视内容。
             </div>
           </div>
         </div>
