@@ -1,3 +1,4 @@
+import { net } from 'electron'
 import type { Episode, PlayLine, Vod, VodDetail } from '@shared/types'
 
 /**
@@ -14,7 +15,9 @@ export async function fetchText(url: string, referer?: string, timeout = 12000, 
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), timeout)
     try {
-      const res = await fetch(url, {
+      // 走 Electron 的 Chromium 网络栈：自动跟随系统代理 / PAC，
+      // Node 原生 fetch 是直连的，开代理时采集站会全部超时。
+      const res = await net.fetch(url, {
         signal: ctl.signal,
         redirect: 'follow',
         headers: {

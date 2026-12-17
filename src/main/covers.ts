@@ -1,4 +1,4 @@
-import { app, nativeImage, protocol } from 'electron'
+import { app, nativeImage, net, protocol, session } from 'electron'
 import { createHash } from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
@@ -373,12 +373,134 @@ type StreamOpen =
     }
   | { ok: false; hard: boolean }
 
+/** 当前系统代理是否会接管这个地址；DIRECT 时继续走 Node 18 并发快路径 */
+async function usesSystemProxy(remote: string): Promise<boolean> {
+  try {
+    const rule = await session.defaultSession.resolveProxy(remote)
+    const first = String(rule ?? '').split(';')[0].trim()
+    return !!first && !/^DIRECT$/i.test(first)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 走 Electron 网络栈的封面流：系统代理 / PAC 开启时使用。
+ * Chromium 会自动按系统代理去解析并连接图床，避免 Node 直连时 DNS 失败整屏没图。
+ */
+async function openProxiedStream(remote: string, referer: string | null): Promise<StreamOpen> {
+  const ctl = new AbortController()
+  let timer: NodeJS.Timeout | null = null
+  const arm = (): void => {
+    if (timer) {
+      timer.refresh()
+      return
+    }
+    timer = setTimeout(() => {
+      try {
+        ctl.abort()
+      } catch {
+        /* ignore */
+      }
+    }, DL_TIMEOUT)
+  }
+  const clear = (): void => {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+  arm()
+  const headers: Record<string, string> = {
+    'User-Agent': UA,
+    accept: 'image/avif,image/webp,image/apng,image/png,image/*,*/*;q=0.8'
+  }
+  if (referer) headers['Referer'] = referer
+  try {
+    const res = await net.fetch(remote, {
+      method: 'GET',
+      headers,
+      signal: ctl.signal,
+      redirect: 'follow'
+    })
+    if (!res.ok) {
+      clear()
+      try {
+        ctl.abort()
+      } catch {
+        /* ignore */
+      }
+      return { ok: false, hard: res.status === 404 || res.status === 410 }
+    }
+    const type = String(res.headers.get('content-type') ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    const stream = res.body
+    if (!stream) {
+      clear()
+      ctl.abort()
+      return { ok: false, hard: true }
+    }
+    const src = stream.getReader()
+    const firstRes = await src.read()
+    if (firstRes.done || !firstRes.value || !firstRes.value.byteLength) {
+      clear()
+      ctl.abort()
+      return { ok: false, hard: true }
+    }
+    const first = new Uint8Array(firstRes.value)
+    let ended = false
+    const reader: CoverReader = {
+      async read() {
+        if (ended) return { done: true }
+        try {
+          const r = await src.read()
+          if (r.done) {
+            ended = true
+            return { done: true }
+          }
+          arm()
+          return { done: false, value: new Uint8Array(r.value) }
+        } catch (e) {
+          ended = true
+          throw e
+        }
+      },
+      async cancel() {
+        ended = true
+        try {
+          await src.cancel()
+        } catch {
+          /* ignore */
+        }
+        try {
+          ctl.abort()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    return { ok: true, type, reader, first, ctl, timer: timer as unknown as NodeJS.Timeout }
+  } catch {
+    clear()
+    try {
+      ctl.abort()
+    } catch {
+      /* ignore */
+    }
+    return { ok: false, hard: false }
+  }
+}
+
 /**
  * 打开一条远程图片流，只等到「第一块字节」就返回。
- * 用 Node 自己的 http/https 长连接池下载：同域名可同时开 18 条连接（Chromium net.fetch 只有 6 条），
+ * 直连时用 Node 自己的 http/https 长连接池下载：同域名可同时开 18 条连接（Chromium net.fetch 只有 6 条），
  * 边下边回，浏览器拿到前几 KB 就能开始解码、逐行出图；每一块之间空闲超过 DL_TIMEOUT 就掐掉换路。
+ * 系统代理开启时改走 net.fetch，避免 Node 直连解析不了图床域名导致封面全空。
  */
 async function openStream(remote: string, referer: string | null): Promise<StreamOpen> {
+  if (await usesSystemProxy(remote)) return openProxiedStream(remote, referer)
   const ctl = new AbortController()
   let timer: NodeJS.Timeout | null = null
   const arm = (): void => {
