@@ -13,6 +13,13 @@ export function TopBar(): JSX.Element {
   const location = useLocation()
   const info = useStore((s) => s.info)
   const [wd, setWd] = useState('')
+  const [nasSearch, setNasSearch] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('moviesmx.searchNas') === '1'
+    } catch {
+      return false
+    }
+  })
   const [updOpen, setUpdOpen] = useState(false)
   /** idle 还没查 / checking 查着 / new 有新版本 / latest 已经最新 / fail 查不到 */
   const [upd, setUpd] = useState<'idle' | 'checking' | 'new' | 'latest' | 'fail'>('idle')
@@ -124,7 +131,9 @@ export function TopBar(): JSX.Element {
 
   useEffect(() => {
     if (location.pathname === '/search') {
-      setWd(new URLSearchParams(location.search).get('wd') ?? '')
+      const p = new URLSearchParams(location.search)
+      setWd(p.get('wd') ?? '')
+      setNasSearch(p.get('nas') === '1')
     }
   }, [location])
 
@@ -145,29 +154,65 @@ export function TopBar(): JSX.Element {
   function submit(): void {
     const q = wd.trim()
     if (!q) return
-    navigate(`/search?wd=${encodeURIComponent(q)}`)
+    navigate(`/search?wd=${encodeURIComponent(q)}${nasSearch ? '&nas=1' : ''}`)
+  }
+
+  function toggleNasSearch(checked: boolean): void {
+    setNasSearch(checked)
+    try {
+      localStorage.setItem('moviesmx.searchNas', checked ? '1' : '0')
+    } catch {
+      /* 存不了就只在本次会话生效 */
+    }
   }
 
   return (
     <header className="topbar">
-      <div className="search-box">
-        <span className="search-icon">
-          <Icon name="search" size={15} />
-        </span>
-        <input
-          ref={inputRef}
-          value={wd}
-          placeholder="搜片名"
-          onChange={(e) => setWd(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
-            if (e.key === 'Escape') {
-              setWd('')
-              e.currentTarget.blur()
-            }
-          }}
-        />
-        <span className="search-kbd">/</span>
+      <div className="search-wrap">
+        <div className="search-box">
+          <span className="search-icon">
+            <Icon name="search" size={15} />
+          </span>
+          <input
+            ref={inputRef}
+            value={wd}
+            placeholder="搜片名"
+            onChange={(e) => setWd(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit()
+              if (e.key === 'Escape') {
+                setWd('')
+                e.currentTarget.blur()
+              }
+            }}
+          />
+          <span className="search-kbd">/</span>
+        </div>
+        <button
+          type="button"
+          className="search-submit"
+          title="搜索"
+          aria-label="搜索"
+          onClick={submit}
+        >
+          搜索
+        </button>
+        <button
+          type="button"
+          className={`search-nas${nasSearch ? ' is-on' : ''}`}
+          title={
+            nasSearch
+              ? '已开启：搜索时同时搜索 NAS 片库里的视频'
+              : '点击开启：搜索时同时搜索 NAS 片库里的视频'
+          }
+          aria-pressed={nasSearch}
+          onClick={() => toggleNasSearch(!nasSearch)}
+        >
+          <span className="search-nas-ic" aria-hidden="true">
+            <Icon name="nas" size={15} strokeWidth={1.8} />
+          </span>
+          <span className="search-nas-text">NAS 片库</span>
+        </button>
       </div>
 
       <div className="topbar-spacer" />

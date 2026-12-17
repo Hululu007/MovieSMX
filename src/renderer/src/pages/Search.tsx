@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { VodBundle } from '@shared/types'
+import type { NasSearchItem, VodBundle } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
 import { primeRatings } from '@/store'
+import { NasPlayer } from './Nas'
 
 export function Search(): JSX.Element {
   const [params] = useSearchParams()
   const wd = params.get('wd') ?? ''
+  const nasEnabled = params.get('nas') === '1'
   const [items, setItems] = useState<VodBundle[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [nasItems, setNasItems] = useState<NasSearchItem[]>([])
+  const [nasLoading, setNasLoading] = useState(false)
+  const [nasSources, setNasSources] = useState(0)
+  const [nasErrors, setNasErrors] = useState<string[]>([])
+  const [playing, setPlaying] = useState<{ url: string; name: string } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -42,6 +49,38 @@ export function Search(): JSX.Element {
     }
   }, [wd])
 
+  useEffect(() => {
+    let alive = true
+    if (!wd.trim() || !nasEnabled) {
+      setNasItems([])
+      setNasLoading(false)
+      setNasSources(0)
+      setNasErrors([])
+      return
+    }
+    setNasLoading(true)
+    setNasErrors([])
+    window.api.nas
+      .search(wd)
+      .then((res) => {
+        if (!alive) return
+        setNasItems(res.items ?? [])
+        setNasSources(res.sources ?? 0)
+        setNasErrors(res.errors ?? [])
+      })
+      .catch((err: Error) => {
+        if (!alive) return
+        setNasItems([])
+        setNasErrors([err?.message || 'NAS 搜索失败'])
+      })
+      .finally(() => {
+        if (alive) setNasLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [wd, nasEnabled])
+
   const sources = items.reduce((n, b) => n + b.items.length, 0)
 
   // 搜索结果里带年份，缓存过的角标一次点亮
@@ -58,10 +97,10 @@ export function Search(): JSX.Element {
           <p className="page-sub">
             {!wd
               ? '在顶部输入片名回车'
-              : items.length
-                ? `「${wd}」· ${items.length} 部片 · ${sources} 个来源${loading ? ' · 还在搜其他站点…' : ''}`
-                : loading
-                  ? '正在同时问所有站点…'
+              : loading || nasLoading
+                ? `「${wd}」· 正在搜索${loading ? '站点' : ''}${loading && nasLoading ? ' + ' : ''}${nasLoading ? ' NAS' : ''}…`
+                : items.length || (nasEnabled && nasItems.length)
+                  ? `「${wd}」· ${items.length} 部片 / ${sources} 个来源${nasEnabled ? ` · NAS ${nasItems.length} 个视频` : ''}`
                   : `「${wd}」没搜到`}
           </p>
         </div>
@@ -69,7 +108,62 @@ export function Search(): JSX.Element {
 
       {error ? <div className="notice error">搜索失败：{error}</div> : null}
 
-      {!loading && !items.length && wd ? (
+      {nasEnabled ? (
+        <section className="nas-search-block">
+          <div className="nas-search-head">
+            <span className="nas-search-title">
+              <Icon name="layers" size={15} /> NAS 片库
+            </span>
+            <span className="nas-search-meta">
+              {nasLoading
+                ? '正在搜索 NAS…'
+                : nasItems.length
+                  ? `找到 ${nasItems.length} 个视频`
+                  : nasSources === 0
+                    ? '未配置连接'
+                    : '没有匹配的视频'}
+            </span>
+          </div>
+          {nasErrors.length ? <div className="notice error">部分 NAS 读取失败：{nasErrors.join('；')}</div> : null}
+          {!nasLoading && nasSources === 0 ? (
+            <div className="nas-search-hint">
+              还没有配置 NAS 连接，去「NAS 片库」添加后就能在这里搜索。
+              <Link className="nas-search-go" to="/nas">
+                去添加
+              </Link>
+            </div>
+          ) : null}
+          {nasItems.length ? (
+            <div className="nas-search-grid">
+              {nasItems.map((it) => (
+                <button
+                  type="button"
+                  className="nas-search-card"
+                  key={`${it.sourceId}-${it.id}`}
+                  title={`${it.name}${it.folder ? ` · ${it.folder}` : ''}`}
+                  onClick={() => {
+                    if (it.url) setPlaying({ url: it.url, name: it.name })
+                  }}
+                >
+                  <span className="nas-search-ic">
+                    <Icon name="play-circle" size={18} />
+                  </span>
+                  <span className="nas-search-main">
+                    <span className="nas-search-name">{it.name}</span>
+                    <span className="nas-search-sub">
+                      {it.sourceName}
+                      {it.folder ? ` · ${it.folder}` : ''}
+                    </span>
+                  </span>
+                  <span className="nas-search-play">播放</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {!loading && !nasLoading && !items.length && !(nasEnabled && nasItems.length) && !(nasEnabled && nasSources === 0) && wd ? (
         <div className="empty">
           <Icon name="search" size={24} />
           <p>没搜到。换个片名试试，或者去「设置」确认站点都在线。</p>
@@ -120,6 +214,8 @@ export function Search(): JSX.Element {
           ))}
         </div>
       ) : null}
+
+      {playing ? <NasPlayer url={playing.url} name={playing.name} onClose={() => setPlaying(null)} /> : null}
     </div>
   )
 }

@@ -54,7 +54,7 @@ import { ffInstall, ffRemove, ffState } from './ffmpeg'
 import { aiUpscaleOutDir, aiUpscaleStatus, runAiUpscale } from './upscaleTools'
 import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
 import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
-import { browseNas, listNas, listSmbShares, removeNas, saveNas, testNas } from './nas'
+import { browseNas, listNas, listSmbShares, removeNas, saveNas, searchNas, testNas } from './nas'
 import { createP2POffer, p2pStatus, receiveP2PFiles, resolveP2PCode } from './p2p'
 import { notifyFollow } from './followNotify'
 import { checkSourceHealth } from './health'
@@ -515,6 +515,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.nasRemove, (_e, id: string) => removeNas(String(id ?? '')))
   ipcMain.handle(IPC.nasTest, (_e, input: NasSourceInput) => testNas(input ?? ({} as NasSourceInput)))
   ipcMain.handle(IPC.nasBrowse, (_e, id: string, folder?: string) => browseNas(String(id ?? ''), String(folder ?? '')))
+  ipcMain.handle(IPC.nasSearch, (_e, query: string) => searchNas(String(query ?? '')))
   ipcMain.handle(IPC.nasShares, (_e, host: string) => listSmbShares(String(host ?? '')))
 
   // ---- D37 隐私空间

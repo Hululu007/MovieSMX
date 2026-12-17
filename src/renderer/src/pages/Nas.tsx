@@ -709,7 +709,7 @@ export function Nas(): JSX.Element {
   )
 }
 
-function NasPlayer({ url, name, onClose }: { url: string; name: string; onClose: () => void }): JSX.Element {
+export function NasPlayer({ url, name, onClose }: { url: string; name: string; onClose: () => void }): JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const [tip, setTip] = useState('')
 

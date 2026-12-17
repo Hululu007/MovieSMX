@@ -510,6 +510,151 @@ function MaintenancePanel(): JSX.Element {
   )
 }
 
+type SettingsGroupId = 'source' | 'play' | 'sync' | 'extend' | 'data'
+
+const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; sub: string; icon: string }[] = [
+  { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 评分 · 健康', icon: 'layers' },
+  { id: 'play', label: '播放与界面', sub: '播放 · 首页 · 托盘', icon: 'play' },
+  { id: 'sync', label: '同步与追剧', sub: '追剧 · 云同步', icon: 'repeat' },
+  { id: 'extend', label: '扩展功能', sub: 'AI · 隐私 · 互传', icon: 'sparkle' },
+  { id: 'data', label: '数据与关于', sub: '缓存 · 备份 · 版本', icon: 'settings' }
+]
+
+const SETTINGS_SECTIONS: {
+  id: string
+  group: SettingsGroupId
+  title: string
+  desc: string
+  keywords: string
+}[] = [
+  {
+    id: 'add-sub',
+    group: 'source',
+    title: '添加订阅',
+    desc: '支持 TVBox 标准 JSON，或本机上的 .json 路径',
+    keywords: 'tvbox 订阅 片源 添加 地址 路径 json'
+  },
+  {
+    id: 'subs',
+    group: 'source',
+    title: '我的订阅',
+    desc: '管理已添加的订阅源，可同步、隐藏到隐私空间或删除',
+    keywords: '订阅 同步 列表 隐藏 隐私 删除 站点 全部同步 刷新'
+  },
+  {
+    id: 'play',
+    group: 'play',
+    title: '播放',
+    desc: '自动下一集、缓冲、倍速、预检、海报角标与快捷键',
+    keywords: '播放 自动下一集 系统媒体控制 缓冲 档位 长按倍速 预检 片源 规格角标 快捷键 音量 全屏'
+  },
+  {
+    id: 'danmaku',
+    group: 'source',
+    title: '弹幕源',
+    desc: '最多 8 个地址，按优先顺序自动切换',
+    keywords: '弹幕 弹幕源 地址 切换 弹幕库'
+  },
+  {
+    id: 'home',
+    group: 'play',
+    title: '首页',
+    desc: '模块开关、每行几列',
+    keywords: '首页 模块 开关 列数 布局'
+  },
+  {
+    id: 'follow',
+    group: 'sync',
+    title: '追剧提醒',
+    desc: '软件运行期间定时检查新集，系统通知 + 侧栏红点',
+    keywords: '追剧 提醒 新集 通知 侧栏 红点'
+  },
+  {
+    id: 'follow-sync',
+    group: 'sync',
+    title: '追剧同步',
+    desc: '手机、平板、PC 填同一个同步码，追剧列表和已看集数自动对齐',
+    keywords: '追剧 同步 同步码 内测 手机 平板 pc'
+  },
+  {
+    id: 'cloud-sync',
+    group: 'sync',
+    title: '云同步',
+    desc: '进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用',
+    keywords: '云同步 网盘 百度 同步盘 进度 收藏 订阅 弹幕映射'
+  },
+  {
+    id: 'tray',
+    group: 'play',
+    title: '托盘',
+    desc: '关窗口时留在托盘，托盘菜单里也能控制播放',
+    keywords: '托盘 最小化 关闭 窗口 后台 播放控制'
+  },
+  {
+    id: 'rating',
+    group: 'source',
+    title: '评分与剧照',
+    desc: '豆瓣登录抓评分；TMDB Key 可选，用来补横版剧照',
+    keywords: '评分 剧照 豆瓣 登录 cookie tmdb key 横版 海报'
+  },
+  {
+    id: 'health',
+    group: 'source',
+    title: '数据源健康',
+    desc: '采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，哪个挂了或冷却一眼能看到',
+    keywords: '健康 探活 数据源 采集站 豆瓣 tmdb ai 冷却 节点'
+  },
+  {
+    id: 'releases',
+    group: 'data',
+    title: '全部版本',
+    desc: '电脑端、安卓各版本都在这儿，复制链接直接能下',
+    keywords: '版本 下载 更新 安卓 手机 平板 pc github release 二维码'
+  },
+  {
+    id: 'ai',
+    group: 'extend',
+    title: 'AI 找片',
+    desc: 'BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下',
+    keywords: 'ai 找片 模型 api deepseek 服务商 byok'
+  },
+  {
+    id: 'privacy',
+    group: 'extend',
+    title: '隐私空间',
+    desc: '独立片库 + 隐藏订阅，密码保护',
+    keywords: '隐私 空间 密码 隐藏 订阅 独立片库'
+  },
+  {
+    id: 'p2p',
+    group: 'extend',
+    title: '局域网互传',
+    desc: '同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效',
+    keywords: '局域网 互传 p2p 接收码 wifi 传片'
+  },
+  {
+    id: 'maintenance',
+    group: 'data',
+    title: '缓存与诊断',
+    desc: '各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出',
+    keywords: '缓存 清理 清空 占用 诊断 崩溃 日志 导出'
+  },
+  {
+    id: 'backup',
+    group: 'data',
+    title: '备份',
+    desc: '订阅、收藏、历史、设置、CMS 预设打成一个文件',
+    keywords: '备份 导出 导入 恢复 迁移'
+  },
+  {
+    id: 'about',
+    group: 'data',
+    title: '关于',
+    desc: '版本、项目主页、数据目录与说明',
+    keywords: '关于 版本 项目 主页 github 数据目录 说明'
+  }
+]
+
 export function Settings(): JSX.Element {
   const subs = useStore((s) => s.subs)
   const info = useStore((s) => s.info)
@@ -518,6 +663,35 @@ export function Settings(): JSX.Element {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
+  const [settingsGroup, setSettingsGroup] = useState<SettingsGroupId>(() => {
+    try {
+      const saved = localStorage.getItem('moviesmx.settingsGroup')
+      return SETTINGS_GROUPS.some((g) => g.id === saved) ? (saved as SettingsGroupId) : 'source'
+    } catch {
+      return 'source'
+    }
+  })
+  const [settingsQuery, setSettingsQuery] = useState('')
+  const normalizedQuery = settingsQuery.trim().toLowerCase()
+  const matchedSections = normalizedQuery
+    ? SETTINGS_SECTIONS.filter((s) =>
+        `${s.title} ${s.desc} ${s.keywords}`.toLowerCase().includes(normalizedQuery)
+      )
+    : []
+  const sectionVisible = (id: string): boolean => {
+    if (normalizedQuery) return matchedSections.some((s) => s.id === id)
+    return SETTINGS_SECTIONS.find((s) => s.id === id)?.group === settingsGroup
+  }
+  const secClass = (id: string): string => `section settings-section${sectionVisible(id) ? ' is-visible' : ''}`
+  const selectSettingsGroup = (id: SettingsGroupId): void => {
+    setSettingsGroup(id)
+    setSettingsQuery('')
+    try {
+      localStorage.setItem('moviesmx.settingsGroup', id)
+    } catch {
+      /* ignore */
+    }
+  }
   const [bkBusy, setBkBusy] = useState<'' | 'export' | 'import'>('')
   const [bkNote, setBkNote] = useState('')
   const [cookieDraft, setCookieDraft] = useState(settings.doubanCookie ?? '')
@@ -658,19 +832,91 @@ export function Settings(): JSX.Element {
   }
 
   return (
-    <div className="page">
-      <div className="page-head">
+    <div className="page settings-page">
+      <div className="page-head settings-head">
         <div>
           <h1 className="page-title">设置</h1>
           <p className="page-sub">
-            {siteCount} 个站点 · {liveCount} 个直播源
+            {siteCount} 个站点 · {liveCount} 个直播源 · {SETTINGS_SECTIONS.length} 项设置
           </p>
+        </div>
+        <div className="settings-search-box">
+          <span className="settings-search-ic">
+            <Icon name="search" size={15} />
+          </span>
+          <input
+            value={settingsQuery}
+            placeholder="搜索设置项，如：缓存 / 弹幕 / TMDB / 同步"
+            aria-label="搜索设置项"
+            onChange={(e) => setSettingsQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSettingsQuery('')
+            }}
+          />
+          {settingsQuery ? (
+            <button
+              type="button"
+              className="settings-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              onClick={() => setSettingsQuery('')}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          ) : null}
         </div>
       </div>
 
-      <section className="section">
-        <div className="section-head">
-          <h3 className="section-title">添加订阅</h3>
+      <div className="settings-layout">
+        <aside className="settings-nav" aria-label="设置分类">
+          {SETTINGS_GROUPS.map((g) => {
+            const count = SETTINGS_SECTIONS.filter((s) => s.group === g.id).length
+            const active = !normalizedQuery && settingsGroup === g.id
+            return (
+              <button
+                key={g.id}
+                type="button"
+                className={`settings-nav-item${active ? ' is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => selectSettingsGroup(g.id)}
+              >
+                <span className="settings-nav-ic">
+                  <Icon name={g.icon} size={16} />
+                </span>
+                <span className="settings-nav-main">
+                  <span className="settings-nav-label">{g.label}</span>
+                  <span className="settings-nav-sub">{g.sub}</span>
+                </span>
+                <span className="settings-nav-count">{count}</span>
+              </button>
+            )
+          })}
+          <div className="settings-nav-tip">按分类浏览，或直接搜索关键词</div>
+        </aside>
+
+        <div className="settings-content">
+          {normalizedQuery ? (
+            <div className="settings-result-head">
+              <span>
+                搜索「{settingsQuery.trim()}」
+                <b>{matchedSections.length ? ` · 找到 ${matchedSections.length} 项` : ''}</b>
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setSettingsQuery('')}>
+                返回分类
+              </button>
+            </div>
+          ) : null}
+
+          {normalizedQuery && matchedSections.length === 0 ? (
+            <div className="empty settings-empty">
+              <Icon name="search" size={24} />
+              <p>没有找到相关设置，换个关键词试试。</p>
+            </div>
+          ) : null}
+
+          <section className={secClass('add-sub')}>
+            <div className="section-head">
+              <h3 className="section-title">添加订阅</h3>
           <span className="section-more muted">支持 TVBox 标准 JSON，或本机上的 .json 路径</span>
         </div>
         <div className="panel">
@@ -701,7 +947,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('subs')}>
         <div className="section-head">
           <h3 className="section-title">我的订阅</h3>
           <div className="head-actions">
@@ -790,7 +1036,7 @@ export function Settings(): JSX.Element {
         )}
       </section>
 
-      <section className="section">
+      <section className={secClass('play')}>
         <div className="section-head">
           <h3 className="section-title">播放</h3>
         </div>
@@ -922,7 +1168,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('danmaku')}>
         <div className="section-head">
           <h3 className="section-title">弹幕源</h3>
           <span className="section-more muted">最多 8 个地址，按优先顺序自动切换</span>
@@ -930,7 +1176,7 @@ export function Settings(): JSX.Element {
         <DanmakuPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('home')}>
         <div className="section-head">
           <h3 className="section-title">首页</h3>
           <span className="section-more muted">模块开关、每行几列</span>
@@ -938,7 +1184,7 @@ export function Settings(): JSX.Element {
         <HomePanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('follow')}>
         <div className="section-head">
           <h3 className="section-title">追剧提醒</h3>
           <span className="section-more muted">软件运行期间定时检查新集，系统通知 + 侧栏红点</span>
@@ -946,7 +1192,7 @@ export function Settings(): JSX.Element {
         <FollowPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('follow-sync')}>
         <div className="section-head">
           <h3 className="section-title">追剧同步</h3>
           <span className="section-more muted">手机、平板、PC 填同一个同步码，追剧列表和已看集数自动对齐</span>
@@ -954,7 +1200,7 @@ export function Settings(): JSX.Element {
         <FollowSyncPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('cloud-sync')}>
         <div className="section-head">
           <h3 className="section-title">云同步</h3>
           <span className="section-more muted">进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用</span>
@@ -962,7 +1208,7 @@ export function Settings(): JSX.Element {
         <SyncPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('tray')}>
         <div className="section-head">
           <h3 className="section-title">托盘</h3>
           <span className="section-more muted">关窗口时留在托盘，托盘菜单里也能控制播放</span>
@@ -970,7 +1216,7 @@ export function Settings(): JSX.Element {
         <TrayPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('rating')}>
         <div className="section-head">
           <h3 className="section-title">评分与剧照</h3>
           <span className="section-more muted">豆瓣登录抓评分；TMDB Key 可选，用来补横版剧照</span>
@@ -1062,7 +1308,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('health')}>
         <div className="section-head">
           <h3 className="section-title">数据源健康</h3>
           <span className="section-more muted">
@@ -1072,7 +1318,7 @@ export function Settings(): JSX.Element {
         <HealthPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('releases')}>
         <div className="section-head">
           <h3 className="section-title">全部版本</h3>
           <span className="section-more muted">
@@ -1108,7 +1354,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('ai')}>
         <div className="section-head">
           <h3 className="section-title">AI 找片</h3>
           <span className="section-more muted">BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下</span>
@@ -1116,7 +1362,7 @@ export function Settings(): JSX.Element {
         <AiPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('privacy')}>
         <div className="section-head">
           <h3 className="section-title">隐私空间</h3>
           <span className="section-more muted">独立片库 + 隐藏订阅，密码保护</span>
@@ -1136,7 +1382,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('p2p')}>
         <div className="section-head">
           <h3 className="section-title">局域网互传</h3>
           <span className="section-more muted">同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效</span>
@@ -1144,7 +1390,7 @@ export function Settings(): JSX.Element {
         <P2PPanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('maintenance')}>
         <div className="section-head">
           <h3 className="section-title">缓存与诊断</h3>
           <span className="section-more muted">各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出</span>
@@ -1152,7 +1398,7 @@ export function Settings(): JSX.Element {
         <MaintenancePanel />
       </section>
 
-      <section className="section">
+      <section className={secClass('backup')}>
         <div className="section-head">
           <h3 className="section-title">备份</h3>
           <span className="section-more muted">订阅、收藏、历史、设置、CMS 预设打成一个文件</span>
@@ -1189,7 +1435,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="section">
+      <section className={secClass('about')}>
         <div className="section-head">
           <h3 className="section-title">关于</h3>
         </div>
@@ -1223,6 +1469,8 @@ export function Settings(): JSX.Element {
           </div>
         </div>
       </section>
+        </div>
+      </div>
     </div>
   )
 }

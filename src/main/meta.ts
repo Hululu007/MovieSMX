@@ -671,9 +671,8 @@ export async function metaBackdrop(
   year: string
 ): Promise<{ id: string; still: string; rating: number; genres: string[] } | null> {
   const key = metaKey(name, year)
-  // 整域风控冷却期间直接让位给采集站/TMDB/AniList 兜底，别继续撞豆瓣
-  if (!doubanCookie() && Date.now() < doubanBlockedUntil) return null
   const cached = load()[key]
+  // 已经拿到过横图就直接用本地缓存，哪怕豆瓣正在风控冷却，也别让缓存图跟着一起消失
   if (cached?.douban?.still) {
     return {
       id: cached.douban.id,
@@ -682,29 +681,42 @@ export async function metaBackdrop(
       genres: cached.douban.genres ?? []
     }
   }
+  // 整域风控冷却期间直接让位给采集站/TMDB/AniList/必应兜底，别继续撞豆瓣
+  if (!doubanCookie() && Date.now() < doubanBlockedUntil) return null
   let meta: FilmMeta | null = cached?.douban ? cached : await metaDetail(name, year)
   if (!meta?.douban?.id) return null
   const id = String(meta.douban.id)
+  const photoUrls = [
+    `https://m.douban.com/rexxar/api/v2/movie/${id}/photos?type=R&count=40&start=0`,
+    `https://m.douban.com/rexxar/api/v2/tv/${id}/photos?type=R&count=40&start=0`
+  ]
   try {
-    const raw = await getText(
-      `https://m.douban.com/rexxar/api/v2/movie/${id}/photos?type=R&count=40&start=0`,
-      `https://m.douban.com/movie/subject/${id}/`,
-      true,
-      10000
-    )
-    const data = JSON.parse(raw) as { photos?: any[] }
     let best: { id: string; score: number } | null = null
-    for (const p of data?.photos ?? []) {
-      const pid = String(p?.id ?? '').trim()
-      const large = p?.image?.large
-      const w = Number(large?.width) || 0
-      const h = Number(large?.height) || 0
-      if (!pid || !w || !h) continue
-      const ratio = w / h
-      // 只要横图：明显宽于 4:3，太窄的横图铺满 Hero 会裁掉大半张脸
-      if (ratio < 1.42 || h < 260) continue
-      const score = w * h * (ratio >= 1.6 ? 1.35 : 1) * (p?.description ? 1.06 : 1)
-      if (!best || score > best.score) best = { id: pid, score }
+    for (const url of photoUrls) {
+      try {
+        const raw = await getText(
+          url,
+          `https://m.douban.com/movie/subject/${id}/`,
+          true,
+          10000
+        )
+        const data = JSON.parse(raw) as { photos?: any[] }
+        for (const p of data?.photos ?? []) {
+          const pid = String(p?.id ?? '').trim()
+          const large = p?.image?.large
+          const w = Number(large?.width) || 0
+          const h = Number(large?.height) || 0
+          if (!pid || !w || !h) continue
+          const ratio = w / h
+          // 只要横图：明显宽于 4:3，太窄的横图铺满 Hero 会裁掉大半张脸
+          if (ratio < 1.42 || h < 260) continue
+          const score = w * h * (ratio >= 1.6 ? 1.35 : 1) * (p?.description ? 1.06 : 1)
+          if (!best || score > best.score) best = { id: pid, score }
+        }
+        if (best) break
+      } catch {
+        /* 电影接口没数据时继续试剧集接口 */
+      }
     }
     if (best) {
       const file = best.id.startsWith('p') ? best.id : `p${best.id}`

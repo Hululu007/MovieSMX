@@ -3,7 +3,15 @@ import { spawn } from 'node:child_process'
 import type { Dirent } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
-import type { NasBrowseResult, NasEntry, NasKind, NasSource, NasSourceInput } from '@shared/types'
+import type {
+  NasBrowseResult,
+  NasEntry,
+  NasKind,
+  NasSearchItem,
+  NasSearchResult,
+  NasSource,
+  NasSourceInput
+} from '@shared/types'
 import { JsonFile } from './store'
 import { openSecret, sealSecret } from './secrets'
 import { isVideoFile, mediaUrlOf } from './local'
@@ -535,6 +543,234 @@ async function plexBrowse(s: NasStored, id: string): Promise<NasBrowseResult> {
     }
   }
   return { ok: true, entries: sortEntries(entries), title: s.name }
+}
+
+/* --------------------------------------------------------- NAS 内搜索 */
+
+const SEARCH_LIMIT = 60
+const SEARCH_DEADLINE = 12000
+
+function searchHit(name: string, q: string): boolean {
+  return name.toLowerCase().includes(q)
+}
+
+function skipSearchDir(name: string): boolean {
+  return /^\$|^@|^#/.test(name) || /^(System Volume Information|Recycler|RECYCLER|\.Trash)/i.test(name)
+}
+
+function searchItemOf(
+  s: NasStored,
+  name: string,
+  id: string,
+  url: string,
+  folder?: string
+): NasSearchItem {
+  return {
+    id,
+    name,
+    type: 'video',
+    url,
+    sourceId: s.id,
+    sourceName: s.name,
+    sourceKind: s.kind,
+    folder: folder || undefined
+  }
+}
+
+async function searchSmb(s: NasStored, q: string): Promise<NasSearchItem[]> {
+  if (process.platform !== 'win32') throw new Error('SMB 直连目前只支持 Windows')
+  await smbAuth(s)
+  const root = smbRoot(s)
+  const results: NasSearchItem[] = []
+  const queue: { rel: string; depth: number }[] = [{ rel: (s.path ?? '').replace(/^[\\/]+|[\\/]+$/g, '').replace(/\//g, '\\'), depth: 0 }]
+  const deadline = Date.now() + SEARCH_DEADLINE
+  let visited = 0
+  while (queue.length && results.length < SEARCH_LIMIT && visited < 180 && Date.now() < deadline) {
+    const cur = queue.shift()!
+    visited += 1
+    const dir = cur.rel ? `${root}\\${cur.rel}` : root
+    let dirents: Dirent[]
+    try {
+      dirents = await withTimeout(readdir(dir, { withFileTypes: true }), 6000, '读取目录超时')
+    } catch {
+      continue
+    }
+    for (const d of dirents) {
+      const name = d.name
+      if (!name || skipSearchDir(name)) continue
+      const rel = cur.rel ? `${cur.rel}\\${name}` : name
+      if (d.isDirectory()) {
+        if (cur.depth < 6 && queue.length < 160) queue.push({ rel, depth: cur.depth + 1 })
+        continue
+      }
+      if (!isVideoFile(name)) continue
+      if (!searchHit(name, q)) continue
+      const full = `${dir}\\${name}`
+      results.push(searchItemOf(s, name, full, mediaUrlOf(full), cur.rel))
+      if (results.length >= SEARCH_LIMIT) break
+    }
+  }
+  return results
+}
+
+async function searchWebdav(s: NasStored, q: string): Promise<NasSearchItem[]> {
+  const root = normalizeHttpUrl(s.url ?? '')
+  if (!root) throw new Error('WebDAV 地址为空')
+  const start = s.path ? `${root.replace(/\/+$/, '')}/${s.path.replace(/^\/+|\/+$/g, '')}/` : root
+  const results: NasSearchItem[] = []
+  const queue: { id: string; depth: number }[] = [{ id: start, depth: 0 }]
+  const deadline = Date.now() + SEARCH_DEADLINE
+  let visited = 0
+  while (queue.length && results.length < SEARCH_LIMIT && visited < 60 && Date.now() < deadline) {
+    const cur = queue.shift()!
+    visited += 1
+    let res: NasBrowseResult
+    try {
+      res = await withTimeout(webdavBrowse(s, cur.id), 8000, '读取 WebDAV 超时')
+    } catch {
+      continue
+    }
+    if (!res.ok) continue
+    for (const e of res.entries) {
+      if (e.type === 'folder') {
+        if (cur.depth < 6 && queue.length < 60) queue.push({ id: e.id, depth: cur.depth + 1 })
+        continue
+      }
+      if (e.type !== 'video' || !e.url || !searchHit(e.name, q)) continue
+      let folder = ''
+      try {
+        folder = decodeURIComponent(new URL(cur.id).pathname).replace(/^\/+|\/+$/g, '')
+      } catch {
+        folder = cur.id
+      }
+      results.push(searchItemOf(s, e.name, e.id, e.url, folder))
+      if (results.length >= SEARCH_LIMIT) break
+    }
+  }
+  return results
+}
+
+async function searchMedia(s: NasStored, q: string): Promise<NasSearchItem[]> {
+  const base = mediaBase(s)
+  const { token, userId } = await mediaToken(s)
+  const qp = `api_key=${encodeURIComponent(token)}`
+  const param = new URLSearchParams({
+    Recursive: 'true',
+    IncludeItemTypes: 'Movie,Episode,Video,MusicVideo',
+    SearchTerm: q,
+    Limit: '40',
+    Fields: 'MediaSources'
+  })
+  const url = `${base}/Users/${encodeURIComponent(userId)}/Items?${param.toString()}&${qp}`
+  const r = await fetchWithTimeout(url, { headers: embyHeaders(token) }, 12000)
+  if (!r.ok) throw new Error(`读取媒体库失败：HTTP ${r.status}`)
+  const data = (await r.json()) as {
+    Items?: {
+      Id?: string
+      Name?: string
+      Type?: string
+      SeriesName?: string
+      SeasonName?: string
+      MediaSources?: { Size?: number }[]
+    }[]
+  }
+  const out: NasSearchItem[] = []
+  for (const it of data.Items ?? []) {
+    const itemId = String(it.Id ?? '')
+    if (!itemId) continue
+    const type = it.Type ?? ''
+    if (!['Movie', 'Episode', 'Video', 'MusicVideo', 'Trailer', 'TvChannelVideo'].includes(type)) continue
+    const direct = `${base}/Videos/${encodeURIComponent(itemId)}/stream?Static=true&${qp}`
+    const folder = [it.SeriesName, it.SeasonName].filter(Boolean).join(' / ')
+    const item = searchItemOf(s, it.Name || itemId, itemId, nasStreamUrl(s.id, direct), folder)
+    item.size = it.MediaSources?.[0]?.Size || undefined
+    out.push(item)
+  }
+  return out
+}
+
+function plexPartKey(m: Record<string, unknown>): string {
+  const media = Array.isArray(m.Media) ? (m.Media as Record<string, unknown>[]) : []
+  const first = media[0]
+  const part = first?.Part
+  if (!part) return ''
+  if (Array.isArray(part)) return String((part[0] as Record<string, unknown> | undefined)?.key ?? '')
+  return String((part as Record<string, unknown>).key ?? '')
+}
+
+async function searchPlex(s: NasStored, q: string): Promise<NasSearchItem[]> {
+  const base = normalizeHttpUrl(s.url ?? '')
+  const token = openSecret(s.secret ?? '')
+  if (!base || !token) throw new Error('Plex 需要地址和 Token')
+  const data = await plexJson(
+    `${base}/search?query=${encodeURIComponent(q)}&X-Plex-Token=${encodeURIComponent(token)}`,
+    token
+  )
+  const mc = data.MediaContainer ?? {}
+  const metas: Record<string, unknown>[] = [...plexArr(mc, 'Metadata')]
+  for (const hub of [...plexArr(mc, 'Hub')]) {
+    metas.push(...plexArr(hub, 'Metadata'))
+  }
+  const out: NasSearchItem[] = []
+  const seen = new Set<string>()
+  for (const m of metas) {
+    const type = String(m.type ?? '')
+    if (type !== 'movie' && type !== 'episode') continue
+    const partKey = plexPartKey(m)
+    if (!partKey) continue
+    const id = String(m.ratingKey ?? m.key ?? partKey)
+    if (seen.has(id)) continue
+    seen.add(id)
+    const name = String(m.title ?? id)
+    const folder = [m.grandparentTitle, m.parentTitle].filter(Boolean).join(' / ')
+    out.push(searchItemOf(s, name, id, nasStreamUrl(s.id, `${base}${partKey}`), folder))
+    if (out.length >= 40) break
+  }
+  return out
+}
+
+export async function searchNas(query = ''): Promise<NasSearchResult> {
+  const raw = String(query ?? '').trim()
+  const q = raw.toLowerCase()
+  const list = store.get()
+  if (!q) return { ok: true, items: [], sources: list.length }
+  if (!list.length) return { ok: true, items: [], sources: 0 }
+
+  const results: NasSearchItem[] = []
+  const errors: string[] = []
+  const settled = await Promise.allSettled(
+    list.map(async (s) => {
+      if (s.kind === 'smb') return withTimeout(searchSmb(s, q), SEARCH_DEADLINE + 3000, '搜索超时')
+      if (s.kind === 'webdav') return withTimeout(searchWebdav(s, q), SEARCH_DEADLINE + 3000, '搜索超时')
+      if (s.kind === 'emby' || s.kind === 'jellyfin') {
+        return withTimeout(searchMedia(s, q), 15000, '搜索超时')
+      }
+      return withTimeout(searchPlex(s, q), 15000, '搜索超时')
+    })
+  )
+  settled.forEach((r, i) => {
+    const s = list[i]!
+    if (r.status === 'fulfilled') {
+      results.push(...r.value)
+      if (r.value.length) {
+        store.update((all) => all.map((x) => (x.id === s.id ? { ...x, connected: true, lastError: undefined } : x)))
+      }
+    } else {
+      const reason = r.reason as Error | undefined
+      const msg = reason?.name === 'AbortError' ? '连接超时' : reason?.message || '搜索失败'
+      errors.push(`${s.name}：${msg}`)
+    }
+  })
+
+  const seen = new Set<string>()
+  const unique = results.filter((it) => {
+    const key = `${it.sourceId}|${it.id}|${it.url ?? ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  unique.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' }))
+  return { ok: true, items: unique.slice(0, 100), sources: list.length, errors: errors.length ? errors : undefined }
 }
 
 /* --------------------------------------------------------------- 对外 */

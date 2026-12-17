@@ -28,7 +28,9 @@ const SOURCE_LABEL: Record<string, string> = {
   douban: '豆瓣剧照',
   site: '采集站剧照',
   tmdb: 'TMDB 剧照',
-  anilist: 'AniList 剧照'
+  anilist: 'AniList 剧照',
+  bing: '网络剧照',
+  baidu: '网络剧照'
 }
 
 function stillSourceLabel(it: TodayPick): string {

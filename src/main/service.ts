@@ -34,7 +34,7 @@ import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
 import { followHasUpdate, parseEpisodeCount } from '@shared/follow'
 import { metaBackdrop } from './meta'
-import { externalBackdrop } from './backdrop'
+import { cleanBackdropUrl, externalBackdrop } from './backdrop'
 
 /* ------------------------------------------------------------------ 存储 */
 
@@ -1086,13 +1086,17 @@ function readTodayDisk(): TodayState | null {
     const raw = readFileSync(join(dataDir(), TODAY_DISK), 'utf8')
     const obj = JSON.parse(raw) as Partial<TodayState>
     if (obj && typeof obj.date === 'string' && Array.isArray(obj.items) && obj.items.length && Number(obj.at)) {
-      return {
+      const rawItems = obj.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic)
+      const items = rawItems.map((it) => (it.still ? { ...it, still: cleanBackdropUrl(it.still) } : it))
+      const state: TodayState = {
         date: obj.date,
         themeIndex: Number(obj.themeIndex) || 0,
         ...(obj.theme?.title && obj.theme?.subtitle ? { theme: obj.theme } : {}),
-        items: obj.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic),
+        items,
         at: Number(obj.at)
       }
+      if (items.some((it, i) => it.still !== rawItems[i]?.still)) writeTodayDisk(state)
+      return state
     }
   } catch {
     /* 首次运行还没有缓存 */
@@ -1125,7 +1129,9 @@ function todayResult(state: TodayState): TodayPicks {
     date: state.date,
     theme: { title: theme.title, subtitle: theme.subtitle },
     // 深拷贝一份：后台补齐剧照时不会改到本次 IPC 已经返回的对象
-    items: JSON.parse(JSON.stringify(state.items)) as TodayPick[]
+    items: (JSON.parse(JSON.stringify(state.items)) as TodayPick[]).map((it) =>
+      it.still ? { ...it, still: cleanBackdropUrl(it.still) } : it
+    )
   }
 }
 
@@ -1371,7 +1377,8 @@ function readCatHeroDisk(): Record<string, TodayState> {
     if (!obj || typeof obj !== 'object') return out
     for (const [k, v] of Object.entries(obj)) {
       if (!v || typeof v.date !== 'string' || !Array.isArray(v.items) || !v.items.length) continue
-      const items = v.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic)
+      const rawItems = v.items.filter((it) => it?.vod?.siteId && it?.vod?.vodId && it.vod.pic)
+      const items = rawItems.map((it) => (it.still ? { ...it, still: cleanBackdropUrl(it.still) } : it))
       if (!items.length) continue
       out[k] = {
         date: v.date,

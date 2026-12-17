@@ -26,6 +26,7 @@ const api = {
     remove: (id: string) => ipcRenderer.invoke(IPC.nasRemove, id),
     test: (input: unknown) => ipcRenderer.invoke(IPC.nasTest, input),
     browse: (id: string, folder?: string) => ipcRenderer.invoke(IPC.nasBrowse, id, folder ?? ''),
+    search: (query: string) => ipcRenderer.invoke(IPC.nasSearch, query),
     shares: (host: string) => ipcRenderer.invoke(IPC.nasShares, host)
   },
   privacy: {

@@ -37,6 +37,7 @@ import type {
   LocalFolder,
   LocalRenameResult,
   NasBrowseResult,
+  NasSearchResult,
   NasSource,
   NasSourceInput,
   P2POffer,
@@ -95,6 +96,7 @@ declare global {
         remove: (id: string) => Promise<NasSource[]>
         test: (input: NasSourceInput) => Promise<{ ok: boolean; error?: string }>
         browse: (id: string, folder?: string) => Promise<NasBrowseResult>
+        search: (query: string) => Promise<NasSearchResult>
         shares: (host: string) => Promise<{ ok: boolean; shares: { name: string; comment?: string }[]; error?: string }>
       }
       privacy: {

@@ -270,6 +270,9 @@ function createWindow(): void {
     minHeight: 400,
     show: false,
     frame: false,
+    icon: app.isPackaged
+      ? join(process.resourcesPath, 'icon.ico')
+      : join(app.getAppPath(), 'build', 'icon.png'),
     backgroundColor: '#0b0d10',
     title: 'MovieSMX',
     webPreferences: {

@@ -135,7 +135,7 @@ export interface TodayPick {
   /** 剧照图床要求的 Referer（豆瓣图床必须带；采集站/TMDB/AniList 不需要） */
   stillReferer?: string
   /** 剧照来源，方便排查兜底走到了哪一层 */
-  stillSource?: 'douban' | 'site' | 'tmdb' | 'anilist'
+  stillSource?: 'douban' | 'site' | 'tmdb' | 'anilist' | 'bing' | 'baidu'
   doubanId?: string
   rating?: number
   genres?: string[]
@@ -874,6 +874,21 @@ export interface NasBrowseResult {
   title?: string
 }
 
+export interface NasSearchItem extends NasEntry {
+  sourceId: string
+  sourceName: string
+  sourceKind: NasKind
+  /** 所在目录，用于结果里提示位置 */
+  folder?: string
+}
+
+export interface NasSearchResult {
+  ok: boolean
+  items: NasSearchItem[]
+  sources: number
+  errors?: string[]
+}
+
 /* --------------------------------------------------------------- D37 隐私空间 */
 
 export interface PrivacyStatus {
@@ -1211,6 +1226,7 @@ export const IPC = {
   nasRemove: 'nas:remove',
   nasTest: 'nas:test',
   nasBrowse: 'nas:browse',
+  nasSearch: 'nas:search',
   nasShares: 'nas:shares',
   /** D37 隐私空间：状态 / 设置密码 / 解锁 / 上锁 / 收藏 / 历史 / 隐藏订阅搜索 */
   privacyStatus: 'privacy:status',

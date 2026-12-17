@@ -10,6 +10,7 @@ export type IconName =
   | 'chevron-right'
   | 'home'
   | 'layers'
+  | 'nas'
   | 'list'
   | 'sort'
   | 'tv'
@@ -120,6 +121,9 @@ const BODY: Record<IconName, React.ReactElement> = {
   'layers': (<><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"  />
   <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"  />
   <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"  /></>),
+  'nas': (<><rect x="3" y="4" width="18" height="7" rx="2"  />
+  <rect x="3" y="13" width="18" height="7" rx="2"  />
+  <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"  /></>),
   'list': (<><path d="M3 5h.01"  />
   <path d="M3 12h.01"  />
   <path d="M3 19h.01"  />
