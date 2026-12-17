@@ -35,6 +35,11 @@ export function danmakuBases(): string[] {
   return uniq.length ? uniq : ['http://127.0.0.1:9321']
 }
 
+/** 给数据源健康检查用：当前配置的弹幕节点和上一次成功的节点 */
+export function danmakuState(): { bases: string[]; lastGood: string } {
+  return { bases: danmakuBases(), lastGood }
+}
+
 /**
  * 多源合并时服务端要挨个去各平台把这一集的弹幕都拉一遍再合，
  * 冷缓存第一次经常要 40 秒上下，超时给足；命中缓存就几百毫秒。

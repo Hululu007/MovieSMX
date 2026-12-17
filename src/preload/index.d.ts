@@ -7,8 +7,10 @@ import type {
   AppInfo,
   AppSettings,
   BackupResult,
+  CacheUsage,
   DanmakuHit,
   DanmakuResult,
+  DlDiskInfo,
   DlRequest,
   DlState,
   DoubanComment,
@@ -19,6 +21,8 @@ import type {
   FollowCheckResult,
   FollowInput,
   FollowItem,
+  FollowSyncResult,
+  FollowSyncStatus,
   FfState,
   AiUpscaleModel,
   AiUpscaleProgress,
@@ -44,6 +48,7 @@ import type {
   ReleaseList,
   ReleaseRepo,
   SiteHealthMap,
+  SourceHealthReport,
   Subscription,
   UpdateInfo,
   UpdateProgress,
@@ -124,6 +129,18 @@ declare global {
       curatedMix: (n: number, salt?: number) => Promise<Vod[]>
       todayPicks: () => Promise<TodayPicks | null>
       categoryHero: (cat: string) => Promise<TodayPicks | null>
+      heroDismiss: (name: string) => Promise<boolean>
+      heroRefresh: (cat?: string) => Promise<TodayPicks | null>
+      heroStillRetry: (name: string, year?: string, sub?: string) => Promise<{ ok: boolean; url?: string; source?: string }>
+      healthCheck: () => Promise<SourceHealthReport>
+      coverCacheStats: () => Promise<{ files: number; bytes: number }>
+      coverCacheClear: () => Promise<{ removed: number; bytes: number }>
+      cacheUsage: () => Promise<CacheUsage>
+      cacheClearAll: () => Promise<{ ok: boolean; freedBytes: number; before: CacheUsage; after: CacheUsage }>
+      crashReport: (kind: string, detail: string) => Promise<boolean>
+      crashRead: () => Promise<{ ok: boolean; text: string; bytes: number; path: string; error?: string }>
+      crashExport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
+      crashClear: () => Promise<boolean>
       search: (wd: string, streamId?: string) => Promise<VodBundle[]>
       onSearchChunk: (fn: (streamId: string, bundles: VodBundle[]) => void) => () => void
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>
@@ -177,6 +194,9 @@ declare global {
         setPaused: (siteId: string, vodId: string, paused: boolean) => Promise<FollowItem[]>
         check: () => Promise<FollowCheckResult>
         testNotify: () => Promise<boolean>
+        syncStatus: () => Promise<FollowSyncStatus>
+        syncNow: () => Promise<FollowSyncResult>
+        syncSet: (patch: { url?: string; code?: string; on?: boolean }) => Promise<FollowSyncStatus>
         onChange: (fn: () => void) => () => void
         onOpen: (fn: () => void) => () => void
       }
@@ -223,6 +243,8 @@ declare global {
         /** 弹系统目录选择框，返回选中的目录（选完即存为默认下载目录） */
         pickDir: () => Promise<string>
         pump: () => Promise<boolean>
+        /** 下载目录所在磁盘剩余空间 */
+        disk: () => Promise<DlDiskInfo>
         onState: (fn: (s: DlState) => void) => () => void
       }
       /** FFmpeg 按需安装（分片流合成 mp4 用） */

@@ -38,6 +38,10 @@ export interface Vod {
   /** 漫威/DC 归属（只有这两个分类里才有） */
   ip?: import('./ipdb').IpTag
   pic: string
+  /** 采集站自带的横版轮播图（vod_pic_slide），详情接口里常有，Hero 兜底用 */
+  picSlide?: string
+  /** 采集站自带的 16:9 缩略图（vod_pic_thumb），没有轮播图时兜底 */
+  picThumb?: string
   remarks: string
   year: string
   area: string
@@ -128,6 +132,10 @@ export interface TodayPick {
   vod: Vod
   /** 高清横版剧照；没查到时前端用海报模糊垫底 */
   still?: string
+  /** 剧照图床要求的 Referer（豆瓣图床必须带；采集站/TMDB/AniList 不需要） */
+  stillReferer?: string
+  /** 剧照来源，方便排查兜底走到了哪一层 */
+  stillSource?: 'douban' | 'site' | 'tmdb' | 'anilist'
   doubanId?: string
   rating?: number
   genres?: string[]
@@ -277,6 +285,24 @@ export interface FollowCheckResult {
   error?: string
 }
 
+export interface FollowSyncStatus {
+  enabled: boolean
+  configured: boolean
+  url: string
+  hasCode: boolean
+  at: number
+  error?: string
+}
+
+export interface FollowSyncResult {
+  ok: boolean
+  at?: number
+  pulled?: number
+  pushed?: number
+  total?: number
+  error?: string
+}
+
 export interface LiveChannel {
   name: string
   url: string
@@ -410,6 +436,8 @@ export interface AppSettings {
   danmakuMerge: boolean
   /** 豆瓣登录 Cookie（可选）：豆瓣对未登录 IP 一律 403 error 004，填了才抓得到评分 */
   doubanCookie?: string
+  /** TMDB API Key（可选）：豆瓣/采集站都缺横版剧照时，用 TMDB backdrop 兜底 */
+  tmdbApiKey?: string
   /**
    * 接管系统媒体控制（Windows 媒体中心 / 音量弹层 / 键盘媒体键），默认关。
    * 开了之后片名、封面、进度会出现在系统那边，耳机上的播放暂停键也能用。
@@ -469,6 +497,16 @@ export interface AppSettings {
   followNotify?: boolean
   /** 追剧检查间隔（分钟），默认 30 */
   followMins?: number
+  /** 追剧跨设备同步服务地址（留空时显示内测中占位，由用户自行填写） */
+  followSyncUrl?: string
+  /** 追剧同步码：同一个码对应同一份追剧记录，相当于同步空间凭证 */
+  followSyncCode?: string
+  /** 追剧自动同步开关（默认开） */
+  followSyncOn?: boolean
+  /** 上次追剧同步成功时间 */
+  followSyncAt?: number
+  /** 上次追剧同步失败原因，成功后清空 */
+  followSyncError?: string
   /** 底图关键色：black=深色罩 white=浅色罩，决定整体背景倾向（默认 black） */
   bgKey?: 'black' | 'white'
   /** 播放页 4K 超分档位：off 关闭 / performance 性能 / balanced 平衡 / quality 质量 */
@@ -685,6 +723,8 @@ export interface ReleaseItem {
   assetName: string
   assetUrl: string
   kind: 'exe' | 'zip' | 'apk'
+  /** GitHub Release 附件累计下载次数（不等于独立用户数，但能看版本分布） */
+  downloads?: number
   /** 这次更新的文字简介（从 release 正文扒成纯文本） */
   notes?: string
 }
@@ -937,6 +977,63 @@ export interface AiChatResult {
   usage?: { prompt: number; completion: number }
 }
 
+/** 数据源健康检查里单个站点的结果 */
+export interface SiteProbe {
+  id: string
+  name: string
+  ok: boolean
+  ms: number
+  error?: string
+}
+
+/** 弹幕节点连通性 */
+export interface DanmakuProbe {
+  base: string
+  ok: boolean
+  ms: number
+  error?: string
+}
+
+/** 设置页「数据源健康」面板用的完整报告 */
+export interface SourceHealthReport {
+  at: number
+  sites: SiteProbe[]
+  danmaku: DanmakuProbe[]
+  douban: {
+    hasCookie: boolean
+    cooling: boolean
+    until?: number
+    strikes?: number
+  }
+  tmdb: boolean
+  ai: boolean
+  stats: SiteHealthMap
+  covers: { files: number; bytes: number }
+}
+
+/** 下载磁盘可用空间 */
+export interface DlDiskInfo {
+  dir: string
+  free: number
+  total: number
+  ok: boolean
+  error?: string
+}
+
+/** 设置页「缓存与诊断」：各类缓存占用明细 */
+export interface CacheUsage {
+  /** 封面 / 横图磁盘缓存（含旧版 covers_bak） */
+  cover: { files: number; bytes: number }
+  /** Chromium 网络与着色器缓存（Cache、Code Cache、GPUCache 等） */
+  web: { files: number; bytes: number }
+  /** AI 超分模型（realcugan / realesrgan），清空后下次用会重新下载 */
+  aiModels: { files: number; bytes: number }
+  /** 全部缓存合计 */
+  totalBytes: number
+  /** 各项可清理的字节数（当前与 totalBytes 一致） */
+  at: number
+}
+
 export const IPC = {
   info: 'app:info',
   metaTouch: 'meta:touch',
@@ -978,6 +1075,23 @@ export const IPC = {
   todayPicks: 'cat:todayPicks',
   /** 五个分类页的每日精选 Hero：按分类从对应口碑片单里抽 5 部 */
   categoryHero: 'cat:categoryHero',
+  /** Hero 推荐反馈：不感兴趣 / 换一批 / 换一张剧照 */
+  heroDismiss: 'cat:hero-dismiss',
+  heroRefresh: 'cat:hero-refresh',
+  heroStillRetry: 'cat:hero-still-retry',
+  /** 数据源健康检查与封面缓存管理 */
+  healthCheck: 'health:check',
+  coverCacheStats: 'cover:cache-stats',
+  coverCacheClear: 'cover:cache-clear',
+  cacheUsage: 'cache:usage',
+  cacheClearAll: 'cache:clear-all',
+  /** 崩溃日志：上报 / 读取 / 导出 / 清空 */
+  crashReport: 'crash:report',
+  crashRead: 'crash:read',
+  crashExport: 'crash:export',
+  crashClear: 'crash:clear',
+  /** 下载磁盘空间 */
+  dlDisk: 'dl:disk',
   search: 'search:query',
   searchChunk: 'search:chunk',
   detail: 'detail:get',
@@ -1004,6 +1118,9 @@ export const IPC = {
   followChanged: 'follow:changed',
   followOpen: 'follow:open',
   followTestNotify: 'follow:test-notify',
+  followSyncStatus: 'follow:sync-status',
+  followSyncNow: 'follow:sync-now',
+  followSyncSet: 'follow:sync-set',
   live: 'live:load',
   liveRefresh: 'live:refresh',
   winMin: 'win:min',

@@ -752,7 +752,15 @@ export function Categories(): JSX.Element {
 
       {HERO_TABS.has(cat) ? (
         hero?.items.length ? (
-          <TodayHero picks={hero} eyebrow={HERO_EYEBROW[cat]} />
+          <TodayHero
+          picks={hero}
+          eyebrow={HERO_EYEBROW[cat]}
+          cat={cat}
+          onPicks={(res) => {
+            if (res?.items.length) heroCache.current.set(cat, res)
+            setHero(res && res.items.length ? res : null)
+          }}
+        />
         ) : heroLoading ? (
           <div className="today-hero-skeleton" aria-hidden>
             <span className="skeleton sk-hero" />

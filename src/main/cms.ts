@@ -60,6 +60,9 @@ interface RawVod {
   vod_name?: string
   vod_sub?: string
   vod_pic?: string
+  vod_pic_slide?: string
+  vod_pic_thumb?: string
+  vod_pic_screenshot?: string
   vod_remarks?: string
   vod_year?: string
   vod_area?: string
@@ -170,7 +173,21 @@ export function parsePlayUrl(from: string | undefined, playUrl: string | undefin
     .filter((line) => line.episodes.length > 0)
 }
 
+/** 采集站图片字段偶尔是协议相对地址或夹着多个 URL，这里只取第一张合法 http(s) 图 */
+export function normalizePicUrl(raw?: string): string {
+  const text = String(raw ?? '').trim()
+  if (!text) return ''
+  const m = text.match(/(?:https?:)?\/\/[^\s"',|#$]+/i)
+  if (!m) return ''
+  const url = m[0]
+  const out = url.startsWith('//') ? `https:${url}` : url
+  return /^https?:\/\//i.test(out) ? out : ''
+}
+
 function toVod(raw: RawVod, siteId: string, siteName: string): Vod {
+  const picSlide = normalizePicUrl(raw.vod_pic_slide)
+  // 缩略图没有就退到剧照截图；两者都是横版，适合垫 Hero
+  const picThumb = normalizePicUrl(raw.vod_pic_thumb) || normalizePicUrl(raw.vod_pic_screenshot)
   return {
     siteId,
     siteName,
@@ -178,6 +195,8 @@ function toVod(raw: RawVod, siteId: string, siteName: string): Vod {
     name: (raw.vod_name ?? '').trim(),
     sub: stripTags(raw.vod_sub ?? '').replace(/\s+/g, ' ').slice(0, 300),
     pic: raw.vod_pic ?? '',
+    ...(picSlide ? { picSlide } : {}),
+    ...(picThumb ? { picThumb } : {}),
     remarks: raw.vod_remarks ?? '',
     year: raw.vod_year ?? '',
     area: raw.vod_area ?? '',

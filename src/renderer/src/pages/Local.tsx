@@ -603,6 +603,7 @@ export function Local(): JSX.Element {
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}
+        titleKey={current?.name ?? ''}
       />
 
       {rail && files.length ? (

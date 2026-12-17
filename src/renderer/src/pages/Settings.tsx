@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
 import { AiPanel } from '@/components/AiPanel'
-import type { P2POffer, P2PPeer, ReleaseItem, ReleaseList, ReleaseRepo } from '@shared/types'
+import type { CacheUsage, P2POffer, P2PPeer, ReleaseItem, ReleaseList, ReleaseRepo, SourceHealthReport } from '@shared/types'
 import {
   addSub,
   checkFollows,
+  loadFollows,
   loadLibrary,
   loadSubs,
   removeSub,
@@ -181,6 +182,14 @@ function ReleaseGroup({
             {markFirst && i === 0 ? <span className="rel-new">最新</span> : null}
           </div>
           <div className="kv-value">
+            {typeof it.downloads === 'number' ? (
+              <span
+                className="muted rel-dl"
+                title="GitHub Release 附件的累计下载次数，只能看版本分布，不等于独立用户数"
+              >
+                下载 {it.downloads} 次
+              </span>
+            ) : null}
             <span className="muted rel-size">{fmtMb(it.size)}</span>
             <span className="muted rel-date">{fmtDay(it.publishedAt)}</span>
             <button
@@ -270,6 +279,237 @@ function ReleaseGroup({
   )
 }
 
+/** 数据源健康检查：采集站 / 弹幕节点 / 豆瓣 / TMDB / AI 一键探活 */
+function HealthPanel(): JSX.Element {
+  const [report, setReport] = useState<SourceHealthReport | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const run = useCallback(async (): Promise<void> => {
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await window.api.healthCheck()
+      setReport(r)
+    } catch (e) {
+      setErr((e as Error).message || '检查失败')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void run()
+  }, [run])
+
+  const coolUntil = report?.douban.until
+    ? new Date(report.douban.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : ''
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">
+          检查结果
+          {report ? <span className="muted health-at"> · {new Date(report.at).toLocaleTimeString('zh-CN')}</span> : null}
+        </div>
+        <div className="kv-value">
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run()}>
+            <Icon name="refresh" size={13} /> {busy ? '检查中…' : '重新检查'}
+          </button>
+          {err ? <span className="dl-row-err"> {err}</span> : null}
+        </div>
+      </div>
+
+      <div className="kv">
+        <div className="kv-key">采集站点</div>
+        <div className="kv-value health-list">
+          {!report && busy ? <span className="muted">正在探测…</span> : null}
+          {report && report.sites.length === 0 ? <span className="muted">没有启用的采集站</span> : null}
+          {report?.sites.map((s) => (
+            <span key={s.id} className={`health-chip${s.ok ? ' is-ok' : ' is-bad'}`} title={s.error || `响应 ${s.ms} ms`}>
+              <i className="health-dot" />
+              {s.name}
+              <em>{s.ok ? `${s.ms}ms` : s.error || '失败'}</em>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="kv">
+        <div className="kv-key">弹幕节点</div>
+        <div className="kv-value health-list">
+          {report && report.danmaku.length === 0 ? <span className="muted">没有配置弹幕源</span> : null}
+          {report?.danmaku.map((d) => (
+            <span key={d.base} className={`health-chip${d.ok ? ' is-ok' : ' is-bad'}`} title={d.error || `响应 ${d.ms} ms`}>
+              <i className="health-dot" />
+              {d.base.replace(/^https?:\/\//, '')}
+              <em>{d.ok ? `${d.ms}ms` : d.error || '失败'}</em>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="kv">
+        <div className="kv-key">评分与剧照</div>
+        <div className="kv-value health-list">
+          <span className={`health-chip${report?.douban.hasCookie ? ' is-ok' : ''}`}>
+            <i className="health-dot" />
+            豆瓣登录 {report ? (report.douban.hasCookie ? '已登录' : '未登录（部分资料会缺）') : '—'}
+          </span>
+          <span className={`health-chip${report?.douban.cooling ? ' is-bad' : ' is-ok'}`}>
+            <i className="health-dot" />
+            {report?.douban.cooling ? `豆瓣风控冷却中，约 ${coolUntil} 恢复` : '豆瓣接口正常'}
+            {report?.douban.strikes ? <em>累计 {report.douban.strikes} 次</em> : null}
+          </span>
+          <span className={`health-chip${report?.tmdb ? ' is-ok' : ''}`}>
+            <i className="health-dot" />
+            TMDB {report?.tmdb ? '已填 Key' : '未填（可选）'}
+          </span>
+          <span className={`health-chip${report?.ai ? ' is-ok' : ''}`}>
+            <i className="health-dot" />
+            AI 找片 {report?.ai ? '已配置' : '未配置'}
+          </span>
+        </div>
+      </div>
+
+      {report ? (
+        <div className="kv">
+          <div className="kv-key">封面缓存</div>
+          <div className="kv-value muted">
+            {report.covers.files} 张 · {fmtBytes(report.covers.bytes)}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** 维护：封面缓存清理 + 本地崩溃日志导出 */
+function MaintenancePanel(): JSX.Element {
+  const [usage, setUsage] = useState<CacheUsage | null>(null)
+  const [crash, setCrash] = useState<{ text: string; bytes: number; path: string } | null>(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const loadUsage = useCallback(async (): Promise<void> => {
+    try {
+      setUsage(await window.api.cacheUsage())
+    } catch {
+      setUsage(null)
+    }
+  }, [])
+
+  const loadCrash = useCallback(async (): Promise<void> => {
+    try {
+      const r = await window.api.crashRead()
+      setCrash({ text: r.text, bytes: r.bytes, path: r.path })
+    } catch {
+      setCrash(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadUsage()
+    void loadCrash()
+  }, [loadUsage, loadCrash])
+
+  const clearAll = async (): Promise<void> => {
+    const ok = window.confirm(
+      '确定一键清空缓存吗？\n\n会清空：封面与横图缓存、网页运行缓存、AI 超分模型（下次使用会重新下载）。\n不会动：收藏、订阅、播放历史、设置、下载的视频、AI 超分生成的图片。'
+    )
+    if (!ok) return
+    setBusy('all')
+    setNote('')
+    try {
+      const r = await window.api.cacheClearAll()
+      setUsage(r.after)
+      const left = r.after.totalBytes
+      setNote(
+        `已清空缓存，释放 ${fmtBytes(r.freedBytes)}` +
+          (left > 512 * 1024 ? `；仍有 ${fmtBytes(left)} 正被运行中的程序占用，重启软件后会自动释放。` : '。')
+      )
+    } catch (e) {
+      setNote(`清空失败：${(e as Error).message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const exportCrash = async (): Promise<void> => {
+    setBusy('export')
+    setNote('')
+    try {
+      const r = await window.api.crashExport()
+      if (r.canceled) return
+      setNote(r.ok ? `崩溃日志已导出到：${r.path ?? ''}` : `导出失败：${r.error ?? ''}`)
+    } catch (e) {
+      setNote(`导出失败：${(e as Error).message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const clearCrash = async (): Promise<void> => {
+    if (!window.confirm('确定清空本地崩溃日志吗？')) return
+    await window.api.crashClear()
+    await loadCrash()
+    setNote('崩溃日志已清空')
+  }
+
+  const tail = crash?.text ? crash.text.slice(-900) : ''
+
+  return (
+    <div className="panel">
+      <div className="kv cache-total-row">
+        <div className="kv-key">缓存占用空间</div>
+        <div className="kv-value">
+          <span className="cache-total-bytes">{usage ? fmtBytes(usage.totalBytes) : '计算中…'}</span>
+          <button type="button" className="btn btn-sm btn-accent" disabled={busy === 'all' || !usage} onClick={() => void clearAll()}>
+            {busy === 'all' ? '清空中…' : '一键清空缓存'}
+          </button>
+          <button type="button" className="btn btn-sm" disabled={busy === 'all'} onClick={() => void loadUsage()}>
+            刷新
+          </button>
+        </div>
+      </div>
+      <div className="cache-breakdown">
+        <span>
+          封面与横图：<b>{usage ? `${usage.cover.files} 张 · ${fmtBytes(usage.cover.bytes)}` : '…'}</b>
+        </span>
+        <span>
+          网页运行缓存：<b>{usage ? fmtBytes(usage.web.bytes) : '…'}</b>
+        </span>
+        <span>
+          AI 超分模型：<b>{usage ? fmtBytes(usage.aiModels.bytes) : '…'}</b>
+        </span>
+      </div>
+      <p className="muted cache-hint">
+        清空缓存不影响收藏、订阅、播放历史、设置、下载的视频和 AI 超分生成的图片；AI 超分模型清空后，下次使用会自动重新下载。
+      </p>
+      <div className="kv">
+        <div className="kv-key">崩溃日志</div>
+        <div className="kv-value">
+          <span className="muted">
+            {crash?.bytes ? `${(crash.bytes / 1024).toFixed(1)} KB · 只存在本机` : '暂无记录（只存本机，不会自动上传）'}
+          </span>
+          <button type="button" className="btn btn-sm" disabled={busy === 'export'} onClick={() => void exportCrash()}>
+            {busy === 'export' ? '导出中…' : '导出日志'}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void loadCrash()}>
+            刷新
+          </button>
+          <button type="button" className="btn btn-sm" disabled={!crash?.bytes} onClick={() => void clearCrash()}>
+            清空
+          </button>
+        </div>
+      </div>
+      {tail ? <pre className="crash-preview">{tail}</pre> : null}
+      {note ? <p className="muted upd-tip">{note}</p> : null}
+    </div>
+  )
+}
+
 export function Settings(): JSX.Element {
   const subs = useStore((s) => s.subs)
   const info = useStore((s) => s.info)
@@ -281,6 +521,8 @@ export function Settings(): JSX.Element {
   const [bkBusy, setBkBusy] = useState<'' | 'export' | 'import'>('')
   const [bkNote, setBkNote] = useState('')
   const [cookieDraft, setCookieDraft] = useState(settings.doubanCookie ?? '')
+  const [tmdbDraft, setTmdbDraft] = useState(settings.tmdbApiKey ?? '')
+  const [tmdbNote, setTmdbNote] = useState('')
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginNote, setLoginNote] = useState('')
   const hasCookie = Boolean((settings.doubanCookie ?? '').trim())
@@ -350,6 +592,18 @@ export function Settings(): JSX.Element {
     setBusy('cookie')
     try {
       await updateSettings({ doubanCookie: cookieDraft.trim() })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function saveTmdbKey(): Promise<void> {
+    setBusy('tmdb')
+    try {
+      const key = tmdbDraft.trim()
+      await updateSettings({ tmdbApiKey: key })
+      setTmdbDraft(key)
+      setTmdbNote(key ? '已保存，豆瓣和采集站都没有横图时会用 TMDB 兜底' : '已清空，不再使用 TMDB')
     } finally {
       setBusy('')
     }
@@ -694,6 +948,14 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
+          <h3 className="section-title">追剧同步</h3>
+          <span className="section-more muted">手机、平板、PC 填同一个同步码，追剧列表和已看集数自动对齐</span>
+        </div>
+        <FollowSyncPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
           <h3 className="section-title">云同步</h3>
           <span className="section-more muted">进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用</span>
         </div>
@@ -710,8 +972,8 @@ export function Settings(): JSX.Element {
 
       <section className="section">
         <div className="section-head">
-          <h3 className="section-title">评分</h3>
-          <span className="section-more muted">豆瓣对未登录访问一律 403，登录一次就能抓到分</span>
+          <h3 className="section-title">评分与剧照</h3>
+          <span className="section-more muted">豆瓣登录抓评分；TMDB Key 可选，用来补横版剧照</span>
         </div>
 
         <div className="panel">
@@ -771,7 +1033,43 @@ export function Settings(): JSX.Element {
               </div>
             </div>
           </details>
+
+          <div className="kv kv-col" style={{ marginTop: 14 }}>
+            <div className="kv-value">
+              <div className="cookie-row">
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="TMDB API Key（可选，用于横版剧照兜底）"
+                  value={tmdbDraft}
+                  onChange={(e) => setTmdbDraft(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy === 'tmdb'}
+                  onClick={() => void saveTmdbKey()}
+                >
+                  {busy === 'tmdb' ? '保存中…' : '保存'}
+                </button>
+              </div>
+              <div className="muted cookie-note">
+                {tmdbNote ||
+                  '只在豆瓣和采集站都没有横版剧照时兜底；国内直连可能不稳定，开启系统代理时效果更好。留空不使用。'}
+              </div>
+            </div>
+          </div>
         </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">数据源健康</h3>
+          <span className="section-more muted">
+            采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，哪个挂了或冷却一眼能看到
+          </span>
+        </div>
+        <HealthPanel />
       </section>
 
       <section className="section">
@@ -798,6 +1096,13 @@ export function Settings(): JSX.Element {
             <div className="kv-value muted">
               电脑端点「下载」拿安装包；手机/平板点「扫码」，相机扫一下直接下。
               「复制链接」给的是镜像地址，国内不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
+            </div>
+          </div>
+          <div className="kv">
+            <div className="kv-key">下载次数</div>
+            <div className="kv-value muted">
+              「下载 N 次」来自 GitHub Releases 附件的累计计数，只能大致看出各版本的使用分布；
+              通过镜像、网盘转发或离线安装的不会计入，所以不等于独立用户数。
             </div>
           </div>
         </div>
@@ -837,6 +1142,14 @@ export function Settings(): JSX.Element {
           <span className="section-more muted">同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效</span>
         </div>
         <P2PPanel />
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3 className="section-title">缓存与诊断</h3>
+          <span className="section-more muted">各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出</span>
+        </div>
+        <MaintenancePanel />
       </section>
 
       <section className="section">
@@ -1256,6 +1569,133 @@ function FollowPanel(): JSX.Element {
           </div>
           <span className="muted kv-hint">
             片源暂时挂了只标记「片源异常」，不会误报更新；同一集只提醒一次，看到最新一集后自动清除更新标记。
+          </span>
+        </div>
+      </div>
+      {note ? <div className="bk-note selectable">{note}</div> : null}
+    </div>
+  )
+}
+
+function FollowSyncPanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const [url, setUrl] = useState(settings.followSyncUrl ?? '')
+  const [code, setCode] = useState(settings.followSyncCode ?? '')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [stat, setStat] = useState<{ configured: boolean; enabled: boolean; at: number; error?: string } | null>(null)
+  const enabled = settings.followSyncOn !== false
+
+  useEffect(() => {
+    setUrl(settings.followSyncUrl ?? '')
+    setCode(settings.followSyncCode ?? '')
+  }, [settings.followSyncUrl, settings.followSyncCode])
+
+  const refresh = useCallback(async () => {
+    try {
+      setStat(await window.api.follow.syncStatus())
+    } catch {
+      setStat(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh, settings.followSyncAt])
+
+  async function save(patch: { url?: string; code?: string; on?: boolean }): Promise<void> {
+    await window.api.follow.syncSet(patch)
+    const next: Record<string, unknown> = {}
+    if (patch.url !== undefined) next.followSyncUrl = patch.url.trim()
+    if (patch.code !== undefined) next.followSyncCode = patch.code.trim()
+    if (patch.on !== undefined) next.followSyncOn = patch.on
+    updateSettings(next)
+    await refresh()
+  }
+
+  async function runSync(): Promise<void> {
+    setBusy(true)
+    setNote('')
+    try {
+      await save({ url: url.trim(), code: code.trim() })
+      const r = await window.api.follow.syncNow()
+      if (!r.ok) {
+        setNote(r.error ?? '同步失败')
+      } else {
+        await loadFollows()
+        setNote(`同步完成 · 本机共 ${r.total ?? r.pushed ?? 0} 部追剧`)
+      }
+      await refresh()
+    } catch (e) {
+      setNote(`同步失败：${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const statusText = stat?.error
+    ? stat.error
+    : stat?.configured
+      ? stat.enabled
+        ? `自动同步已开启 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
+        : `自动同步已关闭 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
+      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用追剧列表'
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">同步服务地址</div>
+        <div className="kv-value">
+          <input
+            className="input"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="正在内测中"
+            spellCheck={false}
+          />
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">同步码</div>
+        <div className="kv-value">
+          <input
+            className="input"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="正在内测中"
+            spellCheck={false}
+          />
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">自动同步</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            aria-label="追剧自动同步"
+            className={`switch${enabled ? ' on' : ''}`}
+            onClick={() => void save({ on: !enabled })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">
+            开机、回到软件、追剧列表有改动时自动同步，平时每 5 分钟看一次；也可以随时点「立即同步」。
+          </span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">追剧同步</div>
+        <div className="kv-value">
+          <div className="cookie-row">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void runSync()}>
+              {busy ? <span className="spin" /> : <Icon name="refresh" size={13} />} 立即同步
+            </button>
+          </div>
+          <span className={`muted kv-hint${stat?.error ? ' sync-error' : ''}`}>{statusText}</span>
+          <span className="muted kv-hint">
+            只同步追剧列表、已看集数、暂停状态和删除记录；收藏、下载、播放历史不受影响。手机、平板、PC 填同一个同步码就是同一份追剧清单。
           </span>
         </div>
       </div>

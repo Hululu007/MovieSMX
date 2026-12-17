@@ -1,0 +1,259 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
+import { join } from 'node:path'
+import type { FollowItem, FollowSyncResult, FollowSyncStatus } from '@shared/types'
+import { dataDir } from './store'
+import {
+  applyFollowSyncState,
+  followKeyOf,
+  getFollowTombs,
+  getFollowsRaw,
+  getSettings,
+  setSettings
+} from './service'
+
+/**
+ * 追剧记录跨设备同步：
+ * 手机 / 平板 / PC 都填同一个「同步服务地址 + 同步码」，
+ * 每次上传本地列表 + 删除墓碑，服务端返回合并后的全量结果。
+ *
+ * 不在本机直接删掉别人的记录：删除靠墓碑（follow-tombs.json），
+ * 否则 A 端删了，B 端的旧列表下一次同步又会被加回来。
+ */
+
+const TOMB_TTL = 90 * 24 * 60 * 60 * 1000
+let running: Promise<FollowSyncResult> | null = null
+let applyingRemote = false
+let dirty = false
+let changeTimer: NodeJS.Timeout | null = null
+let lastAttempt = 0
+
+let deviceIdCache = ''
+function deviceId(): string {
+  if (deviceIdCache) return deviceIdCache
+  try {
+    const file = join(dataDir(), 'follow-device-id.txt')
+    if (existsSync(file)) {
+      const v = readFileSync(file, 'utf8').trim()
+      if (v) {
+        deviceIdCache = v
+        return v
+      }
+    }
+    const next = randomUUID()
+    writeFileSync(file, next, 'utf8')
+    deviceIdCache = next
+    return next
+  } catch {
+    deviceIdCache = randomUUID()
+    return deviceIdCache
+  }
+}
+
+function endpointOf(rawUrl: string): string {
+  const base = rawUrl.trim().replace(/\/+$/, '')
+  if (!base) return ''
+  if (base.endsWith('/api/follow/sync')) return base
+  return `${base}/api/follow/sync`
+}
+
+function mergeFollows(
+  localItems: FollowItem[],
+  localTombs: Record<string, number>,
+  remoteItems: FollowItem[],
+  remoteTombs: Record<string, number>,
+  now: number
+): { items: FollowItem[]; tombs: Record<string, number> } {
+  const tombs: Record<string, number> = {}
+  const addTombs = (src: Record<string, number>): void => {
+    for (const [k, v] of Object.entries(src || {})) {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+      if (v <= now - TOMB_TTL) continue
+      tombs[k] = Math.max(tombs[k] || 0, v)
+    }
+  }
+  addTombs(localTombs)
+  addTombs(remoteTombs)
+
+  const map = new Map<string, FollowItem>()
+  for (const item of [...localItems, ...remoteItems]) {
+    if (!item || !item.siteId || !item.vodId) continue
+    const k = followKeyOf(item.siteId, item.vodId)
+    if ((tombs[k] || 0) >= (item.updatedAt || 0)) continue
+    const old = map.get(k)
+    if (!old || (item.updatedAt || 0) >= (old.updatedAt || 0)) map.set(k, item)
+  }
+
+  for (const [k, item] of map) {
+    const tombAt = tombs[k] || 0
+    if (tombAt >= (item.updatedAt || 0)) map.delete(k)
+    else if (tombAt) delete tombs[k]
+  }
+
+  return {
+    items: [...map.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    tombs
+  }
+}
+
+export function followSyncStatus(): FollowSyncStatus {
+  const st = getSettings()
+  return {
+    enabled: st.followSyncOn !== false,
+    configured: Boolean(String(st.followSyncUrl ?? '').trim() && String(st.followSyncCode ?? '').trim()),
+    url: String(st.followSyncUrl ?? '').trim(),
+    hasCode: Boolean(String(st.followSyncCode ?? '').trim()),
+    at: st.followSyncAt ?? 0,
+    error: st.followSyncError || undefined
+  }
+}
+
+export function setFollowSyncConfig(patch: {
+  url?: string
+  code?: string
+  on?: boolean
+}): FollowSyncStatus {
+  const next: Record<string, unknown> = {}
+  if (patch.url !== undefined) next.followSyncUrl = String(patch.url).trim().replace(/\/+$/, '')
+  if (patch.code !== undefined) next.followSyncCode = String(patch.code).trim()
+  if (patch.on !== undefined) next.followSyncOn = Boolean(patch.on)
+  setSettings(next)
+  // 配置一改就清掉旧的报错，避免界面上一行旧错误误导
+  setSettings({ followSyncError: '' })
+  return followSyncStatus()
+}
+
+export function followSyncNow(manual = true): Promise<FollowSyncResult> {
+  if (running) return running
+  const st = getSettings()
+  if (!manual && st.followSyncOn === false) return Promise.resolve({ ok: true })
+  const url = String(st.followSyncUrl ?? '').trim()
+  const code = String(st.followSyncCode ?? '').trim()
+  if (!url || !code) {
+    return Promise.resolve({ ok: false, error: '还没填同步服务地址或同步码' })
+  }
+  if (!manual) {
+    const now = Date.now()
+    if (now - lastAttempt < 4 * 60_000) return Promise.resolve({ ok: true })
+    lastAttempt = now
+  }
+  const endpoint = endpointOf(url)
+  const localItems = getFollowsRaw()
+  const localTombs = getFollowTombs()
+  const startedAt = Date.now()
+
+  running = (async (): Promise<FollowSyncResult> => {
+    try {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 15000)
+      let res: Response
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Sync-Code': code
+          },
+          body: JSON.stringify({
+            deviceId: deviceId(),
+            deviceName: hostname(),
+            items: localItems,
+            tombs: localTombs,
+            at: startedAt
+          }),
+          signal: ctrl.signal
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '')
+        throw new Error(`同步服务返回 ${res.status}${txt ? `：${txt.slice(0, 120)}` : ''}`)
+      }
+      const data = (await res.json()) as {
+        ok?: boolean
+        items?: FollowItem[]
+        tombs?: Record<string, number>
+        at?: number
+        error?: string
+      }
+      if (!data || data.ok === false) throw new Error(data?.error || '同步服务返回异常')
+
+      const now = Date.now()
+      // 请求期间本地可能又改了，拿当前本地状态再合并一次，避免覆盖刚做的改动
+      const curItems = getFollowsRaw()
+      const curTombs = getFollowTombs()
+      const merged = mergeFollows(
+        curItems,
+        curTombs,
+        Array.isArray(data.items) ? data.items : [],
+        data.tombs && typeof data.tombs === 'object' ? data.tombs : {},
+        now
+      )
+      const beforeKeys = new Set(curItems.map((x) => followKeyOf(x.siteId, x.vodId)))
+      const pulled = merged.items.filter((x) => {
+        const k = followKeyOf(x.siteId, x.vodId)
+        const old = curItems.find((o) => followKeyOf(o.siteId, o.vodId) === k)
+        return !old || (x.updatedAt || 0) > (old.updatedAt || 0) || !beforeKeys.has(k)
+      }).length
+
+      applyingRemote = true
+      try {
+        applyFollowSyncState(merged.items, merged.tombs)
+      } finally {
+        applyingRemote = false
+      }
+      setSettings({ followSyncAt: now, followSyncError: '' })
+      return {
+        ok: true,
+        at: now,
+        pulled,
+        pushed: merged.items.length,
+        total: merged.items.length
+      }
+    } catch (err) {
+      const msg =
+        (err as Error)?.name === 'AbortError'
+          ? '同步超时（15 秒），稍后再试'
+          : String((err as Error)?.message || '同步失败')
+      setSettings({ followSyncError: msg })
+      return { ok: false, error: msg }
+    } finally {
+      running = null
+      if (dirty) {
+        dirty = false
+        scheduleSync(1200)
+      }
+    }
+  })()
+  return running
+}
+
+/** 本地追剧列表发生变化时调用：防抖后自动同步，正在同步中则标记一次补同步 */
+export function notifyLocalFollowChange(): void {
+  if (applyingRemote) return
+  if (running) {
+    dirty = true
+    return
+  }
+  const st = getSettings()
+  if (st.followSyncOn === false) return
+  if (!String(st.followSyncUrl ?? '').trim() || !String(st.followSyncCode ?? '').trim()) return
+  scheduleSync(1200)
+}
+
+function scheduleSync(delay: number): void {
+  if (changeTimer) clearTimeout(changeTimer)
+  changeTimer = setTimeout(() => {
+    changeTimer = null
+    void followSyncNow(false)
+  }, delay)
+}
+
+export function stopFollowSyncTimers(): void {
+  if (changeTimer) {
+    clearTimeout(changeTimer)
+    changeTimer = null
+  }
+}

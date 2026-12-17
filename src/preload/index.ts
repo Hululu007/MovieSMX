@@ -55,6 +55,25 @@ const api = {
   curatedMix: (n: number, salt?: number) => ipcRenderer.invoke(IPC.curatedMix, n, salt ?? 0),
   todayPicks: () => ipcRenderer.invoke(IPC.todayPicks),
   categoryHero: (cat: string) => ipcRenderer.invoke(IPC.categoryHero, cat),
+  /** 对今日精选/分类 Hero 当前主片点「不感兴趣」，之后不再推它 */
+  heroDismiss: (name: string) => ipcRenderer.invoke(IPC.heroDismiss, name),
+  /** 换一批：清掉今日/该分类的选片缓存重新挑 */
+  heroRefresh: (cat?: string) => ipcRenderer.invoke(IPC.heroRefresh, cat ?? ''),
+  /** 给当前 Hero 主片再找一次横版剧照，返回是否找到 */
+  heroStillRetry: (name: string, year?: string, sub?: string) =>
+    ipcRenderer.invoke(IPC.heroStillRetry, name, year ?? '', sub ?? ''),
+  /** 数据源健康检查（采集站、弹幕节点、豆瓣、TMDB、AI） */
+  healthCheck: () => ipcRenderer.invoke(IPC.healthCheck),
+  /** 封面缓存读数与清理 */
+  coverCacheStats: () => ipcRenderer.invoke(IPC.coverCacheStats),
+  coverCacheClear: () => ipcRenderer.invoke(IPC.coverCacheClear),
+  cacheUsage: () => ipcRenderer.invoke(IPC.cacheUsage),
+  cacheClearAll: () => ipcRenderer.invoke(IPC.cacheClearAll),
+  /** 本地崩溃日志：渲染层报错上报、读取、导出、清空 */
+  crashReport: (kind: string, detail: string) => ipcRenderer.invoke(IPC.crashReport, kind, detail),
+  crashRead: () => ipcRenderer.invoke(IPC.crashRead),
+  crashExport: () => ipcRenderer.invoke(IPC.crashExport),
+  crashClear: () => ipcRenderer.invoke(IPC.crashClear),
   search: (wd: string, streamId?: string) => ipcRenderer.invoke(IPC.search, wd, streamId),
   onSearchChunk: (fn: (streamId: string, bundles: unknown[]) => void) => {
     const handler = (_e: unknown, streamId: string, bundles: unknown[]): void => fn(streamId, bundles)
@@ -118,6 +137,10 @@ const api = {
       ipcRenderer.invoke(IPC.followPause, siteId, vodId, paused),
     check: () => ipcRenderer.invoke(IPC.followCheck),
     testNotify: () => ipcRenderer.invoke(IPC.followTestNotify),
+    syncStatus: () => ipcRenderer.invoke(IPC.followSyncStatus),
+    syncNow: () => ipcRenderer.invoke(IPC.followSyncNow),
+    syncSet: (patch: { url?: string; code?: string; on?: boolean }) =>
+      ipcRenderer.invoke(IPC.followSyncSet, patch),
     onChange: (fn: () => void) => {
       const handler = (): void => fn()
       ipcRenderer.on(IPC.followChanged, handler)
@@ -183,6 +206,8 @@ const api = {
     setDir: (dir: string) => ipcRenderer.invoke(IPC.dlSetDir, dir),
     pickDir: () => ipcRenderer.invoke(IPC.dlPickDir),
     pump: () => ipcRenderer.invoke(IPC.dlPump),
+    /** 下载目录所在磁盘剩余空间 */
+    disk: () => ipcRenderer.invoke(IPC.dlDisk),
     onState: (fn: (s: unknown) => void) => {
       const handler = (_e: unknown, s: unknown): void => fn(s)
       ipcRenderer.on(IPC.dlEvent, handler)

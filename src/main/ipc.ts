@@ -29,7 +29,7 @@ import {
 import { doubanLogin } from './douban-login'
 import { doubanInterests, resetDoubanUserCache } from './douban-user'
 import * as meta from './meta'
-import { prefetchCovers } from './covers'
+import { coverCacheStats, clearCoverCache, prefetchCovers } from './covers'
 import * as svc from './service'
 import * as ipfeed from './ipfeed'
 import { getStats, hit as statsHit } from './sourceStats'
@@ -45,6 +45,7 @@ import {
   dlRetry,
   dlState,
   dlTaskById,
+  dlDiskInfo,
   pump,
   save as saveDl,
   setDlDir
@@ -56,6 +57,10 @@ import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
 import { browseNas, listNas, listSmbShares, removeNas, saveNas, testNas } from './nas'
 import { createP2POffer, p2pStatus, receiveP2PFiles, resolveP2PCode } from './p2p'
 import { notifyFollow } from './followNotify'
+import { checkSourceHealth } from './health'
+import { appendCrash, clearCrashLog, exportCrashLog, readCrashLog } from './crash'
+import { cacheUsage, clearAllCache } from './cacheManage'
+import { followSyncNow, followSyncStatus, setFollowSyncConfig } from './followSync'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -231,6 +236,23 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.curatedMix, (_e, n: number, salt?: number) => svc.curatedMixPicks(n, salt ?? 0))
   ipcMain.handle(IPC.todayPicks, () => svc.todayPicks())
   ipcMain.handle(IPC.categoryHero, (_e, cat: string) => svc.categoryHero(cat))
+  ipcMain.handle(IPC.heroDismiss, (_e, name: string) => svc.heroDismiss(name))
+  ipcMain.handle(IPC.heroRefresh, (_e, cat?: string) => svc.heroRefresh(cat || undefined))
+  ipcMain.handle(IPC.heroStillRetry, (_e, name: string, year?: string, sub?: string) =>
+    svc.heroStillRetry(name, year ?? '', sub ?? '')
+  )
+  ipcMain.handle(IPC.healthCheck, () => checkSourceHealth())
+  ipcMain.handle(IPC.coverCacheStats, () => coverCacheStats())
+  ipcMain.handle(IPC.coverCacheClear, () => clearCoverCache())
+  ipcMain.handle(IPC.cacheUsage, () => cacheUsage())
+  ipcMain.handle(IPC.cacheClearAll, () => clearAllCache())
+  ipcMain.handle(IPC.crashReport, (_e, kind: string, detail: string) => {
+    appendCrash(kind || 'renderer', detail || '')
+    return true
+  })
+  ipcMain.handle(IPC.crashRead, () => readCrashLog())
+  ipcMain.handle(IPC.crashExport, () => exportCrashLog(win))
+  ipcMain.handle(IPC.crashClear, () => clearCrashLog())
   ipcMain.handle(IPC.search, (_e, wd: string, streamId?: string) =>
     svc.search(wd, (bundles) => {
       if (streamId && !win.isDestroyed()) win.webContents.send(IPC.searchChunk, streamId, bundles)
@@ -308,6 +330,11 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.followCheck, () => svc.checkFollows(false))
   ipcMain.handle(IPC.followTestNotify, () =>
     notifyFollow('MovieSMX 追剧提醒', '这是一条测试通知，追的剧更新后会这样提醒你。')
+  )
+  ipcMain.handle(IPC.followSyncStatus, () => followSyncStatus())
+  ipcMain.handle(IPC.followSyncNow, () => followSyncNow(true))
+  ipcMain.handle(IPC.followSyncSet, (_e, patch: { url?: string; code?: string; on?: boolean }) =>
+    setFollowSyncConfig(patch ?? {})
   )
 
   // ---- 直播
@@ -459,6 +486,7 @@ export function registerIpc(win: BrowserWindow): void {
     pump()
     return true
   })
+  ipcMain.handle(IPC.dlDisk, () => dlDiskInfo())
 
   // ---- AI 找片：key 只在主进程，渲染层只拿到「有没有配」和多套配置摘要
   ipcMain.handle(IPC.aiConfig, () => getAiConfig())

@@ -671,6 +671,8 @@ export async function metaBackdrop(
   year: string
 ): Promise<{ id: string; still: string; rating: number; genres: string[] } | null> {
   const key = metaKey(name, year)
+  // 整域风控冷却期间直接让位给采集站/TMDB/AniList 兜底，别继续撞豆瓣
+  if (!doubanCookie() && Date.now() < doubanBlockedUntil) return null
   const cached = load()[key]
   if (cached?.douban?.still) {
     return {
@@ -868,6 +870,17 @@ function blockDouban(): void {
 }
 
 loadCool()
+
+/** 给设置页数据源健康面板看：豆瓣当前有没有 Cookie、是否在风控冷却 */
+export function doubanCoolInfo(): { hasCookie: boolean; cooling: boolean; until?: number; strikes?: number } {
+  const now = Date.now()
+  return {
+    hasCookie: Boolean(doubanCookie()),
+    cooling: doubanBlockedUntil > now,
+    until: doubanBlockedUntil > now ? doubanBlockedUntil : undefined,
+    strikes: doubanStrikes
+  }
+}
 
 /** 片名 → 所有已缓存的 key（采集站年份常是抓取年，同一部片会落成好几个 key） */
 let baseIndex: Map<string, string[]> | null = null

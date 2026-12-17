@@ -16,11 +16,15 @@ import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
 import { JsonFile } from './store'
 import { warmIpFeeds } from './ipfeed'
+import { installCrashHandlers } from './crash'
+import { followSyncNow, notifyLocalFollowChange } from './followSync'
 
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 
+// 本地崩溃日志：主进程异常、渲染进程崩溃都记到 data\crash.log
+installCrashHandlers()
 // 自定义图片协议必须在 app ready 之前登记
 registerImageScheme()
 // 本地视频协议（拖进来的 mp4 走它播放，自带 Range 支持）
@@ -311,6 +315,7 @@ function createWindow(): void {
   win.on('move', laterSave)
   win.on('focus', () => {
     void autoFollowCheck('focus')
+    void followSyncNow(false)
   })
   /* 最小化就收到托盘（设置里开），任务栏别留个占位 */
   win.on('minimize', () => {
@@ -429,8 +434,9 @@ if (!gotLock) {
       if (!win || win.isDestroyed()) return
       win.webContents.send(IPC.syncDone, lastSync())
     })
-    // 追剧：任何地方改了追剧数据都推给界面刷新
+    // 追剧：任何地方改了追剧数据都推给界面刷新，顺便触发一次跨设备同步
     setFollowPush(() => {
+      notifyLocalFollowChange()
       if (!win || win.isDestroyed()) return
       win.webContents.send(IPC.followChanged)
     })
@@ -440,6 +446,9 @@ if (!gotLock) {
     })
     setTimeout(() => void autoFollowCheck('startup'), 6000)
     setInterval(() => void autoFollowCheck('timer'), 30_000)
+    // 追剧跨设备同步：开机后拉一次，之后 5 分钟看一次；本地改动会另外防抖触发
+    setTimeout(() => void followSyncNow(false), 9000)
+    setInterval(() => void followSyncNow(false), 5 * 60_000)
     const autoSync = (): void => {
       const st = getSettings()
       if (st.syncOn !== true) return

@@ -850,11 +850,41 @@ a.section-more:hover {
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
 }
 
+/* 封面彻底加载失败时给个能点的提示，别只剩一个首字让人以为软件坏了 */
+.poster-retry {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.poster-retry:hover {
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+}
+
 .vod-card {
   width: 152px;
   flex: 0 0 152px;
   display: block;
   position: relative;
+}
+
+/* 长列表渲染优化：屏幕外的卡片跳过布局和绘制，滚动到附近才成像；
+   海报本身还有 Poster 的懒加载和并发限制，两者配合避免一屏几百张图一起挤图床 */
+.home-grid > .vod-card,
+.cat-grid > .vod-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 152px 290px;
 }
 
 /* 海报左上角的规格角标：4K / HDR / 杜比视界 / 蓝光，小窄条，别抢封面 */
@@ -1888,6 +1918,71 @@ body.mx-menu .pb-btn[data-tip]::after {
   content: '✓';
   font-size: 12px;
   opacity: 0.9;
+}
+
+/* 片头/片尾跳过点菜单：比倍速菜单宽一点，四行文字要放得下 */
+.skip-menu {
+  width: 252px;
+  max-height: none;
+  gap: 3px;
+  padding: 8px;
+}
+
+.skip-menu-title {
+  padding: 2px 6px 6px;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 2px;
+}
+
+.skip-item {
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+
+.skip-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.skip-item.muted {
+  color: var(--muted);
+}
+
+.skip-menu-hint {
+  margin-top: 4px;
+  padding: 6px 6px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.pb-fwd80.has-skip {
+  color: #9cc4ff;
+}
+
+/* 自动跳过片头/片尾时的小提示 */
+.pb-skip-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 73;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(10, 12, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------- 4K 超分（Anime4K） */
@@ -4863,6 +4958,25 @@ body.mx-menu .pb-btn[data-tip]::after {
   margin-bottom: 8px;
 }
 
+.upd-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.upd-level {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #9cc4ff;
+  background: rgba(96, 165, 250, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.32);
+}
+
 .upd-notes {
   margin: 0;
   padding: 9px 10px;
@@ -6873,6 +6987,23 @@ body.mx-idle .local-top {
   color: var(--tx-3);
   font-size: 12.5px;
   margin-right: 2px;
+}
+
+.dl-badge-speed,
+.dl-badge-disk {
+  color: var(--tx-3);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.dl-badge-disk.is-low {
+  color: #ffb454;
+  border-color: rgba(255, 180, 84, 0.4);
+  background: rgba(255, 180, 84, 0.1);
 }
 
 /* 离线片库那一条读数：绿一点，跟排队中的提示区分开 */
@@ -9908,6 +10039,61 @@ select:focus {
   background: rgba(255, 255, 255, 0.19);
 }
 
+/* Hero 推荐反馈：换图 / 不感兴趣 / 换一批 */
+.today-hero-src {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.today-hero-src.is-poster {
+  color: #ffd08a;
+  border-color: rgba(255, 176, 68, 0.35);
+  background: rgba(255, 166, 48, 0.12);
+}
+
+.today-hero-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.today-hero-act {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.today-hero-act:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.today-hero-act:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.today-hero-note {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
 /* 右下角悬浮迷你卡片：3 张一窗，自动向右滑轨轮换 */
 .today-mini {
   --mini-w: 126px;
@@ -11395,4 +11581,189 @@ select:focus {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
+}
+
+/* 开屏追剧更新提示条 */
+.follow-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 18px 8px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 12px;
+  background: rgba(255, 154, 46, 0.12);
+  border: 1px solid rgba(255, 170, 70, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.follow-banner-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.follow-banner-bell {
+  font-size: 14px;
+}
+
+.follow-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-banner-text b {
+  font-weight: 600;
+  color: #ffbd6b;
+}
+
+.follow-banner-go {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1b1205;
+  background: #ffb04a;
+}
+
+.follow-banner-close {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.follow-banner-close:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 设置页：数据源健康检查 */
+.health-at {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.health-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+
+.health-chip em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.health-chip.is-ok {
+  border-color: rgba(74, 222, 128, 0.32);
+  background: rgba(74, 222, 128, 0.08);
+}
+
+.health-chip.is-bad {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.health-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--muted);
+}
+
+.health-chip.is-ok .health-dot {
+  background: #4ade80;
+}
+
+.health-chip.is-bad .health-dot {
+  background: #f87171;
+}
+
+/* 设置页：崩溃日志预览 */
+.crash-preview {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rel-dl {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 设置页：缓存占用空间 */
+.cache-total-bytes {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+.cache-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.cache-breakdown b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.cache-hint {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.sync-error {
+  color: #f87171 !important;
 }

@@ -244,7 +244,11 @@ export function UpdateDialog({
               </span>
               <span className="muted">安装包 {mb} MB</span>
             </div>
-            {info.notes ? <pre className="upd-notes">{info.notes}</pre> : null}
+            <div className="upd-notes-head">
+              <b>本版更新内容</b>
+              <span className="upd-level">建议更新</span>
+            </div>
+            {info.notes ? <pre className="upd-notes">{info.notes}</pre> : <p className="upd-hint muted">这一版没有写更新说明，可直接下载安装。</p>}
             {phase === 'available' ? (
               <p className="upd-hint muted">
                 开启代理（翻墙）后下载会明显快一些；软件会自动尝试镜像线路。

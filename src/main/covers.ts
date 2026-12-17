@@ -1014,3 +1014,51 @@ export function installImageCache(): void {
   });
   prune();
 }
+
+/** 设置页「封面缓存」读数：当前缓存了多少张、占多少磁盘 */
+export function coverCacheStats(): { files: number; bytes: number } {
+  let files = 0
+  let bytes = 0
+  try {
+    for (const name of readdirSync(cacheDir())) {
+      try {
+        const st = statSync(join(cacheDir(), name))
+        if (st.isFile()) {
+          files += 1
+          bytes += st.size
+        }
+      } catch {
+        /* 文件刚被别的清理删掉，跳过 */
+      }
+    }
+  } catch {
+    /* 还没建缓存目录 */
+  }
+  return { files, bytes }
+}
+
+/** 清空封面磁盘缓存和内存缓存；下次进页面会重新下载，用来救「缓存坏了/占盘太多」 */
+export function clearCoverCache(): { removed: number; bytes: number } {
+  let removed = 0
+  let bytes = 0
+  try {
+    for (const name of readdirSync(cacheDir())) {
+      const full = join(cacheDir(), name)
+      try {
+        const st = statSync(full)
+        if (!st.isFile()) continue
+        unlinkSync(full)
+        removed += 1
+        bytes += st.size
+      } catch {
+        /* 删不掉的跳过，不影响其它 */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  memCache.clear()
+  memBytes = 0
+  pfSeen.clear()
+  return { removed, bytes }
+}

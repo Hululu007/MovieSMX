@@ -42,9 +42,9 @@ export function LookPanel(): JSX.Element {
   const bgActive = BG_THEMES.some((t) => t.color.toLowerCase() === bgColor.toLowerCase())
   const accentActive = THEMES.some((t) => t.v.toLowerCase() === theme.v.toLowerCase())
   const [picking, setPicking] = useState(false)
-  const blur = clampNum(settings.bgBlur, 0, 0, 30)
+  const blur = clampNum(settings.bgBlur, 7, 0, 30)
   const strength = clampNum(settings.bgStrength, 100, 0, 100)
-  const brightness = clampNum(settings.bgBrightness, 50, 0, 100)
+  const brightness = clampNum(settings.bgBrightness, 26, 0, 100)
   const contrast = clampNum(settings.bgContrast, 0, -100, 100)
   const textLevel = clampNum(settings.textBrightness, 50, 0, 100)
   const bgImage = settings.bgImage || ''

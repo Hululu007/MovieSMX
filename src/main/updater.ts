@@ -834,7 +834,7 @@ interface ApiRelease {
   name?: string
   published_at?: string
   body?: string
-  assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>
+  assets?: Array<{ name?: string; size?: number; browser_download_url?: string; download_count?: number }>
 }
 
 /**
@@ -879,7 +879,9 @@ export async function listReleases(which: ReleaseRepo, force = false): Promise<R
           assetName: pick.name ?? '',
           assetUrl: pick.browser_download_url ?? '',
           kind: wantExe ? (/\.exe$/i.test(pick.name ?? '') ? 'exe' : 'zip') : 'apk',
-          notes: stripTagLine(mdNotes(r.body ?? ''), tag)
+          notes: stripTagLine(mdNotes(r.body ?? ''), tag),
+          // GitHub 只统计直接点走 Release 附件的次数，不等于独立用户数
+          downloads: usable.reduce((n, a) => n + (Number(a.download_count) || 0), 0)
         } as ReleaseItem
       })
       const items = rels.filter((x): x is ReleaseItem => Boolean(x)).slice(0, RELEASE_LIMIT)

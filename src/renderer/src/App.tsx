@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { followHasUpdate } from '@shared/follow'
 import { Sidebar } from '@/components/Sidebar'
 import { TopBar } from '@/components/TopBar'
 import { WinBar } from '@/components/WinBar'
@@ -57,6 +58,19 @@ function Layout(): JSX.Element {
   const toastText = useStore((s) => s.toast)
   const settings = useStore((s) => s.settings)
   const inPlayer = /^\/play\//.test(location.pathname)
+  const follows = useStore((s) => s.follows)
+  const [followBannerClosed, setFollowBannerClosed] = useState(false)
+  const updatedFollows = follows.filter((f) => !f.paused && followHasUpdate(f))
+  // 开屏追剧更新提示：当天点过「忽略」就不再弹，第二天重新提醒
+  useEffect(() => {
+    try {
+      const closedOn = localStorage.getItem('smx.followBannerClosed')
+      const today = new Date().toISOString().slice(0, 10)
+      if (closedOn === today) setFollowBannerClosed(true)
+    } catch {
+      /* ignore */
+    }
+  }, [])
   /* 本地视频播放中也是满屏画面：?p= 有值就按播放态处理，侧栏和顶栏让位 */
   const inLocalPlay =
     location.pathname === '/local' && Boolean(new URLSearchParams(location.search).get('p'))
@@ -145,7 +159,7 @@ function Layout(): JSX.Element {
         }
       }
     }
-    const blur = clampNum(settings.bgBlur, 0, 0, 30)
+    const blur = clampNum(settings.bgBlur, 7, 0, 30)
     // 强度 0~100 → 底图透明度：0.15~0.95，中档就有明显变化
     const strength = clampNum(settings.bgStrength, 100, 0, 100)
     const bgOp = (0.15 + (strength / 100) * 0.8).toFixed(3)
@@ -155,7 +169,7 @@ function Layout(): JSX.Element {
     const [kr, kg, kb] = hexToRgb(bgTh.bg)
     root.style.setProperty('--bg-key', `${kr},${kg},${kb}`)
     // 全局亮度 0~100：50 原样，0 盖纯黑，100 盖纯白；只压背景和底图，不洗文字
-    const brightness = clampNum(settings.bgBrightness, 50, 0, 100)
+    const brightness = clampNum(settings.bgBrightness, 26, 0, 100)
     const toneAlpha = Math.abs(brightness - 50) / 50
     const toneRgb = brightness < 50 ? '0, 0, 0' : '255, 255, 255'
     root.style.setProperty('--bg-tone', `rgba(${toneRgb}, ${toneAlpha.toFixed(3)})`)
@@ -216,6 +230,36 @@ function Layout(): JSX.Element {
       {!bare ? <Sidebar /> : null}
       <main className="app-main">
         {!bare ? <TopBar /> : null}
+        {/* 开屏追剧更新提示：有更新才出现，不抢首页内容太多高度 */}
+        {!bare && !followBannerClosed && updatedFollows.length > 0 && location.pathname !== '/follow' ? (
+          <div className="follow-banner" role="status">
+            <button type="button" className="follow-banner-main" onClick={() => navigate('/follow')}>
+              <span className="follow-banner-bell" aria-hidden>
+                🔔
+              </span>
+              <span className="follow-banner-text">
+                追剧有更新：<b>{updatedFollows.slice(0, 3).map((f) => f.name).join('、')}</b>
+                {updatedFollows.length > 3 ? ` 等 ${updatedFollows.length} 部` : ` 共 ${updatedFollows.length} 部`}
+              </span>
+              <span className="follow-banner-go">去看看</span>
+            </button>
+            <button
+              type="button"
+              className="follow-banner-close"
+              title="今天不再提示"
+              onClick={() => {
+                setFollowBannerClosed(true)
+                try {
+                  localStorage.setItem('smx.followBannerClosed', new Date().toISOString().slice(0, 10))
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              忽略
+            </button>
+          </div>
+        ) : null}
         {/* 分类栏挂载点：把 .cat-bar 提出滚动容器，滚动容器的顶部渐隐遮罩就不会连带淡化按钮 */}
         {!bare ? <div id="catbar-host" className="catbar-host" /> : null}
         <div className="app-content">

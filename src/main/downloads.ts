@@ -6,16 +6,20 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
+  closeSync,
   readdirSync,
   renameSync,
   rmSync,
   rmdirSync,
   statSync,
+  statfsSync,
   writeFileSync
 } from 'fs'
 import path from 'path'
-import type { DlRequest, DlState, DlTask } from '@shared/types'
+import type { DlDiskInfo, DlRequest, DlState, DlTask } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
 import { ffPath } from './ffmpeg'
 
@@ -129,6 +133,56 @@ export function dlState(): DlState {
 export function dlDir(): string {
   if (!store.dir) store.dir = defaultDir()
   return store.dir
+}
+
+/** 下载目录所在磁盘的剩余空间（Windows/Linux 都走 statfs） */
+export function dlDiskInfo(): DlDiskInfo {
+  const dir = dlDir()
+  try {
+    mkdirSync(dir, { recursive: true })
+    const s = statfsSync(dir)
+    return { dir, free: Number(s.bavail) * Number(s.bsize), total: Number(s.blocks) * Number(s.bsize), ok: true }
+  } catch (e) {
+    return { dir, free: 0, total: 0, ok: false, error: (e as Error).message }
+  }
+}
+
+/** 下载完成后的最低限度校验：文件要存在、非空、文件头像媒体文件 */
+function validateDownloaded(file: string): void {
+  if (!existsSync(file)) throw new Error('下载完成但文件不存在')
+  const size = statSync(file).size
+  if (size < 1024) {
+    rmSync(file, { force: true })
+    throw new Error('下载完成但文件异常（不足 1 KB）')
+  }
+  let head: Buffer
+  try {
+    // 只读文件头 128 字节，别把整部电影读进内存
+    const buf = Buffer.alloc(128)
+    const fd = openSync(file, 'r')
+    let n = 0
+    try {
+      n = readSync(fd, buf, 0, 128, 0)
+    } finally {
+      closeSync(fd)
+    }
+    head = buf.subarray(0, Math.max(n, 0))
+  } catch {
+    throw new Error('下载完成但无法读取文件')
+  }
+  const ascii = head.toString('latin1')
+  const looksMedia =
+    ascii.includes('ftyp') ||
+    ascii.includes('moov') ||
+    ascii.includes('mdat') ||
+    ascii.includes('ID3') ||
+    head[0] === 0x47 || // MPEG-TS
+    (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) || // webm/mkv
+    (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3)
+  if (!looksMedia) {
+    rmSync(file, { force: true })
+    throw new Error('下载完成但文件校验失败（文件头不像视频）')
+  }
 }
 
 export function setDlDir(dir: string): DlState {
@@ -627,6 +681,12 @@ async function runOne(t: DlTask): Promise<void> {
   push(true)
 
   try {
+    // 磁盘快满了就别把片子下成半截：至少给系统留 100 MB 余量
+    const disk = dlDiskInfo()
+    if (disk.ok && disk.free < 100 * 1024 * 1024) {
+      throw new Error(`磁盘剩余空间不足（${Math.max(0, Math.round(disk.free / 1024 / 1024))} MB），请清理下载目录后重试`)
+    }
+
     // 站点给的是播放页时先解析一次直链
     let url = t.url
     if (!/\.(m3u8|mp4|flv|ts)(\?|$)/i.test(url)) {
@@ -644,6 +704,9 @@ async function runOne(t: DlTask): Promise<void> {
     } else {
       await downloadFile(t, rt, url, t.referer)
     }
+
+    // 下载完先校验一遍，防止把 404 页面或半截文件当成功
+    if (t.file) validateDownloaded(t.file)
 
     t.status = 'done'
     t.eta = 0

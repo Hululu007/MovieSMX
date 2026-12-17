@@ -1600,6 +1600,7 @@ export function Player(): JSX.Element {
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}
+        titleKey={detail?.name ?? nameFromUrl ?? ''}
       />
 
       <div className="player-top">

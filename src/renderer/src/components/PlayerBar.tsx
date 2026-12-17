@@ -71,6 +71,73 @@ const GEAR_PATH =
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5] as const
 const fmtRate = (r: number): string => `${Number.isInteger(r) ? r.toFixed(1) : String(r)}×`
 
+/**
+ * 每部剧的播放档案（音量 + 片头/片尾跳过点），按片名存 localStorage。
+ * 注意：这里刻意不记每部剧的倍速，倍速仍沿用全局 smx.rate。
+ */
+interface TitleMemory {
+  volume?: number
+  /** 片头跳过点：起播时间小于它时自动跳到这个秒数 */
+  intro?: number
+  /** 片尾跳过点：播到这里直接跳到结尾（在线会触发自动下一集） */
+  outro?: number
+}
+const TITLE_MEM_KEY = 'smx.perTitle.v1'
+
+function seriesKey(raw?: string): string {
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/第\s*\d+\s*[集话期]/g, '')
+    .replace(/\b(?:s\d{1,2})?e\d{1,4}\b/g, '')
+    .replace(/[\[\(（【].*(?:国语|粤语|中字|高清|蓝光|4k).*?[\]\)）】]/gi, '')
+    .replace(/[\s._\-·]+/g, ' ')
+    .trim()
+  return s || String(raw ?? '').trim().toLowerCase()
+}
+
+function readTitleMemAll(): Record<string, TitleMemory> {
+  try {
+    const obj = JSON.parse(localStorage.getItem(TITLE_MEM_KEY) ?? '{}') as Record<string, TitleMemory>
+    return obj && typeof obj === 'object' ? obj : {}
+  } catch {
+    return {}
+  }
+}
+
+function getTitleMem(key: string): TitleMemory {
+  if (!key) return {}
+  const m = readTitleMemAll()[key]
+  return m && typeof m === 'object' ? m : {}
+}
+
+function patchTitleMem(key: string, patch: Partial<TitleMemory> | null): void {
+  if (!key) return
+  try {
+    const all = readTitleMemAll()
+    if (patch === null) {
+      delete all[key]
+    } else {
+      const next = { ...all[key], ...patch }
+      // 清掉的字段（undefined）要真的删掉，不然会留着旧值
+      for (const k of Object.keys(next) as (keyof TitleMemory)[]) {
+        if (next[k] === undefined) delete next[k]
+      }
+      if (Object.keys(next).length) all[key] = next
+      else delete all[key]
+    }
+    // 最多留 200 部，超出丢最早的（对象无法精确排序，按插入顺序拿前面的丢）
+    const keys = Object.keys(all)
+    if (keys.length > 200) {
+      for (const k of keys.slice(0, keys.length - 200)) delete all[k]
+    }
+    localStorage.setItem(TITLE_MEM_KEY, JSON.stringify(all))
+  } catch {
+    /* 隐私模式存不了就忽略 */
+  }
+}
+
 
 export interface PlayerBarProps {
   art: Artplayer | null
@@ -109,6 +176,8 @@ export interface PlayerBarProps {
   /** 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）入口；不传则不显示菜单里的 AI 区 */
   onAiUpscale?: (model: AiUpscaleModel) => void
   aiUpscaleBusy?: boolean
+  /** 当前片名（用于记住每部剧的音量、片头片尾跳过点；不传就不启用） */
+  titleKey?: string
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -125,6 +194,12 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [rate, setRate] = useState(1)
   const [rateOpen, setRateOpen] = useState(false)
   const [upscaleOpen, setUpscaleOpen] = useState(false)
+  const [skipOpen, setSkipOpen] = useState(false)
+  const [skipNote, setSkipNote] = useState('')
+  const titleKeyNorm = seriesKey(p.titleKey)
+  const [titleMem, setTitleMem] = useState<TitleMemory>(() => getTitleMem(titleKeyNorm))
+  const introDoneRef = useRef(false)
+  const outroDoneRef = useRef(false)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
 
@@ -235,6 +310,11 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     } catch {
       /* 隐私模式之类存不了，忽略 */
     }
+    // 每部剧单独记一份音量，下次看这部剧沿用
+    if (titleKeyNorm) {
+      patchTitleMem(titleKeyNorm, { volume: nv })
+      setTitleMem((m) => ({ ...m, volume: nv }))
+    }
   }
 
   const tip = (label: string): { 'data-tip': string } => ({ 'data-tip': label })
@@ -249,18 +329,126 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     }
   }, [art])
 
+  /* 切剧 / 换播放器时：套用这部剧自己记住的音量，并重置片头片尾自动跳过标记 */
+  useEffect(() => {
+    introDoneRef.current = false
+    outroDoneRef.current = false
+    const mem = getTitleMem(titleKeyNorm)
+    setTitleMem(mem)
+    if (!art) return
+    if (typeof mem.volume === 'number' && Number.isFinite(mem.volume)) {
+      const nv = Math.min(1, Math.max(0, mem.volume))
+      try {
+        art.volume = nv
+        if (nv > 0 && art.muted) art.muted = false
+        setVol(nv)
+        if (nv > 0) setMuted(false)
+      } catch {
+        /* 播放器销毁中 */
+      }
+    }
+  }, [art, titleKeyNorm])
+
+  /* 自动跳过片头 / 片尾：每集只自动触发一次，用户手动拖回去不再强行跳 */
+  useEffect(() => {
+    if (!art) return
+    const check = (): void => {
+      try {
+        if (!art.playing) return
+        const t = art.currentTime || 0
+        const d = Number.isFinite(art.video?.duration) && art.video.duration > 0 ? art.video.duration : art.duration || 0
+        const mem = getTitleMem(titleKeyNorm)
+        if (
+          !introDoneRef.current &&
+          typeof mem.intro === 'number' &&
+          mem.intro > 0 &&
+          d > mem.intro + 3 &&
+          t >= 0.25 &&
+          t < mem.intro - 0.5
+        ) {
+          introDoneRef.current = true
+          art.currentTime = mem.intro
+          setSkipNote(`已跳过片头至 ${fmtTime(mem.intro)}`)
+        }
+        if (
+          !outroDoneRef.current &&
+          typeof mem.outro === 'number' &&
+          mem.outro > 0 &&
+          d > 0 &&
+          mem.outro < d - 1 &&
+          t >= mem.outro &&
+          t < d - 0.3
+        ) {
+          outroDoneRef.current = true
+          art.currentTime = Math.max(mem.outro, d - 0.08)
+          setSkipNote('已跳过片尾')
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const timer = window.setInterval(check, 450)
+    return () => window.clearInterval(timer)
+  }, [art, titleKeyNorm])
+
+  /* 跳过提示 3 秒后自己淡掉 */
+  useEffect(() => {
+    if (!skipNote) return
+    const t = window.setTimeout(() => setSkipNote(''), 3000)
+    return () => window.clearTimeout(t)
+  }, [skipNote])
+
+  /** 菜单里设置/清除片头片尾点 */
+  const setSkipPoint = (kind: 'intro' | 'outro' | 'clearIntro' | 'clearOutro'): void => {
+    if (!titleKeyNorm) return
+    if (kind === 'clearIntro') {
+      patchTitleMem(titleKeyNorm, { intro: undefined })
+      setTitleMem((m) => ({ ...m, intro: undefined }))
+      setSkipOpen(false)
+      return
+    }
+    if (kind === 'clearOutro') {
+      patchTitleMem(titleKeyNorm, { outro: undefined })
+      setTitleMem((m) => ({ ...m, outro: undefined }))
+      setSkipOpen(false)
+      return
+    }
+    const t = Math.max(1, Math.floor(art?.currentTime || time || 0))
+    if (kind === 'intro') {
+      if (typeof titleMem.outro === 'number' && titleMem.outro <= t + 1) {
+        setSkipNote('片头点需要早于片尾点，请先调整片尾点')
+        return
+      }
+      patchTitleMem(titleKeyNorm, { intro: t })
+      setTitleMem((m) => ({ ...m, intro: t }))
+      introDoneRef.current = true
+      setSkipNote(`已记住片头结束点 ${fmtTime(t)}`)
+    } else {
+      if (typeof titleMem.intro === 'number' && t <= titleMem.intro) {
+        setSkipNote('片尾点需要晚于片头点')
+        return
+      }
+      patchTitleMem(titleKeyNorm, { outro: t })
+      setTitleMem((m) => ({ ...m, outro: t }))
+      outroDoneRef.current = false
+      setSkipNote(`已记住片尾开始点 ${fmtTime(t)}`)
+    }
+    setSkipOpen(false)
+  }
+
   /* 菜单开着时 Esc 收掉 */
   useEffect(() => {
-    if (!rateOpen && !upscaleOpen) return
+    if (!rateOpen && !upscaleOpen && !skipOpen) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         setRateOpen(false)
         setUpscaleOpen(false)
+        setSkipOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [rateOpen, upscaleOpen])
+  }, [rateOpen, upscaleOpen, skipOpen])
 
   const applyRate = (r: number): void => {
     if (art) art.playbackRate = r
@@ -352,8 +540,24 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <Icon name="next" size={19} strokeWidth={1.9} />
         </button>
 
-        {/* 快进 80 秒：掐片头片尾用，一次跳一段 */}
-        <button type="button" className="pb-btn pb-fwd80" onClick={() => skip(80)} {...tip('快进 80 秒')}>
+        {/* 快进 80 秒：掐片头片尾用，一次跳一段；右键可记住本剧的片头/片尾跳过点 */}
+        <button
+          type="button"
+          className={`pb-btn pb-fwd80${typeof titleMem.intro === 'number' || typeof titleMem.outro === 'number' ? ' has-skip' : ''}`}
+          onClick={() => skip(80)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            setRateOpen(false)
+            setUpscaleOpen(false)
+            setSkipOpen((v) => !v)
+          }}
+          {...tip(
+            typeof titleMem.intro === 'number' || typeof titleMem.outro === 'number'
+              ? `快进 80 秒（右键改片头/片尾跳过点：${typeof titleMem.intro === 'number' ? fmtTime(titleMem.intro) : '未设'} / ${typeof titleMem.outro === 'number' ? fmtTime(titleMem.outro) : '未设'}）`
+              : '快进 80 秒（右键设置片头/片尾跳过点）'
+          )}
+        >
           <Glyph name="fwd80" size={22} weight={1.6} />
         </button>
 
@@ -637,6 +841,35 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                 {fmtRate(r)}
               </button>
             ))}
+          </div>
+        </>
+      ) : null}
+
+      {skipNote ? <div className="pb-skip-note">{skipNote}</div> : null}
+
+      {/* 右键快进 80 秒按钮：设置本剧片头片尾跳过点（跨集沿用） */}
+      {skipOpen ? (
+        <>
+          <div className="rate-mask" onMouseDown={() => setSkipOpen(false)} />
+          <div className="rate-menu skip-menu" onMouseDown={stop} onClick={stop} onContextMenu={stop}>
+            <div className="skip-menu-title">片头 / 片尾跳过点 · 当前 {fmtTime(time)}</div>
+            <button type="button" className="skip-item" onClick={() => setSkipPoint('intro')}>
+              把当前时间设为片头结束点
+            </button>
+            {typeof titleMem.intro === 'number' ? (
+              <button type="button" className="skip-item muted" onClick={() => setSkipPoint('clearIntro')}>
+                清除片头跳过点（{fmtTime(titleMem.intro)}）
+              </button>
+            ) : null}
+            <button type="button" className="skip-item" onClick={() => setSkipPoint('outro')}>
+              把当前时间设为片尾开始点
+            </button>
+            {typeof titleMem.outro === 'number' ? (
+              <button type="button" className="skip-item muted" onClick={() => setSkipPoint('clearOutro')}>
+                清除片尾跳过点（{fmtTime(titleMem.outro)}）
+              </button>
+            ) : null}
+            <div className="skip-menu-hint">记住后本剧每集自动沿用；音量也会按剧单独记住</div>
           </div>
         </>
       ) : null}

@@ -178,28 +178,32 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
    * 所以全链失败后再给三轮机会：20 秒冷却一次，窗口重新可见也立刻试一次。
    */
   const heals = useRef(0)
+  /** 手动/自动复活：把整条取图链从头再走一遍 */
+  const revive = useCallback((): void => {
+    askedAlt.current = false
+    retryRef.current = 0
+    setAlts([])
+    setIdx(0)
+    setBroken(false)
+  }, [])
+
   useEffect(() => {
     if (!broken || heals.current >= 3) return
-    const revive = (): void => {
+    const autoRevive = (): void => {
       if (heals.current >= 3) return
       heals.current += 1
-      askedAlt.current = false
-      retryRef.current = 0
-      setAlts([])
-      setIdx(0)
-      setRetry(0)
-      setBroken(false)
+      revive()
     }
-    const t = window.setTimeout(revive, 20_000)
+    const t = window.setTimeout(autoRevive, 20_000)
     const onShow = (): void => {
-      if (document.visibilityState === 'visible') revive()
+      if (document.visibilityState === 'visible') autoRevive()
     }
     document.addEventListener('visibilitychange', onShow)
     return () => {
       window.clearTimeout(t)
       document.removeEventListener('visibilitychange', onShow)
     }
-  }, [broken])
+  }, [broken, revive])
 
   const show = !broken && Boolean(finalSrc)
   // 重试时给 URL 挂个小尾巴：换一次浏览器缓存键，免得又拿到刚才那个 404
@@ -220,6 +224,21 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
     <div className={`poster${className ? ` ${className}` : ''}`} ref={box}>
       {/* 占位常驻在最底层：图没到位时它顶着，图淡入后自然盖住 */}
       <span className="poster-ph">{name.slice(0, 1)}</span>
+      {broken ? (
+        <button
+          type="button"
+          className="poster-retry"
+          title="封面加载失败，点一下重新加载"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            heals.current = 0
+            revive()
+          }}
+        >
+          点击重试
+        </button>
+      ) : null}
       {show && near ? (
         <img
           key={retry}

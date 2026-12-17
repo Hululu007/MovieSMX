@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { DlState, DlTask, FfState } from '@shared/types'
+import type { DlDiskInfo, DlState, DlTask, FfState } from '@shared/types'
 import { Icon } from '@/components/Icon'
 
 /*
@@ -56,6 +56,7 @@ export function Downloads(): JSX.Element {
   const [state, setState] = useState<DlState>({ dir: '', tasks: [] })
   const [ff, setFf] = useState<FfState>({ installed: false })
   const [ffBusy, setFfBusy] = useState(false)
+  const [disk, setDisk] = useState<DlDiskInfo | null>(null)
   const [err, setErr] = useState('')
   /** 只看已完成：当离线片库用 */
   const [offlineOnly, setOfflineOnly] = useState(false)
@@ -104,6 +105,23 @@ export function Downloads(): JSX.Element {
   }, [state.tasks])
 
   const activeCount = state.tasks.filter((t) => t.status === 'run' || t.status === 'wait').length
+  const totalSpeed = state.tasks.reduce((n, t) => n + (t.status === 'run' ? t.speed || 0 : 0), 0)
+
+  // 下载目录所在磁盘剩余空间：进页面查一次，下到一半也会定时更新
+  useEffect(() => {
+    let live = true
+    const load = (): void => {
+      window.api.dl.disk().then((d) => {
+        if (live) setDisk(d)
+      })
+    }
+    load()
+    const timer = window.setInterval(load, 15000)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+    }
+  }, [state.dir])
 
   const installFf = async (): Promise<void> => {
     setErr('')
@@ -153,6 +171,20 @@ export function Downloads(): JSX.Element {
             </button>
           ) : null}
           {activeCount > 0 ? <span className="dl-badge-run">{activeCount} 个在队列里</span> : null}
+          {totalSpeed > 0 ? (
+            <span className="dl-badge-speed" title="当前所有下载任务合计速度">
+              总速度 · {fmtSpeed(totalSpeed)}
+            </span>
+          ) : null}
+          {disk?.ok ? (
+            <span
+              className={`dl-badge-disk${disk.free < 1024 * 1024 * 1024 ? ' is-low' : ''}`}
+              title={`下载目录所在磁盘：剩余 ${fmtSize(disk.free)} / 共 ${fmtSize(disk.total)}`}
+            >
+              磁盘剩余 {fmtSize(disk.free)}
+              {disk.free < 1024 * 1024 * 1024 ? '（空间偏低）' : ''}
+            </span>
+          ) : null}
           <button type="button" className="dl-act" onClick={() => void pickDir()}>
             改目录
           </button>

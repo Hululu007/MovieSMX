@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -25,7 +25,7 @@ import type {
   VodBundle,
   VodDetail
 } from '@shared/types'
-import { detailSite, listClasses, listSite, searchSite, fetchText } from './cms'
+import { detailSite, listClasses, listSite, searchSite, fetchText, normalizePicUrl } from './cms'
 import { isAdult } from '@shared/adult'
 import { curatedOf, CURATED, curatedRank } from '@shared/curated'
 import type { CuratedCat } from '@shared/curated'
@@ -34,6 +34,7 @@ import { PRESET_LIVE, PRESET_SITES } from './preset'
 import { JsonFile, dataDir } from './store'
 import { followHasUpdate, parseEpisodeCount } from '@shared/follow'
 import { metaBackdrop } from './meta'
+import { externalBackdrop } from './backdrop'
 
 /* ------------------------------------------------------------------ 存储 */
 
@@ -53,9 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   bgColor: '#000000',
   bgImage: 'aurora',
   bgOn: true,
-  bgBlur: 0,
-  bgStrength: 100,
-  bgBrightness: 50,
+  bgBlur: 7,  bgStrength: 100,  bgBrightness: 26,
   bgContrast: 0,
   textBrightness: 50,
   upscale: 'off',
@@ -81,6 +80,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   syncMins: 10,
   followNotify: true,
   followMins: 30,
+  followSyncUrl: '',
+  followSyncCode: '',
+  followSyncOn: true,
   ambient: 1,
   glass: true,
   homeSub: '挑一部片，或者按口碑先看排在前面的那些',
@@ -95,6 +97,7 @@ const settingsStore = new JsonFile<AppSettings>('settings.json', DEFAULT_SETTING
 const subStore = new JsonFile<Subscription[]>('subs.json', [])
 const libStore = new JsonFile<Library>('library.json', { history: [], favorites: [] })
 const followStore = new JsonFile<FollowItem[]>('follows.json', [])
+const followTombStore = new JsonFile<Record<string, number>>('follow-tombs.json', {})
 
 interface PrivacyStore {
   salt?: string
@@ -889,6 +892,177 @@ let todayInflight: Promise<TodayState | null> | null = null
 const todayStillRunning = new Set<string>()
 const todayStillTries = new Map<string, number>()
 
+/* ---------------- Hero 推荐反馈：不感兴趣 / 换一批 / 换一张剧照 ---------------- */
+
+const HERO_FEEDBACK_DISK = 'hero-feedback.json'
+/** 用户点过「不感兴趣」的片名 key → 时间戳（30 天内不再推） */
+let heroDismissed: Record<string, number> | null = null
+/** 本次运行内「换一批」临时排除的片名，避免刚换完又原样回来 */
+const heroShifted = new Set<string>()
+const heroSalt = new Map<string, number>()
+
+function loadHeroDismissed(): Record<string, number> {
+  if (heroDismissed) return heroDismissed
+  try {
+    const raw = readFileSync(join(dataDir(), HERO_FEEDBACK_DISK), 'utf8')
+    const obj = JSON.parse(raw) as Record<string, number>
+    heroDismissed = obj && typeof obj === 'object' ? obj : {}
+  } catch {
+    heroDismissed = {}
+  }
+  return heroDismissed
+}
+
+function saveHeroDismissed(): void {
+  try {
+    writeFileSync(join(dataDir(), HERO_FEEDBACK_DISK), JSON.stringify(loadHeroDismissed()), 'utf8')
+  } catch {
+    /* ignore */
+  }
+}
+
+function isHeroBanned(name: string): boolean {
+  const k = nameKey(name)
+  if (!k) return false
+  if (heroShifted.has(k)) return true
+  const d = loadHeroDismissed()
+  const t = d[k]
+  if (!t) return false
+  // 超过 30 天自动解禁，别让名单越积越长
+  if (Date.now() - t > 30 * 86400_000) {
+    delete d[k]
+    saveHeroDismissed()
+    return false
+  }
+  return true
+}
+
+/** 点「不感兴趣」：记住片名，并立刻从今日精选和分类 Hero 当前列表里拿掉 */
+export function heroDismiss(name: string): boolean {
+  const k = nameKey(name)
+  if (!k) return false
+  const d = loadHeroDismissed()
+  d[k] = Date.now()
+  saveHeroDismissed()
+  const prune = (state: TodayState | null): TodayState | null => {
+    if (!state) return state
+    const items = state.items.filter((it) => nameKey(it.vod.name) !== k)
+    if (items.length === state.items.length) return state
+    state.items = items
+    state.at = Date.now()
+    return state
+  }
+  if (prune(todayMemo) && todayMemo) writeTodayDisk(todayMemo)
+  for (const [ck, st] of catHeroMemo) {
+    if (prune(st)) writeCatHeroDisk(ck, st)
+  }
+  return true
+}
+
+/** 换一批：把当前这批暂时排除，换一组种子重新挑，不等同于永久「不感兴趣」 */
+export async function heroRefresh(cat?: string): Promise<TodayPicks | null> {
+  const date = todayDateKey()
+  if (cat && Object.prototype.hasOwnProperty.call(CATEGORY_THEMES, cat)) {
+    const key = cat as HeroCat
+    const ck = `${date}:${key}`
+    const cur = catHeroMemo.get(ck) ?? readCatHeroDisk()[ck] ?? null
+    cur?.items.forEach((it) => heroShifted.add(nameKey(it.vod.name)))
+    heroSalt.set(`cat:${key}`, (heroSalt.get(`cat:${key}`) ?? 0) + 1)
+    catHeroMemo.delete(ck)
+    catHeroInflight.delete(ck)
+    try {
+      const all = readCatHeroDisk()
+      delete all[ck]
+      writeFileSync(join(dataDir(), CAT_HERO_DISK), JSON.stringify(all), 'utf8')
+    } catch {
+      /* ignore */
+    }
+    return categoryHero(key)
+  }
+  todayMemo?.items.forEach((it) => heroShifted.add(nameKey(it.vod.name)))
+  heroSalt.set('today', (heroSalt.get('today') ?? 0) + 1)
+  todayMemo = null
+  todayInflight = null
+  try {
+    rmSync(join(dataDir(), TODAY_DISK), { force: true })
+  } catch {
+    /* ignore */
+  }
+  return todayPicks()
+}
+
+/** 给当前 Hero 主片重新找一次横版剧照（换一张图）；找到会写回缓存 */
+export async function heroStillRetry(
+  name: string,
+  year = '',
+  sub = ''
+): Promise<{ ok: boolean; url?: string; source?: string }> {
+  void sub
+  const nk = nameKey(name)
+  if (!nk) return { ok: false }
+  const states: { state: TodayState; persist: () => void }[] = []
+  if (todayMemo) states.push({ state: todayMemo, persist: () => writeTodayDisk(todayMemo as TodayState) })
+  for (const [ck, st] of catHeroMemo) {
+    states.push({ state: st, persist: () => writeCatHeroDisk(ck, st) })
+  }
+  // 还没进 memo 的也翻一下磁盘缓存，保证分类页刚打开时也能换
+  for (const [ck, st] of Object.entries(readCatHeroDisk())) {
+    if (!catHeroMemo.has(ck)) states.push({ state: st, persist: () => writeCatHeroDisk(ck, st) })
+  }
+  let target: TodayPick | undefined
+  let persist: (() => void) | undefined
+  for (const s of states) {
+    const hit = s.state.items.find((it) => nameKey(it.vod.name) === nk)
+    if (hit) {
+      target = hit
+      persist = s.persist
+      break
+    }
+  }
+  if (!target) return { ok: false }
+
+  const vod = target.vod
+  const y = year || vod.year || ''
+  const prev = target.still
+  // 1) 豆瓣横图里尽量避开当前这张
+  try {
+    const got = await metaBackdrop(vod.name, y)
+    if (got?.still && got.still !== prev) {
+      target.still = got.still
+      target.stillReferer = 'https://movie.douban.com/'
+      target.stillSource = 'douban'
+      persist?.()
+      return { ok: true, url: target.still, source: 'douban' }
+    }
+  } catch {
+    /* 豆瓣冷却时继续走别的线路 */
+  }
+  // 2) 采集站横图
+  const siteStill = await siteBackdropFor(vod)
+  if (siteStill && siteStill !== prev) {
+    target.still = siteStill
+    target.stillReferer = undefined
+    target.stillSource = 'site'
+    persist?.()
+    return { ok: true, url: target.still, source: 'site' }
+  }
+  // 3) TMDB / AniList
+  try {
+    const isAnime = /动画|动漫|番剧|卡通/.test(vod.typeName ?? '')
+    const ext = await externalBackdrop(vod, { tmdbKey: getSettings().tmdbApiKey, preferAnime: isAnime })
+    if (ext?.still) {
+      target.still = ext.still
+      target.stillReferer = undefined
+      target.stillSource = ext.source
+      persist?.()
+      return { ok: true, url: ext.still, source: ext.source }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { ok: false }
+}
+
 function todayDateKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
@@ -955,12 +1129,38 @@ function todayResult(state: TodayState): TodayPicks {
   }
 }
 
-/** 后台补齐横版剧照；同一批片单一轮只跑一次，单部最多试 5 次，拿不到就用海报兜底 */
+/** 采集站自己的横图：先看搜索/列表结果里带的，没带再补拉一次详情接口 */
+function siteLandscapeOf(v: Partial<Vod> | null | undefined): string {
+  return normalizePicUrl(v?.picSlide) || normalizePicUrl(v?.picThumb) || ''
+}
+
+async function siteBackdropFor(vod: Vod): Promise<string | null> {
+  const direct = siteLandscapeOf(vod)
+  if (direct) return direct
+  try {
+    const d = await detail(vod.siteId, vod.vodId)
+    const got = siteLandscapeOf(d)
+    if (!got) return null
+    const slide = normalizePicUrl(d?.picSlide)
+    const thumb = normalizePicUrl(d?.picThumb)
+    if (slide) vod.picSlide = slide
+    if (thumb) vod.picThumb = thumb
+    return got
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 后台补齐横版剧照，按稳定性分层兜底：
+ * 豆瓣横图 → 采集站 vod_pic_slide / vod_pic_thumb → TMDB（填了 Key）→ AniList（动漫）→ 前端海报模糊
+ */
 function ensureStateStills(
   state: TodayState,
   jobKey: string,
   triesKey: string,
-  onDone: () => void
+  onDone: () => void,
+  preferAnime = false
 ): Promise<void> | null {
   if (state.date !== todayDateKey()) return null
   const itemTriesKey = (it: TodayPick): string => `${triesKey}|${it.vod.name}#${it.vod.year ?? ''}`
@@ -972,20 +1172,51 @@ function ensureStateStills(
   })
   if (!pending.length || todayStillRunning.has(jobKey)) return null
   todayStillRunning.add(jobKey)
+  const tmdbKey = getSettings().tmdbApiKey
   const job = (async (): Promise<void> => {
     await Promise.all(
       pending.map(async (it) => {
         const k = itemTriesKey(it)
         todayStillTries.set(k, (todayStillTries.get(k) ?? 0) + 1)
+
+        // 1) 豆瓣高清横版剧照
         try {
           const got = await metaBackdrop(it.vod.name, it.vod.year ?? '')
-          if (!got) return
-          it.doubanId = got.id
-          if (got.rating > 0) it.rating = got.rating
-          if (got.genres?.length) it.genres = got.genres
-          if (got.still) it.still = got.still
+          if (got) {
+            it.doubanId = got.id
+            if (got.rating > 0) it.rating = got.rating
+            if (got.genres?.length) it.genres = got.genres
+            if (got.still) {
+              it.still = got.still
+              it.stillReferer = 'https://movie.douban.com/'
+              it.stillSource = 'douban'
+              return
+            }
+          }
         } catch {
-          /* 单部失败不影响其它片 */
+          /* 豆瓣不可用时继续走下面的兜底 */
+        }
+
+        // 2) 采集站自带的横图字段：同源直取，不额外触发豆瓣风控
+        const siteStill = await siteBackdropFor(it.vod)
+        if (siteStill) {
+          it.still = siteStill
+          it.stillReferer = undefined
+          it.stillSource = 'site'
+          return
+        }
+
+        // 3) TMDB / AniList 外部兜底（动漫分类优先 AniList，无需 Key）
+        try {
+          const isAnime = preferAnime || /动画|动漫|番剧|卡通/.test(it.vod.typeName ?? '')
+          const ext = await externalBackdrop(it.vod, { tmdbKey, preferAnime: isAnime })
+          if (ext) {
+            it.still = ext.still
+            it.stillReferer = undefined
+            it.stillSource = ext.source
+          }
+        } catch {
+          /* 外部源失败就留给海报模糊兜底 */
         }
       })
     )
@@ -1010,7 +1241,7 @@ async function buildTodayPicks(date: string): Promise<TodayState | null> {
   if (!sites.length) return null
   const themeIndex = ((todayDayNumber(date) % TODAY_THEMES.length) + TODAY_THEMES.length) % TODAY_THEMES.length
   const theme = TODAY_THEMES[themeIndex]
-  const seed = todaySeed(date)
+  const seed = todaySeed(date) + (heroSalt.get('today') ?? 0) * 7919
   const picked: TodayPick[] = []
   const taken = new Set<string>()
   const dead = new Set<string>()
@@ -1018,7 +1249,7 @@ async function buildTodayPicks(date: string): Promise<TodayState | null> {
 
   const pickOne = async (name: string): Promise<void> => {
     const nkWant = nameKey(name)
-    if (!nkWant || taken.has(nkWant) || tried.has(nkWant)) return
+    if (!nkWant || taken.has(nkWant) || tried.has(nkWant) || isHeroBanned(name)) return
     tried.add(nkWant)
     for (const site of sites) {
       if (dead.has(site.id)) continue
@@ -1051,7 +1282,7 @@ async function buildTodayPicks(date: string): Promise<TodayState | null> {
     dead.clear()
     const fallback = shuffled(CURATED, seed * 13 + 7)
       .map((it) => it.name)
-      .filter((n) => !taken.has(nameKey(n)) && !tried.has(nameKey(n)))
+      .filter((n) => !taken.has(nameKey(n)) && !tried.has(nameKey(n)) && !isHeroBanned(n))
       .slice(0, 28)
     await runBatch(fallback, 8)
   }
@@ -1175,13 +1406,19 @@ function writeCatHeroDisk(key: string, state: TodayState): void {
 
 function ensureCatHeroStills(cat: HeroCat, state: TodayState): Promise<void> | null {
   const cacheKey = `${state.date}:${cat}`
-  return ensureStateStills(state, `cat:${cacheKey}`, cacheKey, () => {
-    const cur = catHeroMemo.get(cacheKey)
-    if (cur) {
-      cur.at = Date.now()
-      writeCatHeroDisk(cacheKey, cur)
-    }
-  })
+  return ensureStateStills(
+    state,
+    `cat:${cacheKey}`,
+    cacheKey,
+    () => {
+      const cur = catHeroMemo.get(cacheKey)
+      if (cur) {
+        cur.at = Date.now()
+        writeCatHeroDisk(cacheKey, cur)
+      }
+    },
+    cat === 'anime'
+  )
 }
 
 async function buildCategoryHero(cat: HeroCat, date: string): Promise<TodayState | null> {
@@ -1189,8 +1426,9 @@ async function buildCategoryHero(cat: HeroCat, date: string): Promise<TodayState
   if (!sites.length) return null
   const source = curatedOf(cat).map((it) => it.name)
   if (!source.length) return null
-  const seed = todaySeed(`${date}:${cat}`)
-  const names = shuffled(source, seed)
+  const seed = todaySeed(`${date}:${cat}`) + (heroSalt.get(`cat:${cat}`) ?? 0) * 7919
+  const names = shuffled(source, seed).filter((n) => !isHeroBanned(n))
+  if (!names.length) return null
   const picked: TodayPick[] = []
   const taken = new Set<string>()
   const dead = new Set<string>()
@@ -1198,7 +1436,7 @@ async function buildCategoryHero(cat: HeroCat, date: string): Promise<TodayState
 
   const pickOne = async (name: string): Promise<void> => {
     const nkWant = nameKey(name)
-    if (!nkWant || taken.has(nkWant) || tried.has(nkWant)) return
+    if (!nkWant || taken.has(nkWant) || tried.has(nkWant) || isHeroBanned(name)) return
     tried.add(nkWant)
     for (const site of sites) {
       if (dead.has(site.id)) continue
@@ -1601,6 +1839,34 @@ function historySeen(siteId: string, vodId: string): number {
   return seen
 }
 
+/** 追剧记录在同步里的唯一键：站点 + 影片 ID */
+export function followKeyOf(siteId: string, vodId: string): string {
+  return `${siteId}|${vodId}`
+}
+
+/** 给同步模块用的原始列表（不做隐藏订阅过滤）和删除墓碑 */
+export function getFollowsRaw(): FollowItem[] {
+  return followStore.get().map((f) => ({ ...f }))
+}
+
+export function getFollowTombs(): Record<string, number> {
+  return { ...followTombStore.get() }
+}
+
+/** 应用合并后的追剧记录与墓碑；由同步模块调用，不触发循环同步 */
+export function applyFollowSyncState(items: FollowItem[], tombs: Record<string, number>): void {
+  const now = Date.now()
+  const ttl = 90 * 24 * 60 * 60 * 1000
+  const nextTombs: Record<string, number> = {}
+  for (const [k, v] of Object.entries(tombs || {})) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > now - ttl) nextTombs[k] = v
+  }
+  const nextItems = (Array.isArray(items) ? items : []).filter((f) => f && f.siteId && f.vodId && f.name)
+  followTombStore.set(nextTombs)
+  followStore.set(nextItems)
+  pushFollows()
+}
+
 export function listFollows(): FollowItem[] {
   const hiddenIds = hiddenOnlySiteIds()
   return followStore
@@ -1622,6 +1888,13 @@ export function addFollow(input: FollowInput): FollowItem[] {
   const lineEpisodes = Math.max(0, Number(input.latestEpisodes) || 0)
   const latest = Math.max(lineEpisodes, parseEpisodeCount(input.remarks))
   const seen = historySeen(siteId, vodId)
+  const fk = followKeyOf(siteId, vodId)
+  followTombStore.update((t) => {
+    if (!(fk in t)) return t
+    const next = { ...t }
+    delete next[fk]
+    return next
+  })
   followStore.update((list) => {
     const old = list.find((f) => f.siteId === siteId && f.vodId === vodId)
     if (old) {
@@ -1637,7 +1910,8 @@ export function addFollow(input: FollowInput): FollowItem[] {
               remarks: input.remarks || f.remarks,
               lineIndex: Number.isFinite(Number(input.lineIndex)) ? Number(input.lineIndex) : f.lineIndex,
               lineEpisodes: lineEpisodes || f.lineEpisodes,
-              latestEpisodes: Math.max(f.latestEpisodes || 0, latest)
+              latestEpisodes: Math.max(f.latestEpisodes || 0, latest),
+              updatedAt: now
             }
           : f
       )
@@ -1668,6 +1942,9 @@ export function addFollow(input: FollowInput): FollowItem[] {
 }
 
 export function removeFollow(siteId: string, vodId: string): FollowItem[] {
+  const now = Date.now()
+  const fk = followKeyOf(siteId, vodId)
+  followTombStore.update((t) => ({ ...t, [fk]: now }))
   followStore.update((list) => list.filter((f) => !(f.siteId === siteId && f.vodId === vodId)))
   pushFollows()
   return listFollows()

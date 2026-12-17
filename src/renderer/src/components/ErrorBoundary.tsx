@@ -27,6 +27,13 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(err: Error, info: ErrorInfo): void {
     // 留在控制台里，报障时能直接看到哪一行
     console.error('[页面出错]', err, info.componentStack)
+    // 同时记进本地崩溃日志，用户可在设置页一键导出
+    try {
+      const detail = `${err.name}: ${err.message}\n${err.stack ?? ''}\n组件栈:\n${info.componentStack ?? ''}`
+      void window.api.crashReport('renderer-error', detail)
+    } catch {
+      /* 日志失败不影响页面兜底 */
+    }
   }
 
   componentDidUpdate(prev: Props): void {
@@ -53,6 +60,14 @@ export class ErrorBoundary extends Component<Props, State> {
           </button>
           <button type="button" className="btn" onClick={() => this.setState({ err: null })}>
             就地重试
+          </button>
+          <button
+            type="button"
+            className="btn"
+            title="把本地崩溃日志导出成文件，方便发给作者排查"
+            onClick={() => void window.api.crashExport()}
+          >
+            导出崩溃日志
           </button>
         </div>
       </div>
