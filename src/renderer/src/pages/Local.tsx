@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
-import type { LocalFolder, LocalVideo } from '@shared/types'
+import type { LocalFolder, LocalVideo, UpscaleTier } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime } from '@/lib/format'
+import { useAnime4kUpscale } from '@/lib/anime4k/useUpscale'
+import { useAiUpscale } from '@/lib/anime4k/useAiUpscale'
+import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
+import { updateSettings, useStore } from '@/store'
 
 /** 最近播过的本地文件：只在渲染层存，跟着软件走、不上云 */
 interface Recent {
@@ -60,6 +64,7 @@ function sizeText(n: number): string {
 export function Local(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
+  const settings = useStore((s) => s.settings)
   const paramPath = useMemo(() => {
     const raw = new URLSearchParams(location.search).get('p') ?? ''
     return raw
@@ -154,12 +159,12 @@ export function Local(): JSX.Element {
       if (lastX < 0) return false
       const el = document.elementFromPoint(lastX, lastY)
       return Boolean(
-        el?.closest('.pb-btn, .pb-prog, .player-bar, .local-top, .local-rail, .win-bar, .rate-menu')
+        el?.closest('.pb-btn, .pb-prog, .player-bar, .local-top, .local-rail, .win-bar, .rate-menu, .upscale-menu, .ai-up-overlay')
       )
     }
     const hide = (): void => {
       /* 倍速菜单挂在底栏里，底栏一收菜单就跟着废，开着就别收 */
-      if (document.querySelector('.player-bar.is-rate-open')) {
+      if (document.querySelector('.player-bar.is-menu-open')) {
         timer = window.setTimeout(hide, 800)
         return
       }
@@ -220,6 +225,7 @@ export function Local(): JSX.Element {
       pip: false,
       fullscreen: true,
       fullscreenWeb: false,
+      moreVideoAttr: { crossOrigin: 'anonymous' },
       setting: false,
       hotkey: true,
       playbackRate: true,
@@ -315,11 +321,21 @@ export function Local(): JSX.Element {
     navigate(`/local?p=${encodeURIComponent(p)}`)
   }
 
-  const flash = (msg: string): void => {
+  const flash = useCallback((msg: string): void => {
     setTip(msg)
     window.clearTimeout(tipTimer.current)
-    tipTimer.current = window.setTimeout(() => setTip(''), 2200)
-  }
+    tipTimer.current = window.setTimeout(() => setTip(''), 3200)
+  }, [])
+
+  /* 本地视频同样支持 4K 超分（和在线播放共用一套引擎与档位设置） */
+  const { busy: upscaleBusy, error: upscaleError } = useAnime4kUpscale(
+    art,
+    (settings.upscale ?? 'off') as UpscaleTier,
+    flash
+  )
+
+  /* 本地视频同样支持当前帧 AI 超分 */
+  const aiUpscale = useAiUpscale(art, flash)
 
   /* 每集看到哪（0~1）：直接用本地存的进度，切集时能看出哪几集看过 */
   const progressOf = (p: string): number => {
@@ -581,6 +597,12 @@ export function Local(): JSX.Element {
           if (f) pick(f.path)
         }}
         onOpenEp={() => setRail((v) => !v)}
+        upscale={(settings.upscale ?? 'off') as UpscaleTier}
+        upscaleBusy={upscaleBusy}
+        upscaleError={upscaleError}
+        onUpscale={(tier) => updateSettings({ upscale: tier })}
+        onAiUpscale={(model) => void aiUpscale.run(model)}
+        aiUpscaleBusy={aiUpscale.busy}
       />
 
       {rail && files.length ? (
@@ -746,6 +768,8 @@ export function Local(): JSX.Element {
       ) : null}
 
       {tip ? <div className="local-toast">{tip}</div> : null}
+
+      <AiUpscaleOverlay state={aiUpscale.state} onClose={aiUpscale.close} />
     </div>
   )
 }

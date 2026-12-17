@@ -20,6 +20,9 @@ import type {
   FollowInput,
   FollowItem,
   FfState,
+  AiUpscaleModel,
+  AiUpscaleProgress,
+  AiUpscaleResult,
   FilmMeta,
   HistoryGroup,
   HistoryItem,
@@ -225,6 +228,14 @@ declare global {
         install: () => Promise<FfState>
         remove: () => Promise<FfState>
         onProgress: (fn: (s: FfState) => void) => () => void
+      }
+      /** 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN，首次使用按需下载模型） */
+      upscaleAi: {
+        status: () => Promise<Record<AiUpscaleModel, boolean>>
+        run: (payload: { model: AiUpscaleModel; dataUrl: string }) => Promise<AiUpscaleResult>
+        openDir: () => Promise<{ ok: boolean; error?: string }>
+        reveal: (file: string) => Promise<boolean>
+        onProgress: (fn: (s: AiUpscaleProgress) => void) => () => void
       }
       /** AI 找片：配置 / 模型列表 / 一轮对话（BYOK 多模型） */
       ai: {

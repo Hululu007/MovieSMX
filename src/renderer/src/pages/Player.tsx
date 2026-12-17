@@ -9,6 +9,7 @@ import type {
   DanmakuSourceStat,
   PlayPayload,
   SiteHealthMap,
+  UpscaleTier,
   Vod
 } from '@shared/types'
 import { healthLabel, rankByHealth } from '@shared/health'
@@ -20,6 +21,9 @@ import { DlPickDialog } from '@/components/DlPickDialog'
 import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
+import { useAnime4kUpscale } from '@/lib/anime4k/useUpscale'
+import { useAiUpscale } from '@/lib/anime4k/useAiUpscale'
+import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
 import { recordHistory, updateSettings, useStore } from '@/store'
 
 /** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大），hlsLoader 直接读这个 */
@@ -297,6 +301,16 @@ export function Player(): JSX.Element {
     dlTipTimer.current = window.setTimeout(() => setDlTip(''), 4200)
   }, [])
 
+  /* 4K 超分：绑定当前 Artplayer 实例；切换档位复用同一个 WebGL 引擎和已编译的着色器 */
+  const { busy: upscaleBusy, error: upscaleError } = useAnime4kUpscale(
+    art,
+    (settings.upscale ?? 'off') as UpscaleTier,
+    showDlTip
+  )
+
+  /* 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）：暂停截帧 → 主进程推理 → 浮层预览 */
+  const aiUpscale = useAiUpscale(art, showDlTip)
+
   const startDownload = useCallback(
     async (eps: { name: string; url: string }[]): Promise<void> => {
       const list = eps.filter((e) => e && e.url)
@@ -484,14 +498,14 @@ export function Player(): JSX.Element {
          控制条正好盖在画面下缘，鼠标停在画面下部就会被当成「还在操作」而不收。 */
       return Boolean(
         el?.closest(
-          '.pb-btn, .pb-prog, .player-top, .win-bar, .rate-menu, .rate-item, .dmx-panel, .drawer, .ctx-menu'
+          '.pb-btn, .pb-prog, .player-top, .win-bar, .rate-menu, .rate-item, .upscale-menu, .dmx-panel, .drawer, .ctx-menu, .ai-up-overlay'
         )
       )
     }
     const hide = (): void => {
       /* 倍速菜单是挂底栏里的子节点，底栏一淡出菜单就跟着看不见、也点不动了。
          菜单开着就当还在操作，别收。 */
-      if (document.querySelector('.player-bar.is-rate-open')) {
+      if (document.querySelector('.player-bar.is-menu-open')) {
         timer = window.setTimeout(hide, 800)
         return
       }
@@ -1580,6 +1594,12 @@ export function Player(): JSX.Element {
         dlEp={episode?.name ?? ''}
         onOpenDl={() => setDlOpen((v) => !v)}
         onNotice={showDlTip}
+        upscale={(settings.upscale ?? 'off') as UpscaleTier}
+        upscaleBusy={upscaleBusy}
+        upscaleError={upscaleError}
+        onUpscale={(tier) => updateSettings({ upscale: tier })}
+        onAiUpscale={(model) => void aiUpscale.run(model)}
+        aiUpscaleBusy={aiUpscale.busy}
       />
 
       <div className="player-top">
@@ -2086,6 +2106,8 @@ export function Player(): JSX.Element {
       </aside>
 
       {drawer ? <div className="drawer-mask" onClick={() => setDrawer(false)} /> : null}
+
+      <AiUpscaleOverlay state={aiUpscale.state} onClose={aiUpscale.close} />
     </div>
   )
 }

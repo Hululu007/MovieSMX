@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
+import type { AiUpscaleModel, UpscaleTier } from '@shared/types'
 import { fmtTime } from '@/lib/format'
+import { UPSCALE_OPTIONS } from '@/lib/anime4k/options'
 import { DlControls } from './DlControls'
 import { Icon } from './Icon'
 
@@ -99,6 +101,14 @@ export interface PlayerBarProps {
   onOpenDl?: () => void
   /** 下载按钮切换状态时给用户一句话提示 */
   onNotice?: (text: string) => void
+  /** 4K 超分当前实时档位（关闭 / 性能 / 平衡 / 质量 / 真人 FSR1）；不传则不显示该按钮 */
+  upscale?: UpscaleTier
+  upscaleBusy?: boolean
+  upscaleError?: string
+  onUpscale?: (tier: UpscaleTier) => void
+  /** 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）入口；不传则不显示菜单里的 AI 区 */
+  onAiUpscale?: (model: AiUpscaleModel) => void
+  aiUpscaleBusy?: boolean
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -114,6 +124,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
   const [rate, setRate] = useState(1)
   const [rateOpen, setRateOpen] = useState(false)
+  const [upscaleOpen, setUpscaleOpen] = useState(false)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
 
@@ -240,13 +251,16 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   /* 菜单开着时 Esc 收掉 */
   useEffect(() => {
-    if (!rateOpen) return
+    if (!rateOpen && !upscaleOpen) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setRateOpen(false)
+      if (e.key === 'Escape') {
+        setRateOpen(false)
+        setUpscaleOpen(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [rateOpen])
+  }, [rateOpen, upscaleOpen])
 
   const applyRate = (r: number): void => {
     if (art) art.playbackRate = r
@@ -281,7 +295,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   return createPortal(
     <div
-      className={`player-bar${p.dock ? ' is-dock' : ''}${rateOpen ? ' is-rate-open' : ''}`}
+      className={`player-bar${p.dock ? ' is-dock' : ''}${rateOpen || upscaleOpen ? ' is-menu-open' : ''}`}
       data-dock={p.dock ? '1' : '0'}
       onPointerDown={stop}
       onClick={stop}
@@ -473,11 +487,101 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         <button
           type="button"
           className={`pb-btn pb-rate${rateOpen ? ' is-on' : ''}`}
-          onClick={() => setRateOpen((v) => !v)}
+          onClick={() => {
+            setUpscaleOpen(false)
+            setRateOpen((v) => !v)
+          }}
           {...tip('播放速度')}
         >
           {fmtRate(rate)}
         </button>
+
+        {p.onUpscale ? (
+          <div className="pb-upscale-wrap">
+            <button
+              type="button"
+              className={`pb-btn pb-upscale${(p.upscale ?? 'off') !== 'off' || upscaleOpen ? ' is-on' : ''}${p.upscaleBusy ? ' is-busy' : ''}`}
+              onClick={() => {
+                setRateOpen(false)
+                setUpscaleOpen((v) => !v)
+              }}
+              {...tip(`4K 超分：${UPSCALE_OPTIONS.find((o) => o.id === (p.upscale ?? 'off'))?.name ?? '关闭'}`)}
+            >
+              4K
+            </button>
+            {upscaleOpen ? (
+              <>
+                <div className="rate-mask" onMouseDown={() => setUpscaleOpen(false)} />
+                <div className="upscale-menu" onMouseDown={stop} onClick={stop} onContextMenu={stop}>
+                  <div className="upscale-head">4K 超分</div>
+                  {UPSCALE_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`upscale-item${(p.upscale ?? 'off') === o.id ? ' on' : ''}`}
+                      disabled={Boolean(p.upscaleBusy) && o.id !== 'off'}
+                      onClick={() => {
+                        p.onUpscale?.(o.id)
+                        setUpscaleOpen(false)
+                      }}
+                    >
+                      <span className="upscale-item-name">{o.name}</span>
+                      <span className="upscale-item-desc">{o.desc}</span>
+                    </button>
+                  ))}
+                  {p.onAiUpscale ? (
+                    <>
+                      <div className="upscale-sep" />
+                      <div className="upscale-sub">AI 超分 · 当前帧</div>
+                      <button
+                        type="button"
+                        className="upscale-ai-item"
+                        disabled={Boolean(p.aiUpscaleBusy)}
+                        onClick={() => {
+                          p.onAiUpscale?.('realcugan')
+                          setUpscaleOpen(false)
+                        }}
+                      >
+                        <span className="upscale-ai-top">
+                          <span>Real-CUGAN</span>
+                          <span className="upscale-ai-tag">动画</span>
+                        </span>
+                        <span className="upscale-item-desc">
+                          番剧 / 动画首选，线条更干净；首次使用自动下载模型
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="upscale-ai-item"
+                        disabled={Boolean(p.aiUpscaleBusy)}
+                        onClick={() => {
+                          p.onAiUpscale?.('realesrgan')
+                          setUpscaleOpen(false)
+                        }}
+                      >
+                        <span className="upscale-ai-top">
+                          <span>Real-ESRGAN</span>
+                          <span className="upscale-ai-tag">通用</span>
+                        </span>
+                        <span className="upscale-item-desc">
+                          真人 / 综合画面细节最丰富，速度较慢；首次使用自动下载模型
+                        </span>
+                      </button>
+                      <div className="upscale-ai-note">
+                        AI 超分只处理暂停后的当前一帧，输出 2 倍分辨率 PNG，不影响播放进度
+                      </div>
+                    </>
+                  ) : null}
+                  {p.upscaleBusy ? <div className="upscale-busy">正在准备该档位的画面效果…</div> : null}
+                  {p.upscaleError ? <div className="upscale-err">{p.upscaleError}</div> : null}
+                  <div className="upscale-foot">
+                    画质增强基于 Anime4K 与 AMD FSR 1（MIT 协议）
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* 下载挨着选集左侧，选集挨着全屏放最右边，中间是弹幕那几个 */}
         {p.onDownload ? (

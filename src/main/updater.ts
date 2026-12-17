@@ -104,7 +104,7 @@ async function getProxySession(): Promise<Electron.Session | null> {
  * 直连取；直连抛错、或者虽然连通但被 GitHub 挡回来（403 限流 / 5xx），
  * 都换代理再取一次。404 表示仓库确实没有 Release，不需要重试。
  */
-async function fetchWithFallback(url: string, init: RequestInit): Promise<Response> {
+export async function fetchWithFallback(url: string, init: RequestInit): Promise<Response> {
   let first: Response | null = null
   let firstErr: unknown = null
   try {

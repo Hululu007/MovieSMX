@@ -1647,7 +1647,7 @@ body.mx-idle .player-bar {
 
 /* 倍速菜单长在底栏里，底栏隐了菜单就成了一张看不见也点不动的图。
    菜单开着就让底栏留着，只收画面上别的。 */
-body.mx-idle .player-bar.is-rate-open {
+body.mx-idle .player-bar.is-menu-open {
   opacity: 1;
   pointer-events: auto;
 }
@@ -1822,7 +1822,7 @@ body.mx-menu .pb-btn[data-tip]::after {
   letter-spacing: 0.2px;
 }
 
-.player-bar.is-rate-open .pb-btn[data-tip]::after {
+.player-bar.is-menu-open .pb-btn[data-tip]::after {
   opacity: 0 !important;
   transition: none !important;
 }
@@ -1888,6 +1888,424 @@ body.mx-menu .pb-btn[data-tip]::after {
   content: '✓';
   font-size: 12px;
   opacity: 0.9;
+}
+
+/* ------------------------------------------------------------- 4K 超分（Anime4K） */
+.pb-upscale-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.pb-btn.pb-upscale {
+  min-width: 38px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-btn.pb-upscale.is-on {
+  color: #60a5fa;
+}
+
+.pb-btn.pb-upscale.is-busy {
+  animation: pb-upscale-pulse 1s ease-in-out infinite;
+}
+
+@keyframes pb-upscale-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.upscale-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 72;
+  width: 304px;
+  max-width: min(304px, calc(100vw - 16px));
+  max-height: min(78vh, 600px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(16, 18, 23, 0.97);
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+}
+
+.upscale-head {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #eef2f9;
+}
+
+.upscale-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.upscale-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.upscale-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.upscale-item.on {
+  background: var(--accent-dim);
+  color: #dbe9ff;
+}
+
+.upscale-item-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.upscale-item.on .upscale-item-name::after {
+  content: '✓';
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.upscale-item-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(233, 237, 245, 0.58);
+}
+
+.upscale-busy {
+  margin-top: 2px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(96, 165, 250, 0.12);
+  color: #9cc5ff;
+  font-size: 11.5px;
+}
+
+.upscale-err {
+  margin-top: 2px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.upscale-foot {
+  margin-top: 4px;
+  padding: 7px 8px 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(233, 237, 245, 0.45);
+}
+
+/* 4K 菜单里的 AI 超分区：和上面的实时档用细横线隔开 */
+.upscale-sep {
+  height: 1px;
+  margin: 5px 4px 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.upscale-sub {
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: rgba(233, 237, 245, 0.62);
+}
+
+.upscale-ai-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.upscale-ai-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.upscale-ai-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.upscale-ai-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.upscale-ai-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(96, 165, 250, 0.18);
+  color: #9cc5ff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.upscale-ai-note {
+  margin: 2px 4px 0;
+  padding: 5px 5px 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(233, 237, 245, 0.45);
+}
+
+/* 当前帧 AI 超分的全屏浮层 */
+.ai-up-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 6, 10, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.ai-up-card {
+  width: min(1080px, 92vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: #141922;
+  color: #eef2f9;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.ai-up-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.ai-up-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ai-up-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: rgba(233, 237, 245, 0.55);
+}
+
+.ai-up-x {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(233, 237, 245, 0.7);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ai-up-x:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.ai-up-busy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 8px 22px;
+}
+
+.ai-up-spin {
+  width: 34px;
+  height: 34px;
+  border: 3px solid rgba(96, 165, 250, 0.2);
+  border-top-color: #60a5fa;
+  border-radius: 50%;
+  animation: ai-up-spin 0.9s linear infinite;
+}
+
+@keyframes ai-up-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-up-msg {
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: #eef2f9;
+}
+
+.ai-up-bar {
+  width: min(360px, 78%);
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.ai-up-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+  transition: width 0.2s ease;
+}
+
+.ai-up-bar.is-indeterminate > span {
+  width: 38%;
+  animation: ai-up-indeterminate 1.3s ease-in-out infinite;
+}
+
+@keyframes ai-up-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.ai-up-hint {
+  max-width: 420px;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  color: rgba(233, 237, 245, 0.48);
+}
+
+.ai-up-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 8px 10px;
+}
+
+.ai-up-error .ai-up-msg {
+  color: #fca5a5;
+}
+
+.ai-up-result {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+
+.ai-up-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  flex: 1;
+  border-radius: 10px;
+  background: #0b0e14;
+  overflow: hidden;
+}
+
+.ai-up-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+}
+
+.ai-up-meta {
+  font-size: 11.5px;
+  text-align: center;
+  color: rgba(233, 237, 245, 0.58);
+}
+
+.ai-up-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ai-up-btn {
+  padding: 7px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e5e7eb;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ai-up-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ai-up-btn.primary {
+  border-color: transparent;
+  background: #3b82f6;
+  color: #fff;
+}
+
+.ai-up-btn.primary:hover {
+  background: #2f6fe0;
+}
+
+/* 4K 超分画面：盖在 <video> 上方、弹幕和底栏下方，不接任何鼠标事件 */
+.mx-a4k-canvas {
+  position: absolute;
+  z-index: 11;
+  display: block;
+  pointer-events: none;
+  background: #000;
 }
 
 /* 时间：12:34 / 1:52:10 */

@@ -449,6 +449,42 @@ export interface AppSettings {
   followMins?: number
   /** 底图关键色：black=深色罩 white=浅色罩，决定整体背景倾向（默认 black） */
   bgKey?: 'black' | 'white'
+  /** 播放页 4K 超分档位：off 关闭 / performance 性能 / balanced 平衡 / quality 质量 */
+  upscale?: UpscaleTier
+}
+
+/**
+ * 播放页 4K 超分档位：
+ *   off / performance / balanced / quality = Anime4K v4.0.1 多档实时着色器
+ *   fsr = AMD FidelityFX FSR 1（EASU 放大 + RCAS 锐化），轻量、对真人片源效果更自然
+ */
+export type UpscaleTier = 'off' | 'performance' | 'balanced' | 'quality' | 'fsr'
+
+/** 当前帧 AI 超分可选模型：Real-CUGAN 偏动画，Real-ESRGAN 偏通用 */
+export type AiUpscaleModel = 'realcugan' | 'realesrgan'
+
+/** 当前帧 AI 超分进度（主进程推给界面，用于显示下载模型或推理阶段） */
+export interface AiUpscaleProgress {
+  model: AiUpscaleModel
+  stage: 'downloading' | 'extracting' | 'processing' | 'done' | 'error'
+  /** 下载进度 0~100；推理阶段为负数不显示 */
+  percent?: number
+  text?: string
+}
+
+/** 当前帧 AI 超分结果 */
+export interface AiUpscaleResult {
+  ok: boolean
+  /** 输出 PNG 的绝对路径 */
+  path?: string
+  /** 给 <img> 直接用的 mxfile:// 地址 */
+  url?: string
+  width?: number
+  height?: number
+  /** 本次推理耗时（毫秒） */
+  ms?: number
+  /** 错误原因（ok=false 时） */
+  error?: string
 }
 
 /** 直播频道的一条线路（一个频道名下可以有多条地址） */
@@ -995,6 +1031,12 @@ export const IPC = {
   ffInstall: 'ff:install',
   ffRemove: 'ff:remove',
   ffEvent: 'ff:event',
+  /** 当前帧 AI 超分：执行 / 查工具状态 / 打开结果目录 / 进度推送 */
+  aiUpscaleRun: 'ai-upscale:run',
+  aiUpscaleStatus: 'ai-upscale:status',
+  aiUpscaleOpenDir: 'ai-upscale:open-dir',
+  aiUpscaleReveal: 'ai-upscale:reveal',
+  aiUpscaleEvent: 'ai-upscale:event',
   /** AI 搜剧：配置 / 模型列表 / 一轮对话 */
   aiConfig: 'ai:config',
   aiConfigSet: 'ai:config-set',

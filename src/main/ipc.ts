@@ -1,5 +1,5 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { IPC } from '@shared/types'
 import type {
   AiConfigPatch,
@@ -50,6 +50,7 @@ import {
   setDlDir
 } from './downloads'
 import { ffInstall, ffRemove, ffState } from './ffmpeg'
+import { aiUpscaleOutDir, aiUpscaleStatus, runAiUpscale } from './upscaleTools'
 import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
 import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
 import { browseNas, listNas, listSmbShares, removeNas, saveNas, testNas } from './nas'
@@ -422,6 +423,35 @@ export function registerIpc(win: BrowserWindow): void {
     }
   })
   ipcMain.handle(IPC.ffRemove, () => ffRemove())
+
+  // ---- 当前帧 AI 超分：按需下载 Real-CUGAN / Real-ESRGAN，执行后返回 PNG 路径与预览地址
+  ipcMain.handle(IPC.aiUpscaleStatus, () => aiUpscaleStatus())
+  ipcMain.handle(IPC.aiUpscaleRun, async (_e, payload: { model?: string; dataUrl?: string }) => {
+    const model = payload?.model === 'realesrgan' ? 'realesrgan' : 'realcugan'
+    return runAiUpscale(model, String(payload?.dataUrl ?? ''), (p) => {
+      if (!win.isDestroyed()) win.webContents.send(IPC.aiUpscaleEvent, p)
+    })
+  })
+  ipcMain.handle(IPC.aiUpscaleOpenDir, async () => {
+    try {
+      mkdirSync(aiUpscaleOutDir(), { recursive: true })
+    } catch {
+      /* ignore */
+    }
+    const err = await shell.openPath(aiUpscaleOutDir())
+    return { ok: !err, error: err || undefined }
+  })
+  ipcMain.handle(IPC.aiUpscaleReveal, (_e, file: string) => {
+    try {
+      if (file && existsSync(file)) {
+        shell.showItemInFolder(file)
+        return true
+      }
+    } catch {
+      /* ignore */
+    }
+    return false
+  })
   // 队列卡住（比如上次异常退出）时手动踢一脚
   ipcMain.handle(IPC.dlPump, () => {
     pump()

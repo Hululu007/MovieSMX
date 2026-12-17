@@ -50,14 +50,18 @@ const MIME: Record<string, string> = {
   '.mpeg': 'video/mpeg',
   '.rmvb': 'application/vnd.rn-realmedia-vbr',
   '.rm': 'application/vnd.rn-realmedia',
-  '.3gp': 'video/3gpp'
+  '.3gp': 'video/3gpp',
+  /** AI 超分结果图用 mxfile:// 直接预览 */
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg'
 }
 
 export function registerLocalScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: SCHEME,
-      privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true, stream: true }
+      privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true, stream: true, corsEnabled: true }
     }
   ])
 }
@@ -95,21 +99,29 @@ async function statWithTimeout(file: string, ms: number) {
   }
 }
 
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-allow-headers': 'Range',
+  'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges'
+} as const
+
 export function installLocalFiles(): void {
   protocol.handle(SCHEME, async (req) => {
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS })
     const file = pathOfRequest(req.url)
-    if (!file) return new Response('not found', { status: 404 })
+    if (!file) return new Response('not found', { status: 404, headers: CORS_HEADERS })
     let size = 0
     try {
       // 异步 stat：NAS/网络盘响应慢时不会把主进程卡住
       const st = await statWithTimeout(file, 15000)
-      if (!st.isFile()) return new Response('not a file', { status: 400 })
+      if (!st.isFile()) return new Response('not a file', { status: 400, headers: CORS_HEADERS })
       size = st.size
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
-      if (code === 'ENOENT' || code === 'ENOTDIR') return new Response('not found', { status: 404 })
-      if ((e as Error).message === 'stat timeout') return new Response('nas timeout', { status: 504 })
-      return new Response('read error', { status: 500 })
+      if (code === 'ENOENT' || code === 'ENOTDIR') return new Response('not found', { status: 404, headers: CORS_HEADERS })
+      if ((e as Error).message === 'stat timeout') return new Response('nas timeout', { status: 504, headers: CORS_HEADERS })
+      return new Response('read error', { status: 500, headers: CORS_HEADERS })
     }
     const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
     const range = (req.headers.get('range') || '').trim()
@@ -123,13 +135,14 @@ export function installLocalFiles(): void {
         end = size - 1
       }
       if (!Number.isFinite(start) || start >= size) {
-        return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } })
+        return new Response('', { status: 416, headers: { ...CORS_HEADERS, 'content-range': `bytes */${size}` } })
       }
       end = Math.min(Number.isFinite(end) ? end : size - 1, size - 1)
       const stream = Readable.toWeb(createReadStream(file, { start, end })) as unknown as ReadableStream
       return new Response(stream, {
         status: 206,
         headers: {
+          ...CORS_HEADERS,
           'content-type': type,
           'content-length': String(end - start + 1),
           'content-range': `bytes ${start}-${end}/${size}`,
@@ -142,6 +155,7 @@ export function installLocalFiles(): void {
     return new Response(stream, {
       status: 200,
       headers: {
+        ...CORS_HEADERS,
         'content-type': type,
         'content-length': String(size),
         'accept-ranges': 'bytes',

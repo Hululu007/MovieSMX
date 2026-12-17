@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   bgBrightness: 50,
   bgContrast: 0,
   textBrightness: 50,
+  upscale: 'off',
   homeLimit: 18,
   autoNext: true,
   danmaku: true,

@@ -198,6 +198,18 @@ const api = {
       return () => ipcRenderer.off(IPC.ffEvent, handler)
     }
   },
+  /** 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）：执行、查状态、打开输出目录、接收进度 */
+  upscaleAi: {
+    status: () => ipcRenderer.invoke(IPC.aiUpscaleStatus),
+    run: (payload: { model: string; dataUrl: string }) => ipcRenderer.invoke(IPC.aiUpscaleRun, payload),
+    openDir: () => ipcRenderer.invoke(IPC.aiUpscaleOpenDir),
+    reveal: (file: string) => ipcRenderer.invoke(IPC.aiUpscaleReveal, file),
+    onProgress: (fn: (s: unknown) => void) => {
+      const handler = (_e: unknown, s: unknown): void => fn(s)
+      ipcRenderer.on(IPC.aiUpscaleEvent, handler)
+      return () => ipcRenderer.off(IPC.aiUpscaleEvent, handler)
+    }
+  },
   /** AI 找片：key 在主进程，这里只负责转发（支持多套 BYOK 配置） */
   ai: {
     config: () => ipcRenderer.invoke(IPC.aiConfig),
