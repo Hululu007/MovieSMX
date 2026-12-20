@@ -1,25 +1,131 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /**
- * 数据目录：优先用程序旁边的 data\（便携，重装不丢），
- * 没有写权限时退回系统的用户数据目录。
+ * 数据目录统一放到系统用户数据目录（%APPDATA%\MovieSMX\data）：
+ * 安装目录会在卸载 / 覆盖升级时被 NSIS 清理，不能存用户数据。
+ * 首次启动时同步把旧版安装目录里的数据搬过来；开发态仍用源码目录下的 data。
  */
-export function dataDir(): string {
-  const exeDir = dirname(app.getPath('exe'))
-  const portable = join(exeDir, 'data')
-  if (!app.isPackaged) {
-    return join(app.getAppPath(), 'data')
-  }
+let cachedDataDir: string | null = null
+
+const SKIP_COPY = new Set(['covers', 'covers_bak', 'backups', 'profile'])
+
+function hasUserData(dir: string): boolean {
+  return (
+    existsSync(join(dir, 'subs.json')) ||
+    existsSync(join(dir, 'settings.json')) ||
+    existsSync(join(dir, 'library.json'))
+  )
+}
+
+function copyTree(src: string, dest: string, depth = 0): void {
+  if (depth > 6) return
+  let entries: import('node:fs').Dirent[]
   try {
-    mkdirSync(portable, { recursive: true })
-    const probe = join(portable, '.write-test')
-    writeFileSync(probe, '1')
-    return portable
+    entries = readdirSync(src, { withFileTypes: true })
   } catch {
-    return app.getPath('userData')
+    return
   }
+  mkdirSync(dest, { recursive: true })
+  for (const ent of entries) {
+    if (SKIP_COPY.has(ent.name)) continue
+    const from = join(src, ent.name)
+    const to = join(dest, ent.name)
+    if (ent.isDirectory()) {
+      if (ent.name === 'data' && depth === 0) continue
+      copyTree(from, to, depth + 1)
+    } else if (ent.isFile()) {
+      try {
+        // 目标已存在就不覆盖，避免把新版刚生成的配置改回旧版
+        if (existsSync(to)) continue
+        // 跳过明显是运行时缓存的文件，控制迁移耗时
+        if (/\.(log|broken-\d+)$/i.test(ent.name)) continue
+        if (statSync(from).size > 32 * 1024 * 1024) continue
+        copyFileSync(from, to)
+      } catch {
+        /* 单个文件失败不影响启动 */
+      }
+    }
+  }
+}
+
+/** 旧版把数据放在 exe 同级的 data；更老的回退路径则放在 %APPDATA%\MovieSMX 根下 */
+function migrateLegacyData(target: string): void {
+  if (hasUserData(target)) return
+  const appData = app.getPath('appData')
+  const exeData = join(dirname(app.getPath('exe')), 'data')
+  const legacyRoot = join(appData, 'MovieSMX')
+  const candidates: { dir: string; rootOnlyJson: boolean }[] = [
+    { dir: exeData, rootOnlyJson: false },
+    { dir: legacyRoot, rootOnlyJson: true }
+  ]
+  for (const cand of candidates) {
+    const { dir, rootOnlyJson } = cand
+    if (!dir || !existsSync(dir)) continue
+    if (dir.toLowerCase() === target.toLowerCase()) continue
+    if (rootOnlyJson) {
+      // userData 根目录混着 Chromium 缓存，只搬我们的配置和 presets
+      let names: string[] = []
+      try {
+        names = readdirSync(dir)
+      } catch {
+        continue
+      }
+      const picked = names.filter(
+        (n) =>
+          /\.(json|txt)$/i.test(n) &&
+          n !== 'Preferences' &&
+          n !== 'Local State' &&
+          n !== 'Secure Preferences' &&
+          !n.endsWith('.log')
+      )
+      if (!picked.length && !existsSync(join(dir, 'presets'))) continue
+      mkdirSync(target, { recursive: true })
+      for (const n of picked) {
+        const from = join(dir, n)
+        const to = join(target, n)
+        try {
+          if (!existsSync(to)) copyFileSync(from, to)
+        } catch {
+          /* ignore */
+        }
+      }
+      const presetSrc = join(dir, 'presets')
+      if (existsSync(presetSrc)) copyTree(presetSrc, join(target, 'presets'))
+      continue
+    }
+    // 安装目录 data：整目录搬（跳过封面缓存等大文件夹）
+    if (!hasUserData(dir) && !existsSync(join(dir, 'presets'))) continue
+    copyTree(dir, target)
+  }
+}
+
+export function dataDir(): string {
+  if (cachedDataDir) return cachedDataDir
+  if (!app.isPackaged) {
+    cachedDataDir = join(app.getAppPath(), 'data')
+    return cachedDataDir
+  }
+  // app.setPath('userData') 会把 userData 改到 data\profile，所以这里用 appData 拼固定路径
+  const target = join(app.getPath('appData'), 'MovieSMX', 'data')
+  try {
+    mkdirSync(target, { recursive: true })
+    migrateLegacyData(target)
+  } catch (err) {
+    console.error('[store] 迁移旧数据失败', err)
+  }
+  cachedDataDir = target
+  return cachedDataDir
 }
 
 /** 极简 JSON 存储：读一次放内存，改动后 300ms 合并写盘 */

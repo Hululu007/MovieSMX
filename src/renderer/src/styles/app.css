@@ -416,6 +416,7 @@ a {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
   height: 24px;
 }
 
@@ -3988,6 +3989,135 @@ body.mx-menu .pb-btn[data-tip]::after {
   line-height: 1.6;
 }
 
+/* 顶栏反馈弹窗 + 意见反馈表单 */
+.fb-dialog {
+  width: min(480px, 88vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-l);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.fb-dialog-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+}
+
+.fb-top-btn {
+  font-family: inherit;
+}
+
+.fb-kinds {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fb-kind {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fb-kind:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.fb-kind.active {
+  background: var(--accent-dim);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.fb-input,
+.fb-contact {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.fb-input {
+  padding: 10px 12px;
+  line-height: 1.65;
+  resize: vertical;
+  min-height: 118px;
+  max-height: 320px;
+}
+
+.fb-input:focus,
+.fb-contact:focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.fb-input::placeholder,
+.fb-contact::placeholder {
+  color: var(--text-3);
+}
+
+.fb-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fb-contact {
+  flex: 1;
+  padding: 8px 12px;
+}
+
+.fb-count {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.fb-note {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fb-error {
+  font-size: 12.5px;
+  color: var(--danger, #f87171);
+}
+
+.fb-done {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 /* 安卓端一行：左边名字，右边版本、体积、下载按钮 */
 .apk-row {
   align-items: center;
@@ -5337,6 +5467,29 @@ body.mx-menu .pb-btn[data-tip]::after {
   font-size: 13px;
 }
 
+.cat-empty-source {
+  max-width: 520px;
+  margin: 40px auto 0;
+  padding: 56px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.cat-empty-source .cat-empty-title {
+  color: var(--text-1);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cat-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 .cat-foot {
   display: flex;
   align-items: center;
@@ -6195,6 +6348,41 @@ body.mx-menu .pb-btn[data-tip]::after {
   font-size: 11px;
   color: var(--text-4);
   font-variant-numeric: tabular-nums;
+}
+
+.db-inlib {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #9be7c4;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.db-prog-bar {
+  display: block;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.db-prog-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #7be3b0);
+}
+
+.db-year.db-year-prog {
+  color: #9be7c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .db-skel .db-poster {
@@ -8795,6 +8983,38 @@ body.mx-idle .local-top {
   color: var(--text-2);
 }
 
+.detail-dbmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.detail-dbmark-label {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.detail-dbmark .seg button {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+
+.detail-dbmark-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.detail-dbmark-prog {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: #9be7c4;
+  font-variant-numeric: tabular-nums;
+}
+
 .detail-actions {
   gap: 10px;
   margin-top: 16px;
@@ -10230,10 +10450,32 @@ select:focus {
   display: block;
 }
 
-.today-mini-score {
+.today-mini-thumb::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52%;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.78) 100%);
+  pointer-events: none;
+}
+
+.today-mini-caption {
   position: absolute;
   left: 5px;
-  bottom: 5px;
+  right: 6px;
+  bottom: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.today-mini-score {
+  position: static;
+  flex: 0 0 auto;
   padding: 1px 5px;
   border-radius: 5px;
   font-size: 9.5px;
@@ -10247,12 +10489,28 @@ select:focus {
 }
 
 .today-mini-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
-  line-height: 1.3;
-  color: rgba(255, 255, 255, 0.9);
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.today-mini-sub {
+  margin-top: -2px;
+  width: 100%;
+  min-width: 0;
+  display: block;
+  font-size: 10px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .today-hero-progress {
@@ -10639,6 +10897,19 @@ select:focus {
   color: #86efac;
   background: rgba(74, 222, 128, 0.16);
   border-color: rgba(74, 222, 128, 0.5);
+}
+
+/* 意见反馈按钮：平时保持中性无色，不跟随版本号的绿色状态 */
+.ver-link.fb-top-btn {
+  color: var(--text-3);
+  background: var(--surface-soft);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.ver-link.fb-top-btn:hover {
+  color: var(--text-2);
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 /* 搜索框：底更透，边框线条和内部图标 / 快捷键文字更清楚 */
@@ -12546,6 +12817,7 @@ select:focus {
 .hdc-mini {
   flex: 0 0 104px;
   width: 104px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12584,11 +12856,36 @@ select:focus {
   white-space: normal;
   word-break: break-word;
   text-overflow: clip;
+  width: 100%;
+  min-width: 0;
   min-height: 31px;
   font-size: 12px;
   line-height: 1.3;
   color: rgba(255, 255, 255, 0.94);
   text-shadow: 0 1px 5px rgba(0, 0, 0, 0.9);
+}
+
+.hdc-mini-sub {
+  margin-top: -1px;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 10px;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.62);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+}
+
+.hdc-mini-sub > span {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hdc-rail-btn {

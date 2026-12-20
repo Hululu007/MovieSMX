@@ -5,6 +5,7 @@ import { Poster } from '@/components/Poster'
 import { CtxMenu } from '@/components/CtxMenu'
 import type { CtxItem } from '@/components/CtxMenu'
 import { loadLibrary, useStore } from '@/store'
+import { cardMeta } from '@/lib/cardMeta'
 
 export function Library(): JSX.Element {
   const favorites = useStore((s) => s.favorites)
@@ -51,14 +52,17 @@ export function Library(): JSX.Element {
                   vodId: f.vodId,
                   name: f.name,
                   pic: f.pic,
+                  year: f.year || '',
+                  area: f.area || '',
+                  typeName: f.typeName || '',
                   remarks: f.remarks
                 }}
               >
                 <div className="result-poster">
-                  <Poster src={f.pic} name={f.name} siteId={f.siteId} vodId={f.vodId} />
+                  <Poster src={f.pic} name={f.name} year={f.year} siteId={f.siteId} vodId={f.vodId} />
                 </div>
                 <div className="result-name">{f.name}</div>
-                <div className="result-sub">{f.remarks || f.siteName}</div>
+                <div className="result-sub">{cardMeta(f.remarks, f.year, f.siteName, f.area, f.typeName)}</div>
               </Link>
               <button
                 type="button"

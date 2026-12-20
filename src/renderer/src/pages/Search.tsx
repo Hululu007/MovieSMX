@@ -4,6 +4,7 @@ import type { NasSearchItem, VodBundle } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
 import { primeRatings } from '@/store'
+import { cardMeta } from '@/lib/cardMeta'
 import { NasPlayer } from './Nas'
 
 export function Search(): JSX.Element {
@@ -197,7 +198,7 @@ export function Search(): JSX.Element {
                 {bundle.name}
               </div>
               <div className="result-sub">
-                {bundle.remarks || bundle.year || first.typeName || first.siteName}
+                {cardMeta(bundle.remarks, bundle.year, first.typeName || first.siteName, first.area, first.typeName)}
               </div>
             </Link>
           )

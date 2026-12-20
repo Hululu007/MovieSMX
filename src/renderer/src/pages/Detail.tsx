@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { ActorInfo, AllLineItem, Credit, DoubanComment, FavoriteItem, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
+import type { ActorInfo, AllLineItem, Credit, DoubanComment, DoubanStatus, FavoriteItem, FilmMeta, PlayPayload, Vod, VodDetail } from '@shared/types'
 import { followHasUpdate, isFollowableType, latestEpisodeText } from '@shared/follow'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
 import { lineLabel, metaLine, tidyText } from '@/lib/format'
 import { imgCss, imgUrl } from '@/lib/img'
 import { addFollow, removeFollow, toast, toggleFavorite, useStore } from '@/store'
+
+const DB_MARK_OPTS: { key: DoubanStatus; label: string }[] = [
+  { key: 'doing', label: '在看' },
+  { key: 'mark', label: '想看' },
+  { key: 'done', label: '看过' }
+]
 
 function starsOf(rating: number): string {
   const full = Math.round(rating / 2)
@@ -110,6 +116,10 @@ export function Detail(): JSX.Element {
     subs.some((s) => s.hidden && s.sites?.some((x) => x.id === siteId)) &&
     !subs.some((s) => !s.hidden && s.enabled && s.sites?.some((x) => x.id === siteId && x.enabled))
   const [privFavs, setPrivFavs] = useState<FavoriteItem[]>([])
+  const [dbMark, setDbMark] = useState<DoubanStatus | 'none' | null>(null)
+  const [dbMarkBusy, setDbMarkBusy] = useState(false)
+  const [dbMarkNeedLogin, setDbMarkNeedLogin] = useState(false)
+  const [dbMarkErr, setDbMarkErr] = useState('')
 
   useEffect(() => {
     if (!hiddenSite) {
@@ -218,6 +228,105 @@ export function Detail(): JSX.Element {
     return null
   }, [history, siteId, vodId])
 
+  const savedPct =
+    saved && saved.duration > 0 && saved.position > 0
+      ? Math.min(100, Math.max(0, Math.round((saved.position / saved.duration) * 100)))
+      : 0
+  const savedEp = saved ? saved.epName || `第 ${saved.epIndex + 1} 集` : ''
+
+  // 详情页回显当前账号在这部片上的豆瓣标记
+  useEffect(() => {
+    const id = db?.id
+    if (!id) {
+      setDbMark(null)
+      setDbMarkNeedLogin(false)
+      setDbMarkErr('')
+      return
+    }
+    let alive = true
+    setDbMark(null)
+    setDbMarkNeedLogin(false)
+    setDbMarkErr('')
+    window.api
+      .doubanStatus(id)
+      .then((r) => {
+        if (!alive) return
+        if (r.ok) {
+          setDbMark(r.status)
+          setDbMarkErr('')
+        } else {
+          setDbMark(null)
+          setDbMarkNeedLogin(Boolean(r.needLogin))
+          setDbMarkErr(r.error || '读取豆瓣状态失败')
+        }
+      })
+      .catch(() => {
+        if (alive) setDbMarkErr('读取豆瓣状态失败')
+      })
+    return () => {
+      alive = false
+    }
+  }, [db?.id])
+
+  const refreshDbMark = async (id: string): Promise<void> => {
+    try {
+      const s = await window.api.doubanStatus(id)
+      if (s.ok) {
+        setDbMark(s.status)
+        setDbMarkNeedLogin(false)
+        setDbMarkErr('')
+      } else {
+        setDbMark(null)
+        setDbMarkNeedLogin(Boolean(s.needLogin))
+        setDbMarkErr(s.error || '读取豆瓣状态失败')
+      }
+    } catch {
+      setDbMarkErr('读取豆瓣状态失败')
+    }
+  }
+
+  const loginDouban = async (): Promise<void> => {
+    const r = await window.api.doubanLogin()
+    if (r.ok) {
+      toast('豆瓣已登录')
+      if (db?.id) await refreshDbMark(db.id)
+    } else if (r.error) {
+      toast(r.error)
+    }
+  }
+
+  const applyDbMark = async (next: DoubanStatus | 'none'): Promise<void> => {
+    if (!db?.id || dbMarkBusy || dbMark === null) return
+    setDbMarkBusy(true)
+    try {
+      const r = await window.api.doubanMark(db.id, next)
+      if (r.ok) {
+        setDbMark(r.status)
+        setDbMarkNeedLogin(false)
+        setDbMarkErr('')
+        toast(
+          next === 'none'
+            ? '已清除豆瓣标记'
+            : `已同步到豆瓣：${DB_MARK_OPTS.find((o) => o.key === next)?.label ?? next}`
+        )
+      } else if (r.needLogin) {
+        setDbMark(null)
+        setDbMarkNeedLogin(true)
+        setDbMarkErr(r.error || '请重新登录豆瓣')
+        toast(r.error || '请重新登录豆瓣')
+      } else {
+        if (r.status && r.status !== 'none') setDbMark(r.status)
+        setDbMarkErr(r.error || '同步豆瓣失败')
+        toast(r.error || '同步豆瓣失败')
+      }
+    } catch {
+      setDbMarkErr('同步豆瓣失败')
+      toast('同步豆瓣失败')
+    } finally {
+      setDbMarkBusy(false)
+    }
+  }
+
   const faved = hiddenSite
     ? privFavs.some((f) => f.siteId === siteId && f.vodId === vodId)
     : favorites.some((f) => f.siteId === siteId && f.vodId === vodId)
@@ -233,6 +342,9 @@ export function Detail(): JSX.Element {
       vodId,
       name: detail.name,
       pic: detail.pic,
+      year: detail.year,
+      area: detail.area,
+      typeName: detail.typeName,
       remarks: detail.remarks,
       score: detail.score
     }
@@ -295,6 +407,8 @@ export function Detail(): JSX.Element {
       name: detail.name,
       pic: detail.pic,
       typeName: detail.typeName,
+      area: detail.area,
+      year: detail.year,
       remarks: detail.remarks,
       lineIndex: bestIdx,
       latestEpisodes: bestCount
@@ -661,6 +775,53 @@ export function Detail(): JSX.Element {
             <button type="button" className="link-btn" onClick={() => setShowFull((v) => !v)}>
               {showFull ? '收起' : '展开'}
             </button>
+          ) : null}
+
+          {db?.id ? (
+            <div className="detail-dbmark" aria-label="同步到豆瓣">
+              <span className="detail-dbmark-label">豆瓣标记</span>
+              <div className="seg seg-sm" role="group" aria-label="豆瓣观影状态">
+                {DB_MARK_OPTS.map((o) => {
+                  const active = dbMark === o.key
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      className={active ? 'on' : ''}
+                      disabled={dbMarkBusy || dbMark === null}
+                      title={active ? '再点一次清除豆瓣标记' : `同步到豆瓣「${o.label}」`}
+                      onClick={() => void applyDbMark(active ? 'none' : o.key)}
+                    >
+                      {o.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {dbMark === null && !dbMarkErr ? (
+                <span className="muted fs-12 detail-dbmark-note">
+                  <span className="dl-spin" /> 读取豆瓣状态…
+                </span>
+              ) : null}
+              {dbMarkBusy ? (
+                <span className="muted fs-12 detail-dbmark-note">
+                  <span className="dl-spin" /> 正在同步到豆瓣…
+                </span>
+              ) : null}
+              {dbMarkNeedLogin ? (
+                <button type="button" className="link-btn" onClick={() => void loginDouban()}>
+                  登录豆瓣
+                </button>
+              ) : null}
+              {dbMarkErr && !dbMarkNeedLogin ? (
+                <span className="muted fs-12 detail-dbmark-note">{dbMarkErr}</span>
+              ) : null}
+              {dbMark && saved ? (
+                <span className="detail-dbmark-prog" title="匹配到本机播放记录">
+                  本地进度：{savedEp}
+                  {savedPct > 0 ? ` · ${savedPct}%` : ''}
+                </span>
+              ) : null}
+            </div>
           ) : null}
 
           <div className="detail-actions">

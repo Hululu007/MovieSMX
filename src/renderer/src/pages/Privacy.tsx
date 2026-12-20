@@ -4,6 +4,7 @@ import type { FavoriteItem, HistoryItem, VodBundle } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
 import { relativeTime } from '@/lib/format'
+import { cardMeta } from '@/lib/cardMeta'
 
 export function Privacy(): JSX.Element {
   const [hasPin, setHasPin] = useState<boolean | null>(null)
@@ -124,14 +125,27 @@ export function Privacy(): JSX.Element {
     }
   }
 
-  async function collect(name: string, pic: string, remarks: string, siteId: string, siteName: string, vodId: string): Promise<void> {
+  async function collect(
+    name: string,
+    pic: string,
+    remarks: string,
+    siteId: string,
+    siteName: string,
+    vodId: string,
+    year?: string,
+    area?: string,
+    typeName?: string
+  ): Promise<void> {
     await window.api.privacy.addFav({
       siteId,
       siteName,
       vodId,
       name,
       pic,
-      remarks
+      remarks,
+      year: year || '',
+      area: area || '',
+      typeName: typeName || ''
     } as FavoriteItem)
     await loadData()
   }
@@ -271,20 +285,23 @@ export function Privacy(): JSX.Element {
                           vodId: v.vodId,
                           name: v.name,
                           pic: v.pic,
+                          year: v.year || '',
+                          area: v.area || '',
+                          typeName: v.typeName || '',
                           remarks: v.remarks
                         }}
                       >
                         <div className="result-poster">
-                          <Poster src={b.pic || v.pic} name={b.name} siteId={v.siteId} vodId={v.vodId} />
+                          <Poster src={b.pic || v.pic} name={b.name} year={v.year} siteId={v.siteId} vodId={v.vodId} />
                         </div>
                         <div className="result-name">{b.name}</div>
-                        <div className="result-sub">{v.remarks || v.siteName}</div>
+                        <div className="result-sub">{cardMeta(v.remarks, v.year, v.siteName, v.area, v.typeName)}</div>
                       </Link>
                       <button
                         type="button"
                         className={`icon-btn${saved ? ' on' : ''}`}
                         title={saved ? '已在私藏里' : '加入私藏'}
-                        onClick={() => void collect(v.name, v.pic || b.pic, v.remarks, v.siteId, v.siteName, v.vodId)}
+                        onClick={() => void collect(v.name, v.pic || b.pic, v.remarks, v.siteId, v.siteName, v.vodId, v.year, v.area, v.typeName)}
                       >
                         <Icon name="star" size={14} />
                       </button>
@@ -318,14 +335,17 @@ export function Privacy(): JSX.Element {
                         vodId: f.vodId,
                         name: f.name,
                         pic: f.pic,
+                        year: f.year || '',
+                        area: f.area || '',
+                        typeName: f.typeName || '',
                         remarks: f.remarks
                       }}
                     >
                       <div className="result-poster">
-                        <Poster src={f.pic} name={f.name} siteId={f.siteId} vodId={f.vodId} />
+                        <Poster src={f.pic} name={f.name} year={f.year} siteId={f.siteId} vodId={f.vodId} />
                       </div>
                       <div className="result-name">{f.name}</div>
-                      <div className="result-sub">{f.remarks || f.siteName}</div>
+                      <div className="result-sub">{cardMeta(f.remarks, f.year, f.siteName, f.area, f.typeName)}</div>
                     </Link>
                     <button type="button" className="icon-btn" title="移出私藏" onClick={() => void drop(f.siteId, f.vodId)}>
                       <Icon name="trash" size={14} />
@@ -361,7 +381,9 @@ export function Privacy(): JSX.Element {
                     <span className="privacy-hist-main">
                       <span className="privacy-hist-name">{h.name}</span>
                       <span className="privacy-hist-sub">
-                        {h.epName || `第 ${h.epIndex + 1} 集`} · {relativeTime(h.updatedAt)}
+                        {[cardMeta(h.epName || `第 ${h.epIndex + 1} 集`, h.year, '', h.area, h.typeName), relativeTime(h.updatedAt)]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </span>
                   </Link>

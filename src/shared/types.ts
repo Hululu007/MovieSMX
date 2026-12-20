@@ -8,6 +8,8 @@ export interface Site {
   /** 接口地址，例：https://xx.com/api.php/provide/vod/ */
   api: string
   enabled: boolean
+  /** 站点类型：不填或 cms = 苹果 CMS JSON 接口；bili = B站公开接口适配（戏曲） */
+  kind?: 'cms' | 'bili'
   /** 上次同步时间 */
   syncedAt?: number
 }
@@ -203,6 +205,12 @@ export interface HistoryItem {
   vodId: string
   name: string
   pic: string
+  /** 影片年份，老存档可能没有 */
+  year?: string
+  /** 国家/地区，老存档可能没有 */
+  area?: string
+  /** 类型，老存档可能没有 */
+  typeName?: string
   lineIndex: number
   epIndex: number
   epName: string
@@ -228,6 +236,12 @@ export interface FavoriteItem {
   pic: string
   remarks: string
   score: string
+  /** 影片年份，老存档可能没有 */
+  year?: string
+  /** 国家/地区，老存档可能没有 */
+  area?: string
+  /** 类型，老存档可能没有 */
+  typeName?: string
   addedAt: number
 }
 
@@ -239,6 +253,10 @@ export interface FollowItem {
   name: string
   pic: string
   typeName?: string
+  /** 国家/地区 */
+  area?: string
+  /** 影片年份 */
+  year?: string
   /** 片源备注，如「更新至 13 集」 */
   remarks?: string
   /** 最新一集所在线路（选集最多的那条） */
@@ -269,6 +287,8 @@ export interface FollowInput {
   name: string
   pic?: string
   typeName?: string
+  area?: string
+  year?: string
   remarks?: string
   lineIndex?: number
   latestEpisodes?: number
@@ -314,10 +334,19 @@ export interface LiveGroup {
 }
 
 /** 片源大类；marvel / dc 是本地规则表认出来的宇宙分类，不走站点分类接口；ethics 是隐藏分类 */
-export type CatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'ethics' | 'marvel' | 'dc'
+export type CatKey =
+  | 'movie'
+  | 'tv'
+  | 'show'
+  | 'anime'
+  | 'doc'
+  | 'opera'
+  | 'ethics'
+  | 'marvel'
+  | 'dc'
 
 /** 站点分类接口只认这几个 */
-export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'ethics'
+export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'opera' | 'ethics'
 
 export interface CatFeed {
   items: Vod[]
@@ -378,7 +407,10 @@ export interface DanmakuHit {
   source?: string
 }
 
-/** 豆瓣「看过 / 想看」里的一条 */
+/** 豆瓣观影状态：想看的原始值是 mark，在看是 doing，看过是 done */
+export type DoubanStatus = 'doing' | 'mark' | 'done'
+
+/** 豆瓣「看过 / 想看 / 在看」里的一条 */
 export interface DoubanInterest {
   /** 豆瓣条目 id */
   id: string
@@ -391,6 +423,8 @@ export interface DoubanInterest {
   myRating: number
   /** 豆瓣条目地址 */
   url: string
+  /** 当前账号对这条的标记 */
+  status: DoubanStatus
   createTime?: string
 }
 
@@ -398,6 +432,31 @@ export interface DoubanInterestPage {
   ok: boolean
   total: number
   items: DoubanInterest[]
+  error?: string
+  /** 豆瓣 Cookie 失效或没登录 */
+  needLogin?: boolean
+}
+
+export interface DoubanStatusResult {
+  ok: boolean
+  /** none 表示没在豆瓣标记 */
+  status: DoubanStatus | 'none'
+  error?: string
+  needLogin?: boolean
+}
+
+export type FeedbackKind = 'bug' | 'feature' | 'other'
+
+export interface FeedbackInput {
+  kind: FeedbackKind
+  content: string
+  /** QQ / 邮箱等联系方式，选填 */
+  contact?: string
+}
+
+export interface FeedbackResult {
+  ok: boolean
+  id?: string
   error?: string
 }
 
@@ -1159,6 +1218,9 @@ export const IPC = {
   winPad: 'win:pad',
   doubanLogin: 'douban:login',
   doubanInterests: 'douban:interests',
+  doubanStatus: 'douban:status',
+  doubanMark: 'douban:mark',
+  feedbackSubmit: 'feedback:submit',
   openExternal: 'app:open-external',
   copyText: 'app:copy-text',
   /** 站点健康度：读全部 / 记一次结果 */

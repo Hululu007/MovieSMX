@@ -5,6 +5,7 @@ import { Icon } from '@/components/Icon'
 import { CtxMenu } from '@/components/CtxMenu'
 import type { CtxItem } from '@/components/CtxMenu'
 import { fmtTime, relativeTime, watchPercent } from '@/lib/format'
+import { cardMeta } from '@/lib/cardMeta'
 import { loadLibrary, useStore } from '@/store'
 
 type View = 'card' | 'list'
@@ -100,9 +101,14 @@ export function Continue(): JSX.Element {
                     {group.name}
                   </div>
                   <div className="continue-sub">
-                    {item.duration > item.position
-                      ? `还剩 ${fmtTime(item.duration - item.position)}`
-                      : relativeTime(item.updatedAt)}
+                    {[
+                      item.duration > item.position
+                        ? `还剩 ${fmtTime(item.duration - item.position)}`
+                        : relativeTime(item.updatedAt),
+                      cardMeta('', item.year, '', item.area, item.typeName)
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </div>
                 </Link>
               )

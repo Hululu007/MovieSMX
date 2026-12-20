@@ -106,9 +106,19 @@ const api = {
   },
   /** 一键登录豆瓣，登录完自动把 cookie 存好 */
   doubanLogin: () => ipcRenderer.invoke(IPC.doubanLogin),
-  /** 豆瓣里自己的「看过 / 想看」 */
-  doubanInterests: (status: 'done' | 'wish', force?: boolean) =>
+  /** 豆瓣里自己的「在看 / 想看 / 看过」 */
+  doubanInterests: (status: 'doing' | 'mark' | 'done', force?: boolean) =>
     ipcRenderer.invoke(IPC.doubanInterests, status, force === true),
+  /** 查某部片在豆瓣的当前标记 */
+  doubanStatus: (id: string) => ipcRenderer.invoke(IPC.doubanStatus, id),
+  /** 把状态写回豆瓣；none 表示清除标记 */
+  doubanMark: (id: string, status: 'doing' | 'mark' | 'done' | 'none') =>
+    ipcRenderer.invoke(IPC.doubanMark, id, status),
+  /** 提交意见反馈到 sunmanxu.cn */
+  feedback: {
+    submit: (input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
+      ipcRenderer.invoke(IPC.feedbackSubmit, input)
+  },
   meta: {
     detail: (name: string, year: string) => ipcRenderer.invoke(IPC.metaDetail, name, year),
     comments: (name: string, year: string) => ipcRenderer.invoke(IPC.metaComments, name, year),

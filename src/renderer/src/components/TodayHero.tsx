@@ -4,6 +4,7 @@ import type { TodayPick, TodayPicks, Vod, VodDetail } from '@shared/types'
 import { Icon } from './Icon'
 import { imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
+import { cardMeta } from '@/lib/cardMeta'
 import { useStore } from '@/store'
 
 const DOUBAN_REFERER = 'https://movie.douban.com/'
@@ -240,10 +241,13 @@ export function TodayHero({
   const info = detailCache[detailKey]
   const remarks = cleanLine(info?.remarks || current.vod.remarks)
   const metaBits = [
-    current.vod.year,
-    current.vod.area,
-    current.genres?.length ? current.genres.slice(0, 2).join(' / ') : current.vod.typeName,
-    remarks
+    cardMeta(
+      remarks,
+      current.vod.year || info?.year,
+      '',
+      current.vod.area,
+      current.genres?.length ? current.genres : current.vod.typeName
+    )
   ].filter(Boolean)
   const synopsis = cleanLine(info?.content || current.vod.content)
   const director = shortNames(info?.director || current.vod.director)
@@ -380,6 +384,13 @@ export function TodayHero({
                 true
               )
               const rt = it.rating || ratings[metaKeyOf(it.vod.name, it.vod.year)]?.douban || 0
+              const metaText = cardMeta(
+                '',
+                it.vod.year,
+                '',
+                it.vod.area,
+                it.genres?.length ? it.genres : it.vod.typeName
+              )
               return (
                 <button
                   key={`${it.vod.siteId}-${it.vod.vodId}`}
@@ -394,7 +405,10 @@ export function TodayHero({
                 >
                   <span className="today-mini-thumb">
                     <img src={thumbSrc} alt="" draggable={false} />
-                    {rt > 0 ? <em className="today-mini-score">{rt.toFixed(1)}</em> : null}
+                    <span className="today-mini-caption">
+                      {rt > 0 ? <em className="today-mini-score">{rt.toFixed(1)}</em> : null}
+                      <span className="today-mini-name">{it.vod.name}</span>
+                    </span>
                     <span
                       className="today-mini-zone"
                       aria-hidden
@@ -402,7 +416,7 @@ export function TodayHero({
                       onPointerLeave={cancelHoverSwitch}
                     />
                   </span>
-                  <span className="today-mini-name">{it.vod.name}</span>
+                  {metaText ? <span className="today-mini-sub">{metaText}</span> : null}
                 </button>
               )
             })}

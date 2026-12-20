@@ -26,6 +26,7 @@ import type {
   VodDetail
 } from '@shared/types'
 import { detailSite, listClasses, listSite, searchSite, fetchText, normalizePicUrl } from './cms'
+import { biliClasses, biliDetail, biliList, biliSearch } from './bili'
 import { isAdult } from '@shared/adult'
 import { curatedOf, CURATED, curatedRank } from '@shared/curated'
 import type { CuratedCat } from '@shared/curated'
@@ -160,7 +161,8 @@ interface TvBoxSite {
   key?: string
   name?: string
   api?: string
-  type?: number
+  type?: number | string
+  kind?: string
   enabled?: boolean
 }
 
@@ -173,20 +175,102 @@ function newId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
+/** 第三方 TVBox 配置里 type 可以是数字；这里只认我们自己的 kind，以及 bili 这个特殊适配 */
+function siteKindOf(s: TvBoxSite, api: string): Site['kind'] {
+  const raw = `${s.kind ?? ''} ${s.type ?? ''}`.toLowerCase()
+  if (raw.includes('bili')) return 'bili'
+  if (/bilibili\.com/i.test(api)) return 'bili'
+  return undefined
+}
+
 function toSites(raw: TvBoxSite[] | undefined, stamp: number): Site[] {
   return (raw ?? [])
     .filter((s) => typeof s.api === 'string' && /^https?:\/\//i.test(s.api.trim()))
-    .map((s) => ({
-      id: s.key?.trim() || newId('s'),
-      name: (s.name ?? '未命名站点').trim(),
-      api: (s.api ?? '').trim(),
-      enabled: s.enabled !== false,
-      syncedAt: stamp
-    }))
+    .map((s) => {
+      const api = (s.api ?? '').trim()
+      const kind = siteKindOf(s, api)
+      return {
+        id: s.key?.trim() || newId('s'),
+        name: (s.name ?? '未命名站点').trim(),
+        api,
+        ...(kind ? { kind } : {}),
+        enabled: s.enabled !== false,
+        syncedAt: stamp
+      }
+    })
 }
 
 export function listSubs(): Subscription[] {
   return subStore.get()
+}
+
+/** 单接口地址生成稳定的站点 id：同一地址同步后 id 不变，历史记录不会丢 */
+function singleApiSiteId(url: string): string {
+  let host = 'api'
+  try {
+    host = new URL(url).hostname.replace(/[^a-zA-Z0-9]/g, '_')
+  } catch {
+    /* ignore */
+  }
+  let hash = 5381
+  for (let i = 0; i < url.length; i++) hash = ((hash << 5) + hash + url.charCodeAt(i)) | 0
+  return `api_${host}_${(hash >>> 0).toString(36)}`
+}
+
+function singleApiHost(url: string): string {
+  try {
+    return new URL(url).hostname || '单接口源'
+  } catch {
+    return '单接口源'
+  }
+}
+
+/** 识别直接把苹果 CMS 点播接口当订阅地址时返回的 JSON（没有 sites，只有 code/list/page） */
+function isSingleApiJson(json: unknown): boolean {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return false
+  const j = json as { code?: unknown; msg?: unknown; list?: unknown; page?: unknown; total?: unknown }
+  if (j.code === 1 && Array.isArray(j.list)) return true
+  return j.code === 1 && 'msg' in j && (typeof j.page === 'number' || typeof j.total === 'number')
+}
+
+/**
+ * 订阅内容统一成站点清单：
+ * 1. 标准 TVBox 配置 → 读 sites / lives
+ * 2. 远程单接口地址（苹果 CMS 返回 code/list）→ 自动包成 1 个站点的订阅
+ */
+function parseSubConfig(
+  text: string,
+  sourceUrl: string,
+  customName: string | undefined,
+  stamp: number
+): { sites: Site[]; live: { name: string; url: string }[]; singleApi: boolean } {
+  const json = JSON.parse(text) as TvBoxConfig
+  if (Array.isArray(json.sites) && json.sites.length > 0) {
+    return {
+      sites: toSites(json.sites, stamp),
+      live: (json.lives ?? [])
+        .filter((l) => typeof l.url === 'string')
+        .map((l) => ({ name: l.name ?? '直播源', url: l.url as string })),
+      singleApi: false
+    }
+  }
+  if (/^https?:\/\//i.test(sourceUrl) && isSingleApiJson(json)) {
+    const name = customName?.trim() || singleApiHost(sourceUrl)
+    return {
+      sites: [
+        {
+          id: singleApiSiteId(sourceUrl),
+          name,
+          api: sourceUrl,
+          enabled: true,
+          syncedAt: stamp
+        }
+      ],
+      live: [],
+      singleApi: true
+    }
+  }
+  throw new Error('这个配置里没有可用的站点（需要 sites 数组；单接口需要返回苹果CMS JSON）')
 }
 
 export async function addSub(url: string, name?: string): Promise<Subscription> {
@@ -194,20 +278,18 @@ export async function addSub(url: string, name?: string): Promise<Subscription> 
   if (!clean) throw new Error('订阅地址不能为空')
   const isFile = !/^https?:\/\//i.test(clean)
   const text = isFile ? readFileSync(clean, 'utf8') : await fetchText(clean)
-  const json = JSON.parse(text) as TvBoxConfig
-  if (!Array.isArray(json.sites) || json.sites.length === 0) {
-    throw new Error('这个配置里没有可用的站点（需要 sites 数组）')
-  }
   const stamp = Date.now()
+  const parsed = parseSubConfig(text, clean, name, stamp)
   const sub: Subscription = {
     id: newId('sub'),
-    name: name?.trim() || clean.split(/[\\/]/).pop()?.replace(/\.json$/i, '') || '订阅',
+    name:
+      name?.trim() ||
+      (parsed.singleApi ? singleApiHost(clean) : clean.split(/[\\/]/).pop()?.replace(/\.json$/i, '')) ||
+      '订阅',
     url: clean,
     enabled: true,
-    sites: toSites(json.sites, stamp),
-    live: (json.lives ?? [])
-      .filter((l) => typeof l.url === 'string')
-      .map((l) => ({ name: l.name ?? '直播源', url: l.url as string })),
+    sites: parsed.sites,
+    live: parsed.live,
     syncedAt: stamp
   }
   subStore.update((list) => [...list, sub])
@@ -232,17 +314,15 @@ export async function syncSub(id: string): Promise<Subscription> {
   if (!sub) throw new Error('订阅不存在')
   try {
     const text = /^https?:\/\//i.test(sub.url) ? await fetchText(sub.url) : readFileSync(sub.url, 'utf8')
-    const json = JSON.parse(text) as TvBoxConfig
     const stamp = Date.now()
+    const parsed = parseSubConfig(text, sub.url, sub.name, stamp)
     // 站点 id 按 api 复用，历史记录才不会对不上
     const old = new Map(sub.sites.map((s) => [s.api, s]))
-    const sites = toSites(json.sites, stamp).map((s) => ({ ...s, id: old.get(s.api)?.id ?? s.id }))
+    const sites = parsed.sites.map((s) => ({ ...s, id: old.get(s.api)?.id ?? s.id }))
     const next: Subscription = {
       ...sub,
       sites,
-      live: (json.lives ?? [])
-        .filter((l) => typeof l.url === 'string')
-        .map((l) => ({ name: l.name ?? '直播源', url: l.url as string })),
+      live: parsed.live,
       syncedAt: stamp,
       error: undefined
     }
@@ -343,7 +423,7 @@ export async function home(): Promise<HomeSection[]> {
   const pages = await Promise.all(
     sites.flatMap((site) =>
       [1, 2].map((pg) =>
-        cached(`list:${site.id}:${pg}`, 10 * 60_000, () => listSite(site, pg)).catch(() => [] as Vod[])
+        cached(`list:${site.id}:${pg}`, 10 * 60_000, () => listSiteAny(site, pg)).catch(() => [] as Vod[])
       )
     )
   )
@@ -433,15 +513,17 @@ export const CATS: { key: CatKey; title: string }[] = [
   { key: 'tv', title: '剧集' },
   { key: 'show', title: '综艺' },
   { key: 'anime', title: '动漫' },
-  { key: 'doc', title: '纪录片' }
+  { key: 'doc', title: '纪录片' },
+  { key: 'opera', title: '戏曲' }
 ]
 
 /**
- * 站点分类名 → 我们这五个大类。顺序有意义：
- * 纪录片、动漫、综艺先认，剩下的按「剧」和「片」兜底（连续剧 / 动作片）。
+ * 站点分类名 → 我们的大类。顺序有意义：
+ * 戏曲先认，纪录片、动漫、综艺次之，剩下的按「剧」和「片」兜底（连续剧 / 动作片）。
  */
 const CAT_RULES: { key: CatKey; test: RegExp }[] = [
   { key: 'ethics', test: /(伦理|倫理)/ },
+  { key: 'opera', test: /(戏曲|戲曲|京剧|越剧|黄梅戏|豫剧|评剧|昆曲|曲艺|相声|小品|梆子|二人转|梨园)/ },
   { key: 'doc', test: /(纪录|记录|紀録|紀錄)/ },
   { key: 'anime', test: /(动漫|动画|番剧|国漫|漫畫|漫画)/ },
   { key: 'show', test: /(综艺|真人秀|脱口秀|訪談|访谈)/ },
@@ -460,6 +542,22 @@ interface SiteClass {
   name: string
 }
 
+/** 站点分流：B站适配站点走本地 bili.ts，其余走苹果 CMS JSON 接口 */
+async function listSiteAny(site: Site, pg: number, typeId?: string, timeout = 10000): Promise<Vod[]> {
+  if (site.kind === 'bili') return biliList(site, typeId ?? '', pg)
+  return listSite(site, pg, typeId, timeout)
+}
+
+async function searchSiteAny(site: Site, keyword: string, timeout = 10000): Promise<Vod[]> {
+  if (site.kind === 'bili') return biliSearch(site, keyword, 1)
+  return searchSite(site, keyword, timeout)
+}
+
+async function detailSiteAny(site: Site, vodId: string): Promise<VodDetail | null> {
+  if (site.kind === 'bili') return biliDetail(site, vodId)
+  return detailSite(site, vodId)
+}
+
 const classCache = new Map<string, { at: number; types: SiteClass[] }>()
 
 /** 站点分类表，半小时内不重复问（分类几乎不变） */
@@ -467,7 +565,10 @@ async function siteClasses(site: Site): Promise<SiteClass[]> {
   const hit = classCache.get(site.id)
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.types
   try {
-    const types = await listClasses(site)
+    const types =
+      site.kind === 'bili'
+        ? (await biliClasses(site)).map((c) => ({ id: c.id, pid: '0', name: c.name }))
+        : await listClasses(site)
     classCache.set(site.id, { at: Date.now(), types })
     return types
   } catch {
@@ -540,7 +641,12 @@ export async function categoryFeed(
   bucket: CatKey,
   page = 0
 ): Promise<{ items: Vod[]; hasMore: boolean }> {
-  const sites = activeSites().slice(0, 6)
+  const allActive = activeSites()
+  // 戏曲只有 B站适配源认识对应的分类，直接优先用 B站站点；其余分类继续用前 6 个普通站点
+  const sites =
+    bucket === 'opera'
+      ? allActive.filter((s) => s.kind === 'bili').slice(0, 2)
+      : allActive.slice(0, 6)
   if (!sites.length) return { items: [], hasMore: false }
 
   const lists = await Promise.all(sites.map((s) => bucketTypes(s, bucket).catch(() => [] as string[])))
@@ -565,7 +671,7 @@ export async function categoryFeed(
   let filled = 0
   const settled = picks.map((p, i) =>
     cached(`cat:${p.site.id}:${p.typeId}:${p.pg}`, 5 * 60_000, () =>
-      listSite(p.site, p.pg, p.typeId, 7000)
+      listSiteAny(p.site, p.pg, p.typeId, 7000)
     )
       .then((v) => {
         got[i] = v
@@ -668,7 +774,7 @@ export async function curatedPicks(bucket: CatKey, n = 12, salt = 0): Promise<Vo
       for (const site of sites4) {
         if (dead.has(site.id)) continue
         try {
-          const list = await searchSite(site, name, 4000)
+          const list = await searchSiteAny(site, name, 4000)
           const ok = list.filter((v) => v.pic && !isAdult(v))
           // 同名优先，其次才是续集/副标题
           const hit = ok.find((v) => nameKey(v.name) === nameKey(name)) ?? ok.find((v) => nameHit(v.name, name))
@@ -784,7 +890,7 @@ async function buildMix(n: number, salt: number, key: string): Promise<Vod[]> {
     for (const site of useSites) {
       if (dead.has(site.id)) continue
       try {
-        const list = await searchSite(site, name, 4000)
+        const list = await searchSiteAny(site, name, 4000)
         const ok = list.filter((v) => v.pic && !isAdult(v))
         const got =
           ok.find((v) => nameKey(v.name) === nameKey(name)) ?? ok.find((v) => nameHit(v.name, name))
@@ -1290,7 +1396,7 @@ async function buildTodayPicks(date: string): Promise<TodayState | null> {
     for (const site of sites) {
       if (dead.has(site.id)) continue
       try {
-        const list = await searchSite(site, name, 3500)
+        const list = await searchSiteAny(site, name, 3500)
         const ok = list.filter((v) => v.pic && !isAdult(v))
         const got = ok.find((v) => nameKey(v.name) === nkWant) ?? ok.find((v) => nameHit(v.name, name))
         if (!got) continue
@@ -1478,7 +1584,7 @@ async function buildCategoryHero(cat: HeroCat, date: string): Promise<TodayState
     for (const site of sites) {
       if (dead.has(site.id)) continue
       try {
-        const list = await searchSite(site, name, 3500)
+        const list = await searchSiteAny(site, name, 3500)
         const ok = list.filter((v) => v.pic && !isAdult(v))
         const got = ok.find((v) => nameKey(v.name) === nkWant) ?? ok.find((v) => nameHit(v.name, name))
         if (!got) continue
@@ -1622,7 +1728,7 @@ export async function search(wd: string, onChunk?: (bundles: VodBundle[]) => voi
   await Promise.all(
     sites.map(async (site) => {
       try {
-        const list = await searchSite(site, keyword)
+        const list = await searchSiteAny(site, keyword)
         if (list.length) {
           all.push(...list)
           onChunk?.(bundleOf(all))
@@ -1648,11 +1754,11 @@ export async function detail(siteId: string, vodId: string): Promise<VodDetail |
   const running = inflight.get(key)
   if (running) return running as Promise<VodDetail | null>
   const p = (async (): Promise<VodDetail | null> => {
-    let d = await detailSite(site, vodId)
+    let d = await detailSiteAny(site, vodId)
     if (!d || !d.lines.length) {
       // 采集站偶发返回缺少 vod_play_url 的详情，隔几百毫秒补拉一次
       await new Promise((r) => setTimeout(r, 450))
-      const again = await detailSite(site, vodId).catch(() => null)
+      const again = await detailSiteAny(site, vodId).catch(() => null)
       if (again && again.lines.length) d = again
     }
     if (d && d.lines.length) cache.set(key, { at: Date.now(), data: d })
@@ -1944,6 +2050,8 @@ export function addFollow(input: FollowInput): FollowItem[] {
               name,
               pic: input.pic || f.pic,
               typeName: input.typeName || f.typeName,
+              area: input.area || f.area,
+              year: input.year || f.year,
               remarks: input.remarks || f.remarks,
               lineIndex: Number.isFinite(Number(input.lineIndex)) ? Number(input.lineIndex) : f.lineIndex,
               lineEpisodes: lineEpisodes || f.lineEpisodes,
@@ -1960,6 +2068,8 @@ export function addFollow(input: FollowInput): FollowItem[] {
       name,
       pic: String(input.pic ?? '').trim(),
       typeName: String(input.typeName ?? '').trim(),
+      area: String(input.area ?? '').trim(),
+      year: String(input.year ?? '').trim(),
       remarks: String(input.remarks ?? '').trim(),
       lineIndex: Math.max(0, Number(input.lineIndex) || 0),
       lineEpisodes: lineEpisodes || latest,
@@ -2059,7 +2169,7 @@ export async function checkFollows(sendNotify = false): Promise<FollowCheckResul
       try {
         const site = usableSite(item.siteId)
         if (!site) throw new Error('站点不存在或已停用')
-        const d = await raceTimeout(detailSite(site, item.vodId), 10000, '片源 10 秒没响应')
+        const d = await raceTimeout(detailSiteAny(site, item.vodId), 10000, '片源 10 秒没响应')
         if (!d || !d.lines?.length) throw new Error('片源没返回选集')
         let bestIdx = 0
         let maxEp = 0
@@ -2091,6 +2201,8 @@ export async function checkFollows(sendNotify = false): Promise<FollowCheckResul
           name: d.name || item.name,
           pic: d.pic || item.pic,
           typeName: d.typeName || item.typeName,
+          area: d.area || item.area,
+          year: d.year || item.year,
           remarks: d.remarks || item.remarks,
           lineIndex: maxEp > 0 ? bestIdx : item.lineIndex,
           lineEpisodes: maxEp > 0 ? maxEp : item.lineEpisodes,
@@ -2247,7 +2359,7 @@ export async function privacySearch(wd: string): Promise<VodBundle[]> {
   await Promise.all(
     sites.map(async (site) => {
       try {
-        const list = await searchSite(site, keyword)
+        const list = await searchSiteAny(site, keyword)
         if (list.length) all.push(...list)
       } catch {
         /* 单个站点失败忽略 */
@@ -2648,9 +2760,148 @@ export function repairLocalSubs(): void {
   if (changed) subStore.set(next)
 }
 
-/** 没有任何订阅时，落一条内置源，保证第一次打开就有东西可看 */
+/** 本机内置源预设文件（data\presets\public-cms.json）也按 PRESET_SITES 校准测试源，避免旧版文件把已删测试源带回来 */
+function reconcileLocalPresetFile(extras: typeof PRESET_SITES): void {
+  const file = join(dataDir(), 'presets', 'public-cms.json')
+  if (!existsSync(file)) return
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    const isArray = Array.isArray(raw)
+    const obj = raw && typeof raw === 'object' && !isArray ? (raw as Record<string, unknown>) : null
+    const arr = isArray ? (raw as unknown[]) : Array.isArray(obj?.sites) ? (obj!.sites as unknown[]) : null
+    if (!arr) return
+    const byApi = new Map(extras.map((s) => [s.api, s]))
+    const seen = new Set<string>()
+    const next: unknown[] = []
+    let changed = false
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') {
+        next.push(item)
+        continue
+      }
+      const it = item as Record<string, unknown>
+      if (it.kind !== 'bili' && it.type !== 'bili') {
+        next.push(item)
+        continue
+      }
+      const ex = byApi.get(String(it.api ?? ''))
+      if (!ex || seen.has(ex.api)) {
+        changed = true
+        continue
+      }
+      seen.add(ex.api)
+      if (it.key !== ex.key || it.name !== ex.name) {
+        changed = true
+        next.push({ ...it, key: ex.key, name: ex.name, type: 'bili', kind: 'bili' })
+      } else {
+        next.push(item)
+      }
+    }
+    // PRESET_SITES 里新加的测试源，本地旧预设文件没有就补上
+    for (const ex of extras) {
+      if (seen.has(ex.api)) continue
+      seen.add(ex.api)
+      changed = true
+      next.push({
+        key: ex.key,
+        name: ex.name,
+        type: 'bili',
+        kind: 'bili',
+        api: ex.api,
+        searchable: 1
+      })
+    }
+    if (!changed) return
+    // 原来的预设文件是 { format, name, note, sites, ... } 包一层，只替换 sites，别把外壳弄丢
+    const out = obj ? { ...obj, sites: next } : next
+    writeFileSync(file, JSON.stringify(out, null, 2), 'utf8')
+  } catch {
+    /* 预设文件损坏时不影响启动 */
+  }
+}
+
+function isPresetSubscription(sub: Subscription, ownPreset: string): boolean {
+  let isPreset = sub.name.includes('内置源')
+  try {
+    if (sub.url && !/^https?:\/\//i.test(sub.url) && resolve(sub.url).toLowerCase() === ownPreset) {
+      isPreset = true
+    }
+  } catch {
+    /* ignore */
+  }
+  return isPreset
+}
+
+/**
+ * 按 PRESET_SITES 同步内置源订阅里的测试源：
+ * - 现行测试源（如 B站戏曲）缺失就补、改名、修正 kind；
+ * - 已经从 PRESET_SITES 撤掉的测试源，从老用户的内置源订阅 / 本地预设文件里清掉；
+ * - 用户自己添加的订阅、自己添加的普通 CMS 站点一律不碰。
+ */
+export function ensurePresetTestSites(): void {
+  const extras = PRESET_SITES.filter((s) => s.kind === 'bili')
+  reconcileLocalPresetFile(extras)
+  const list = subStore.get()
+  if (!list.length) return
+  const ownPreset = join(dataDir(), 'presets', 'public-cms.json').toLowerCase()
+  const byApi = new Map(extras.map((s) => [s.api, s]))
+  let changed = false
+  const next = list.map((sub) => {
+    if (!isPresetSubscription(sub, ownPreset)) return sub
+    let touched = false
+    const seenBili = new Set<string>()
+    const sites: Site[] = []
+    for (const s of sub.sites) {
+      if (s.kind === 'bili') {
+        const ex = byApi.get(s.api)
+        // 不在当前 PRESET_SITES 里的测试源，或同一接口的重复测试源：清掉
+        if (!ex || seenBili.has(s.api)) {
+          touched = true
+          continue
+        }
+        seenBili.add(s.api)
+        if (s.name !== ex.name) {
+          touched = true
+          sites.push({ ...s, name: ex.name })
+        } else {
+          sites.push(s)
+        }
+        continue
+      }
+      sites.push(s)
+    }
+    const add = extras.filter((s) => !seenBili.has(s.api))
+    if (!touched && !add.length) return sub
+    changed = true
+    const stamp = Date.now()
+    const merged: Site[] = [
+      ...sites,
+      ...add.map((s) => ({
+        id: s.key,
+        name: s.name,
+        api: s.api,
+        ...(s.kind ? { kind: s.kind } : {}),
+        enabled: true,
+        syncedAt: stamp
+      }))
+    ]
+    return { ...sub, sites: merged }
+  })
+  // 当前没有内置站点时，之前误建的空内置订阅也别留着
+  const cleaned = next.filter((sub) => {
+    if (PRESET_SITES.length > 0) return true
+    if (!isPresetSubscription(sub, ownPreset)) return true
+    const empty = sub.sites.length === 0 && (!sub.live || sub.live.length === 0)
+    if (empty) changed = true
+    return !empty
+  })
+  if (changed) subStore.set(cleaned)
+}
+
+/** 没有任何订阅时，落一条内置源；如果新版已没有内置站点，就不要创建空订阅 */
 export function seedPreset(): void {
   if (subStore.get().length > 0) return
+  if (PRESET_SITES.length === 0) return
   const stamp = Date.now()
   subStore.set([
     {
@@ -2662,6 +2913,7 @@ export function seedPreset(): void {
         id: s.key,
         name: s.name,
         api: s.api,
+        ...(s.kind ? { kind: s.kind } : {}),
         enabled: true,
         syncedAt: stamp
       })),

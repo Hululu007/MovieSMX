@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { CatKey, RatingHint, SiteCatKey, TodayPicks, Vod } from '@shared/types'
 import { isAdult } from '@shared/adult'
 import { curatedRank } from '@shared/curated'
@@ -7,7 +8,7 @@ import { VodCard } from '@/components/VodCard'
 import { TodayHero } from '@/components/TodayHero'
 import { HomeShowcase } from '@/components/HomeShowcase'
 import { Icon } from '@/components/Icon'
-import { primeRatings, useStore } from '@/store'
+import { primeRatings, toast, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
 import { imgUrl } from '@/lib/img'
 import { IpCategory } from './IpCategory'
@@ -21,6 +22,7 @@ const CHIPS: { key: TabKey; label: string }[] = [
   { key: 'show', label: '综艺' },
   { key: 'anime', label: '动漫' },
   { key: 'doc', label: '纪录片' },
+  { key: 'opera', label: '戏曲' },
   { key: 'marvel', label: '漫威' },
   { key: 'dc', label: 'DC' }
 ]
@@ -100,7 +102,7 @@ const FEED_CACHE = new Map<CatKey, FeedEntry>()
 /** 片单本身一天之内不会变多少，留 6 小时；过期也只是不直接铺，照样会重新拉 */
 const FEED_TTL = 6 * 60 * 60_000
 const FEED_LS = 'moviesmx.feed.'
-const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc']
+const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc', 'opera']
 
 let warmStarted = false
 
@@ -254,8 +256,41 @@ function scoreOf(v: Vod, ratings: Record<string, RatingHint>): number {
 }
 
 export function Categories(): JSX.Element {
-  // 每次打开软件都默认进「精选口碑好片」，不再沿用上次点过的分类
-  const [cat, setCat] = useState<TabKey>('picks')
+  // 分类写进地址栏：进详情再返回（或鼠标侧键后退）时回到原分类；
+  // 直接打开软件没有 ?cat= 时仍然默认进「精选口碑好片」。
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const subs = useStore((s) => s.subs)
+  const ready = useStore((s) => s.ready)
+  const activeSiteCount = useMemo(
+    () =>
+      subs.reduce(
+        (n, sub) =>
+          sub.hidden || !sub.enabled
+            ? n
+            : n + (sub.sites ?? []).filter((s) => s.enabled !== false).length,
+        0
+      ),
+    [subs]
+  )
+  const noSources = ready && activeSiteCount === 0
+  const rawCat = searchParams.get('cat')
+  const cat: TabKey =
+    CHIPS.some((c) => c.key === rawCat) || rawCat === 'ethics' ? (rawCat as TabKey) : 'picks'
+  const selectCat = useCallback(
+    (next: TabKey): void => {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev)
+          if (next === 'picks') p.delete('cat')
+          else p.set('cat', next)
+          return p
+        },
+        { replace: true }
+      )
+    },
+    [setSearchParams]
+  )
   const [sort, setSort] = useState<SortKey>(() => {
     const saved = localStorage.getItem(SORT_KEY)
     return (SORTS.find((s) => s.key === saved)?.key ?? 'default') as SortKey
@@ -304,8 +339,8 @@ export function Categories(): JSX.Element {
 
   // 当前页签被关掉了就落到「电影」，别停在一个看不见的分区上
   useEffect(() => {
-    if (!chips.some((c) => c.key === cat)) setCat('movie')
-  }, [chips, cat])
+    if (!chips.some((c) => c.key === cat)) selectCat('movie')
+  }, [chips, cat, selectCat])
 
   /**
    * 漫威 / DC 两块常驻：切换只切可见性，不卸组件。
@@ -674,7 +709,7 @@ export function Categories(): JSX.Element {
                 } else {
                   ethicsClickRef.current.n = 0
                 }
-                if (c.key !== cat) setCat(c.key)
+                if (c.key !== cat) selectCat(c.key)
               }}
             >
               {c.label}
@@ -741,6 +776,34 @@ export function Categories(): JSX.Element {
     >
       {barHost ? createPortal(catBar, barHost) : null}
 
+      {noSources && !isIp(cat) ? (
+        <div className="cat-empty cat-empty-source">
+          <Icon name="folder" size={28} />
+          <p className="cat-empty-title">还没有可用的视频源</p>
+          <p>新版不再预置采集源，添加自己的订阅地址或导入之前的备份就能继续看片。</p>
+          <div className="cat-empty-actions">
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/settings')}>
+              去添加订阅
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                if (!window.confirm('导入会覆盖当前的订阅、收藏、历史和设置，先导出一份再导入更稳。继续吗？')) return
+                void window.api.backup
+                  .import()
+                  .then((r) => {
+                    if (!r.canceled && !r.ok) toast(`导入失败：${r.error ?? '未知原因'}`)
+                  })
+                  .catch((err) => toast(`导入出错了：${(err as Error).message}`))
+              }}
+            >
+              导入备份
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {ipOn ? (
         <div className="ip-panes">
           {(['marvel', 'dc'] as const).map((k) => (
@@ -751,7 +814,7 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {HERO_TABS.has(cat) ? (
+      {!noSources && HERO_TABS.has(cat) ? (
         hero?.items.length ? (
           <TodayHero
           picks={hero}
@@ -774,7 +837,7 @@ export function Categories(): JSX.Element {
         ) : null
       ) : null}
 
-      {cat === 'picks' ? (
+      {!noSources && cat === 'picks' ? (
         <section className="picks-page" aria-label="精选口碑好片">
           <HomeShowcase>
             {mix.length ? (
@@ -801,7 +864,7 @@ export function Categories(): JSX.Element {
         </section>
       ) : null}
 
-      {cat !== 'picks' && !isIp(cat) && shown.length ? (
+      {!noSources && cat !== 'picks' && !isIp(cat) && shown.length ? (
         <div className="home-grid cat-grid">
           {shown.map((vod) => (
             <VodCard key={`${vod.siteId}-${vod.vodId}`} vod={vod} />
@@ -809,7 +872,7 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {cat !== 'picks' && !isIp(cat) && !items.length && loading ? (
+      {!noSources && cat !== 'picks' && !isIp(cat) && !items.length && loading ? (
         <div className="home-grid cat-grid">
           {Array.from({ length: 12 }, (_, i) => (
             <div className="vod-card" key={i}>
@@ -822,7 +885,7 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {cat !== 'picks' && !isIp(cat) && err ? (
+      {!noSources && cat !== 'picks' && !isIp(cat) && err ? (
         <div className="cat-empty">
           <Icon name="folder" size={24} />
           <p>{err}</p>
@@ -836,7 +899,7 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {isIp(cat) || cat === 'picks' ? null : (
+      {noSources || isIp(cat) || cat === 'picks' ? null : (
         <>
           <div className="cat-foot">
             {loading && items.length ? <span className="spin" /> : null}

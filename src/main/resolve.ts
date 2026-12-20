@@ -1,5 +1,6 @@
 import type { ResolveResult } from '@shared/types'
 import { fetchText } from './cms'
+import { resolveBiliPage } from './bili'
 
 const MEDIA_EXT = /\.(m3u8|mp4|flv|mkv|ts)$/i
 
@@ -42,6 +43,15 @@ function extractFromHtml(html: string): string | null {
 export async function resolvePlayUrl(raw: string, referer?: string): Promise<ResolveResult> {
   if (!raw) return { ok: false, error: '播放地址为空' }
   if (isDirectMedia(raw)) return { ok: true, url: raw, direct: true }
+  // B站适配源：选集里存的是 B站播放页地址，走 B站 playurl 接口换成 mp4 直链
+  if (/bilibili\.com\/video\/BV[0-9A-Za-z]+/i.test(raw)) {
+    try {
+      const url = await resolveBiliPage(raw)
+      return { ok: true, url, direct: false }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  }
   try {
     const html = await fetchText(raw, referer, 15000)
     const found = extractFromHtml(html)

@@ -3,6 +3,7 @@ import type { Vod } from '@shared/types'
 import { useStore } from '@/store'
 import { Poster } from './Poster'
 import { specOf } from '@/lib/spec'
+import { cardMeta } from '@/lib/cardMeta'
 
 export function VodCard({ vod, eager }: { vod: Vod; eager?: boolean }): JSX.Element {
   const to = `/detail/${encodeURIComponent(vod.siteId)}/${encodeURIComponent(vod.vodId)}`
@@ -31,7 +32,7 @@ export function VodCard({ vod, eager }: { vod: Vod; eager?: boolean }): JSX.Elem
       ) : null}
       <div className="vod-card-body">
         <div className="vod-card-name">{vod.name}</div>
-        <div className="vod-card-sub">{vod.remarks || vod.year || vod.siteName}</div>
+        <div className="vod-card-sub">{cardMeta(vod.remarks, vod.year, vod.siteName, vod.area, vod.typeName)}</div>
       </div>
     </Link>
   )

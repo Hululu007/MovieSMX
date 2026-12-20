@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { AiChatResult, AiConfig, AiToolCall, AiTurn, Vod, VodBundle } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
+import { cardMeta } from '@/lib/cardMeta'
 
 /**
  * AI 找片：模型只负责「听懂人话 + 决定调哪个工具」，
@@ -524,7 +525,7 @@ export function AiChat(): JSX.Element {
                         {b.name}
                       </div>
                       <div className="ai-card-sub">
-                        {[b.year, v.remarks || b.remarks].filter(Boolean).join(' · ')}
+                        {cardMeta(v.remarks || b.remarks, b.year || v.year, v.siteName, v.area, v.typeName)}
                       </div>
                       <div className="ai-card-src">
                         {b.items.length > 1 ? `${b.items.length} 个源` : v.siteName}

@@ -28,7 +28,8 @@ import {
   updateStatus
 } from './updater'
 import { doubanLogin } from './douban-login'
-import { doubanInterests, resetDoubanUserCache } from './douban-user'
+import { doubanInterests, doubanStatusOf, resetDoubanUserCache, setDoubanStatus } from './douban-user'
+import { submitFeedback } from './feedback'
 import * as meta from './meta'
 import { coverCacheStats, clearCoverCache, prefetchCovers } from './covers'
 import * as svc from './service'
@@ -212,9 +213,17 @@ export function registerIpc(win: BrowserWindow): void {
     }
     return r
   })
-  // 豆瓣「看过 / 想看」：只读，登录取 Cookie 之后才拉得到
-  ipcMain.handle(IPC.doubanInterests, (_e, status: 'done' | 'wish', force?: boolean) =>
+  // 豆瓣「在看 / 想看 / 看过」：列表读取 + 详情状态回显 + 写回标记
+  ipcMain.handle(IPC.doubanInterests, (_e, status: 'doing' | 'mark' | 'done', force?: boolean) =>
     doubanInterests(status, force === true)
+  )
+  ipcMain.handle(IPC.doubanStatus, (_e, id: string) => doubanStatusOf(id))
+  ipcMain.handle(IPC.doubanMark, (_e, id: string, status: 'doing' | 'mark' | 'done' | 'none') =>
+    setDoubanStatus(id, status)
+  )
+  // 意见反馈：提交到 sunmanxu.cn 的自建接口
+  ipcMain.handle(IPC.feedbackSubmit, (_e, input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
+    submitFeedback(input)
   )
 
   // ---- 订阅

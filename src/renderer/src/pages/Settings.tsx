@@ -531,7 +531,7 @@ const SETTINGS_SECTIONS: {
     id: 'add-sub',
     group: 'source',
     title: '添加订阅',
-    desc: '支持 TVBox 标准 JSON，或本机上的 .json 路径',
+    desc: '支持 TVBox 整包 JSON、苹果CMS 单接口地址，或本机上的 .json 路径',
     keywords: 'tvbox 订阅 片源 添加 地址 路径 json'
   },
   {
@@ -916,7 +916,7 @@ export function Settings(): JSX.Element {
           <section className={secClass('add-sub')}>
             <div className="section-head">
               <h3 className="section-title">添加订阅</h3>
-          <span className="section-more muted">支持 TVBox 标准 JSON，或本机上的 .json 路径</span>
+          <span className="section-more muted">支持 TVBox 整包 JSON、苹果CMS 单接口地址，或本机上的 .json 路径</span>
         </div>
         <div className="panel">
           <div className="form-row">
@@ -924,7 +924,7 @@ export function Settings(): JSX.Element {
               <span className="field-label">名称（可选）</span>
               <input
                 value={name}
-                placeholder="留空用文件名"
+                placeholder="留空用文件名或域名"
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
@@ -932,7 +932,7 @@ export function Settings(): JSX.Element {
               <span className="field-label">订阅地址 / 本地路径</span>
               <input
                 value={url}
-                placeholder="https://…/tvbox.json 或 E:\config\api.json"
+                placeholder="https://…/tvbox.json、https://…/api.php/provide/vod 或 E:\config\api.json"
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void submit()

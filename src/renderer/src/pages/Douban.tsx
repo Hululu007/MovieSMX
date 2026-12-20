@@ -2,15 +2,29 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { imgUrl } from '@/lib/img'
-import { toast } from '@/store'
-import type { DoubanInterest, Vod, VodBundle } from '@shared/types'
+import { cardMeta } from '@/lib/cardMeta'
+import { toast, useStore } from '@/store'
+import type {
+  DoubanInterest,
+  DoubanStatus,
+  FollowItem,
+  HistoryGroup,
+  HistoryItem,
+  Vod,
+  VodBundle
+} from '@shared/types'
 
-type Status = 'done' | 'wish'
+type Match =
+  | { kind: 'history'; item: HistoryItem; group: HistoryGroup }
+  | { kind: 'follow'; item: FollowItem }
 
-const TABS: { key: Status; label: string; hint: string }[] = [
-  { key: 'done', label: '看过', hint: '点一张卡，直接去站内搜同名片' },
-  { key: 'wish', label: '想看', hint: '想看的先攒着，点开就是站内同名片' }
+const TABS: { key: DoubanStatus; label: string; hint: string }[] = [
+  { key: 'doing', label: '在看', hint: '正在追的剧，匹配到播放记录可直接接着看' },
+  { key: 'mark', label: '想看', hint: '想看的先攒着，点开就是站内同名片' },
+  { key: 'done', label: '看过', hint: '已经看完的片子，点开能在站内再找出来' }
 ]
+
+const ORDER: DoubanStatus[] = ['doing', 'mark', 'done']
 
 interface State {
   items: DoubanInterest[]
@@ -21,40 +35,110 @@ interface State {
 
 const EMPTY: State = { items: [], total: 0, loading: true }
 
+function normTitle(s: string): string {
+  return s.replace(/[\s·・:：\-—()（）.\[\]【】]/g, '').toLowerCase()
+}
+
+/** 把豆瓣条目和本地播放记录 / 追剧对起来，优先带进度的播放记录 */
+function matchLocal(
+  it: DoubanInterest,
+  history: HistoryGroup[],
+  follows: FollowItem[]
+): Match | null {
+  const t = normTitle(it.title)
+  if (!t) return null
+  const pickGroup = (arr: HistoryGroup[]): HistoryGroup | undefined =>
+    arr.find((g) => normTitle(g.name) === t) ??
+    arr.find((g) => {
+      const n = normTitle(g.name)
+      return n.length > 2 && (n.includes(t) || t.includes(n))
+    })
+  const pickFollow = (arr: FollowItem[]): FollowItem | undefined =>
+    arr.find((f) => normTitle(f.name) === t) ??
+    arr.find((f) => {
+      const n = normTitle(f.name)
+      return n.length > 2 && (n.includes(t) || t.includes(n))
+    })
+
+  const group = pickGroup(history)
+  if (group?.items.length) {
+    const latest = [...group.items].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+    if (latest) return { kind: 'history', item: latest, group }
+  }
+  const follow = pickFollow(follows)
+  if (follow) return { kind: 'follow', item: follow }
+  return null
+}
+
+/** 本地看到哪了：电影只报百分比，剧集报集数 + 百分比 */
+function progressInfo(h: HistoryItem): { text: string; pct: number } {
+  const pct =
+    h.duration > 0 && h.position > 0
+      ? Math.min(100, Math.max(0, Math.round((h.position / h.duration) * 100)))
+      : 0
+  if (pct >= 98) return { text: '本地已看完', pct: 100 }
+  const ep = (h.epName || '').trim()
+  const movieLike =
+    h.epIndex === 0 && (!ep || /^(hd|正片|高清|超清|蓝光|tc|ts|bd|dvd|全集|抢先版)$/i.test(ep))
+  if (movieLike) return { text: pct > 0 ? `本地看至 ${pct}%` : '本地看至开头', pct }
+  const label = ep || `第 ${h.epIndex + 1} 集`
+  return { text: pct > 0 ? `本地看至 ${label} · ${pct}%` : `本地看至 ${label}`, pct }
+}
+
+function followInfo(f: FollowItem): string {
+  if (f.seenEpisodes > 0) return `本地看到第 ${f.seenEpisodes} 集`
+  return '已加入追剧'
+}
+
 export function Douban(): JSX.Element {
   const navigate = useNavigate()
-  const [tab, setTab] = useState<Status>('done')
-  const [data, setData] = useState<Record<Status, State>>({
-    done: EMPTY,
-    wish: { ...EMPTY }
+  const history = useStore((s) => s.history)
+  const follows = useStore((s) => s.follows)
+  const [tab, setTab] = useState<DoubanStatus>('doing')
+  const [data, setData] = useState<Record<DoubanStatus, State>>({
+    doing: { ...EMPTY },
+    mark: { ...EMPTY },
+    done: { ...EMPTY }
   })
   const [busy, setBusy] = useState('')
 
-  const load = useCallback(async (status: Status, force = false): Promise<void> => {
+  const load = useCallback(async (status: DoubanStatus, force = false): Promise<void> => {
     setData((d) => ({ ...d, [status]: { ...d[status], loading: true, error: undefined } }))
-    const r = await window.api.doubanInterests(status, force)
+    let r: Awaited<ReturnType<typeof window.api.doubanInterests>>
+    try {
+      r = await window.api.doubanInterests(status, force)
+    } catch {
+      r = { ok: false, total: 0, items: [], error: '读取豆瓣失败' }
+    }
     setData((d) => ({
       ...d,
-      [status]: { items: r.items, total: r.total, loading: false, error: r.ok ? undefined : r.error }
+      [status]: {
+        items: r.items ?? [],
+        total: r.total ?? 0,
+        loading: false,
+        error: r.ok ? undefined : r.error
+      }
     }))
   }, [])
 
-  // 两栏串行拉：第一次真去豆瓣敲一次门，第二次是内存里分桶，几毫秒就回来
+  // 第一栏真去豆瓣拉一次（含在看/想看/看过），后两栏直接从内存分桶
+  const reloadAll = useCallback(
+    async (force = false): Promise<void> => {
+      for (let i = 0; i < ORDER.length; i++) {
+        await load(ORDER[i], force && i === 0)
+      }
+    },
+    [load]
+  )
+
   useEffect(() => {
-    let alive = true
-    void (async () => {
-      await load('done')
-      if (alive) await load('wish')
-    })()
-    return () => {
-      alive = false
-    }
-  }, [load])
+    void reloadAll(false)
+  }, [reloadAll])
 
   const cur = data[tab]
 
   /** 切栏：列表整块重挂（带淡入），顺手回到顶部，别让人以为没变 */
-  const pickTab = (k: Status): void => {
+  const pickTab = (k: DoubanStatus): void => {
     setTab(k)
     document.querySelector('.app-content')?.scrollTo({ top: 0 })
   }
@@ -63,7 +147,8 @@ export function Douban(): JSX.Element {
   const pick = (list: VodBundle[], it: DoubanInterest, loose: boolean): Vod | null => {
     const ok = list.filter((b) => b.items.length)
     if (!ok.length) return null
-    const norm = (s: string): string => s.replace(/[\s·・:：\-—()（）.]/g, '').toLowerCase()
+    const norm = (s: string): string =>
+      s.replace(/[\s·・:：\-—()（）.\[\]【】]/g, '').toLowerCase()
     const t = norm(it.title)
     const sameYear = it.year ? ok.filter((b) => (b.year || '').startsWith(it.year)) : []
     const find = (arr: VodBundle[]): VodBundle | undefined =>
@@ -76,11 +161,8 @@ export function Douban(): JSX.Element {
     return best ? best.items[0] : null
   }
 
-  /*
-   * 点一张卡就搜片：搜索是流式的，哪个站点先回来先算，
-   * 一般一两秒就能跳详情，不用干等所有站点都查完。
-   */
-  const open = async (it: DoubanInterest): Promise<void> => {
+  /** 匹配到本地记录就直接跳，匹配不到再站内搜 */
+  const searchAndOpen = async (it: DoubanInterest): Promise<void> => {
     if (busy) return
     setBusy(it.id)
     toast(`正在站内找《${it.title}》…`)
@@ -115,12 +197,33 @@ export function Douban(): JSX.Element {
     }
   }
 
+  const open = async (it: DoubanInterest, match: Match | null): Promise<void> => {
+    if (busy) return
+    if (match?.kind === 'history') {
+      const h = match.item
+      // 「在看」匹配到播放记录：直接回播放页接着看
+      if (tab === 'doing') {
+        navigate(
+          `/play/${encodeURIComponent(h.siteId)}/${encodeURIComponent(h.vodId)}/${h.lineIndex}/${h.epIndex}?n=${encodeURIComponent(h.name)}`,
+          { state: { fromDetail: true } }
+        )
+        return
+      }
+      navigate(`/detail/${encodeURIComponent(h.siteId)}/${encodeURIComponent(h.vodId)}`)
+      return
+    }
+    if (match?.kind === 'follow') {
+      navigate(`/detail/${encodeURIComponent(match.item.siteId)}/${encodeURIComponent(match.item.vodId)}`)
+      return
+    }
+    await searchAndOpen(it)
+  }
+
   const login = async (): Promise<void> => {
     const r = await window.api.doubanLogin()
     if (r.ok) {
       toast('豆瓣已登录，正在拉取片单…')
-      void load('done', true)
-      void load('wish', true)
+      await reloadAll(true)
     } else if (r.error) {
       toast(r.error)
     }
@@ -132,7 +235,9 @@ export function Douban(): JSX.Element {
         <h2 className="page-title">豆瓣</h2>
         <div className="cat-tools">
           <span className="cat-count">
-            看过 {data.done.total || data.done.items.length} · 想看 {data.wish.total || data.wish.items.length}
+            在看 {data.doing.total || data.doing.items.length} · 想看{' '}
+            {data.mark.total || data.mark.items.length} · 看过{' '}
+            {data.done.total || data.done.items.length}
           </span>
           <div className="seg seg-sm" role="group" aria-label="片单">
             {TABS.map((t) => {
@@ -155,7 +260,7 @@ export function Douban(): JSX.Element {
             className="btn btn-sm"
             title="重新从豆瓣拉一次"
             disabled={cur.loading}
-            onClick={() => void load(tab, true)}
+            onClick={() => void reloadAll(true)}
           >
             <Icon name="refresh" size={13} /> 刷新
           </button>
@@ -194,46 +299,67 @@ export function Douban(): JSX.Element {
 
       {cur.items.length ? (
         <div className="db-grid" key={tab}>
-          {cur.items.map((it) => (
-            <button
-              type="button"
-              className="db-card"
-              key={`${it.id}-${it.createTime ?? ''}`}
-              title={`${it.title}${it.year ? ` (${it.year})` : ''}`}
-              onClick={() => void open(it)}
-            >
-              <span className="db-poster">
-                <span className="db-noimg">{it.title.slice(0, 1)}</span>
-                {it.pic ? (
-                  // 豆瓣图床没 Referer 直接 418，走 smximg 缓存协议让主进程带 referer 下，顺便落盘
-                  <img
-                    src={imgUrl(it.pic, 'https://movie.douban.com/')}
-                    alt={it.title}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none'
-                    }}
-                  />
-                ) : null}
-                {it.rating > 0 ? <span className="db-rate">{it.rating.toFixed(1)}</span> : null}
-                {it.myRating > 0 ? <span className="db-mine">★{it.myRating}</span> : null}
-                {busy === it.id ? (
-                  <span className="db-busy">
-                    <span className="db-spin" />
+          {cur.items.map((it) => {
+            const match = matchLocal(it, history, follows)
+            const prog = match
+              ? match.kind === 'history'
+                ? progressInfo(match.item)
+                : null
+              : null
+            const base = prog
+              ? prog.text
+              : match?.kind === 'follow'
+                ? followInfo(match.item)
+                : ''
+            const sub = cardMeta(base, it.year) || '—'
+            return (
+              <button
+                type="button"
+                className="db-card"
+                key={`${it.id}-${it.createTime ?? ''}`}
+                title={`${it.title}${it.year ? ` (${it.year})` : ''}${sub && sub !== '—' ? ` · ${sub}` : ''}`}
+                onClick={() => void open(it, match)}
+              >
+                <span className="db-poster">
+                  <span className="db-noimg">{it.title.slice(0, 1)}</span>
+                  {it.pic ? (
+                    // 豆瓣图床没 Referer 直接 418，走 smximg 缓存协议让主进程带 referer 下，顺便落盘
+                    <img
+                      src={imgUrl(it.pic, 'https://movie.douban.com/')}
+                      alt={it.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                    />
+                  ) : null}
+                  {it.rating > 0 ? <span className="db-rate">{it.rating.toFixed(1)}</span> : null}
+                  {it.myRating > 0 ? <span className="db-mine">★{it.myRating}</span> : null}
+                  {match ? <span className="db-inlib">{match.kind === 'history' ? '本地有进度' : '追剧中'}</span> : null}
+                  {busy === it.id ? (
+                    <span className="db-busy">
+                      <span className="db-spin" />
+                    </span>
+                  ) : null}
+                </span>
+                <span className="db-title">{it.title}</span>
+                {prog && prog.pct > 0 && prog.pct < 100 ? (
+                  <span className="db-prog-bar">
+                    <i style={{ width: `${prog.pct}%` }} />
                   </span>
                 ) : null}
-              </span>
-              <span className="db-title">{it.title}</span>
-              <span className="db-year">{it.year || '—'}</span>
-            </button>
-          ))}
+                <span className={prog ? 'db-year db-year-prog' : 'db-year'}>{sub}</span>
+              </button>
+            )
+          })}
         </div>
       ) : null}
 
       {cur.items.length ? (
         <p className="db-foot">
-          共 {cur.total || cur.items.length} 部，来自你自己的豆瓣账号；点卡片会在站内自动找同名片。
+          共 {cur.total || cur.items.length} 部，来自你自己的豆瓣账号；「在看」匹配到本地进度可直接续播，
+          详情页也能改豆瓣的「在看 / 想看 / 看过」。
         </p>
       ) : null}
     </div>

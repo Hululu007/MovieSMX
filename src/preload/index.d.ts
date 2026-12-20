@@ -17,6 +17,10 @@ import type {
   ActorInfo,
   Credit,
   DoubanInterestPage,
+  DoubanStatus,
+  DoubanStatusResult,
+  FeedbackInput,
+  FeedbackResult,
   FavoriteItem,
   FollowCheckResult,
   FollowInput,
@@ -79,8 +83,19 @@ declare global {
       }
       /** 开豆瓣登录窗口，登录完自动保存 cookie */
       doubanLogin: () => Promise<{ ok: boolean; cookie?: string; error?: string }>
-      /** 豆瓣「看过 / 想看」：status=done 看过，wish 想看；force 跳过缓存 */
-      doubanInterests: (status: 'done' | 'wish', force?: boolean) => Promise<DoubanInterestPage>
+      /** 豆瓣「在看 / 想看 / 看过」：force 跳过缓存 */
+      doubanInterests: (status: DoubanStatus, force?: boolean) => Promise<DoubanInterestPage>
+      /** 查某部片在豆瓣的当前标记；none 表示没标记 */
+      doubanStatus: (id: string) => Promise<DoubanStatusResult>
+      /** 写回豆瓣状态；none 表示清除标记 */
+      doubanMark: (
+        id: string,
+        status: DoubanStatus | 'none'
+      ) => Promise<DoubanStatusResult>
+      /** 提交意见反馈到 sunmanxu.cn */
+      feedback: {
+        submit: (input: FeedbackInput) => Promise<FeedbackResult>
+      }
       subs: {
         list: () => Promise<Subscription[]>
         add: (url: string, name?: string) => Promise<Subscription>

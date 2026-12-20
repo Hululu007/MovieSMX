@@ -1,16 +1,17 @@
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, session, shell } from 'electron'
 import { mkdirSync, existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { IPC } from '@shared/types'
 import type { FollowItem, NowPlaying, TrayCommand } from '@shared/types'
 import { latestEpisodeText } from '@shared/follow'
+import { isBiliHost } from './bili'
 import { registerIpc, isPlayMode } from './ipc'
 import { installImageCache, registerImageScheme } from './covers'
 import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
 import { installNasProtocol, registerNasScheme } from './nas'
 import { dlState, initDownloads, setDlPush } from './downloads'
 import { ensureDanmakuService } from './danmakuService'
-import { checkFollows, getSettings, listFollows, migrateOnce, repairLocalSubs, seedPreset, setFollowPush, warmFeeds } from './service'
+import { checkFollows, ensurePresetTestSites, getSettings, listFollows, migrateOnce, repairLocalSubs, seedPreset, setFollowPush, warmFeeds } from './service'
 import { notifyFollow, setFollowOpenHandler } from './followNotify'
 import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
@@ -35,10 +36,13 @@ registerNasScheme()
 /**
  * 缓存和单实例锁都放进自己的 data\profile，
  * 这样和旧版 SMX 影厅装在一起也不会互相抢窗口、抢缓存。
+ * 打包版的 data 放在 %APPDATA%\MovieSMX\data，卸载 / 覆盖升级不会丢。
  */
 function bindProfile(): void {
   try {
-    const base = app.isPackaged ? join(dirname(app.getPath('exe')), 'data') : join(app.getAppPath(), 'data')
+    const base = app.isPackaged
+      ? join(app.getPath('appData'), 'MovieSMX', 'data')
+      : join(app.getAppPath(), 'data')
     const profile = join(base, 'profile')
     mkdirSync(profile, { recursive: true })
     app.setPath('userData', profile)
@@ -263,6 +267,26 @@ async function autoFollowCheck(mode: 'startup' | 'focus' | 'timer'): Promise<voi
   return followRunning
 }
 
+/** B站 mp4 直链校验 Referer，不带就 403；302 到的 PCDN 镜像域名由 isBiliHost 动态识别 */
+function installBiliReferer(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: ['*://*/*']
+    },
+    (details, callback) => {
+      try {
+        const host = new URL(details.url).hostname
+        if (isBiliHost(host)) {
+          details.requestHeaders.Referer = 'https://www.bilibili.com/'
+        }
+      } catch {
+        /* ignore malformed url */
+      }
+      callback({ requestHeaders: details.requestHeaders })
+    }
+  )
+}
+
 function createWindow(): void {
   // 上次的位置和大小；屏幕拔掉/分辨率变了就退回默认，别开到屏幕外
   const saved = winState().get()
@@ -426,11 +450,13 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.smx.moviesmx')
+    installBiliReferer()
     installImageCache()
     installLocalFiles()
     installNasProtocol()
     migrateOnce()
     repairLocalSubs()
+    ensurePresetTestSites()
     seedPreset()
     createWindow()
     createTray()

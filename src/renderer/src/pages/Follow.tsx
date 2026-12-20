@@ -4,6 +4,7 @@ import type { FollowItem } from '@shared/types'
 import { followHasUpdate, latestEpisodeText } from '@shared/follow'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
+import { cardMeta } from '@/lib/cardMeta'
 import {
   checkFollows,
   loadFollows,
@@ -29,6 +30,7 @@ function detailState(it: FollowItem): Record<string, string> {
     vodId: it.vodId,
     name: it.name,
     pic: it.pic,
+    year: it.year || '',
     remarks: it.remarks || ''
   }
 }
@@ -130,7 +132,7 @@ export function Follow(): JSX.Element {
                   </div>
 
                   <div className="follow-meta">
-                    <span className="follow-latest">{latestEpisodeText(it)}</span>
+                    <span className="follow-latest">{cardMeta(latestEpisodeText(it), it.year, '', it.area, it.typeName)}</span>
                     <span className="follow-sep">·</span>
                     <span>{seen > 0 ? `看到第 ${seen} 集` : '还没开始看'}</span>
                   </div>

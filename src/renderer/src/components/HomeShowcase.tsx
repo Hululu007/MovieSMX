@@ -6,6 +6,7 @@ import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
 import { imgCss, imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
+import { cardMeta, cardMetaLines } from '@/lib/cardMeta'
 import { primeRatings, useStore } from '@/store'
 
 const FEEDS_KEY = 'moviesmx.homeShowcase.feeds.v1'
@@ -290,29 +291,39 @@ function MiniRail({
           }
         }}
       >
-        {items.map((v, i) => (
-          <button
-            key={`mini-${v.siteId}-${v.vodId}`}
-            type="button"
-            className="hdc-mini"
-            title={v.name}
-            onClick={() => {
-              if (!suppressClick.current) onOpen(v)
-            }}
-          >
-            <Poster
-              className="hdc-mini-poster"
-              src={v.pic}
-              name={v.name}
-              year={v.year}
-              siteId={v.siteId}
-              vodId={v.vodId}
-              noBadge
-              eager={i < 5}
-            />
-            <span className="hdc-mini-name">{v.name}</span>
-          </button>
-        ))}
+        {items.map((v, i) => {
+          const metaLines = cardMetaLines(v.remarks, v.year, v.area, v.typeName)
+          return (
+            <button
+              key={`mini-${v.siteId}-${v.vodId}`}
+              type="button"
+              className="hdc-mini"
+              title={v.name}
+              onClick={() => {
+                if (!suppressClick.current) onOpen(v)
+              }}
+            >
+              <Poster
+                className="hdc-mini-poster"
+                src={v.pic}
+                name={v.name}
+                year={v.year}
+                siteId={v.siteId}
+                vodId={v.vodId}
+                noBadge
+                eager={i < 5}
+              />
+              <span className="hdc-mini-name">{v.name}</span>
+              {metaLines.length ? (
+                <span className="hdc-mini-sub">
+                  {metaLines.map((line, li) => (
+                    <span key={li}>{line}</span>
+                  ))}
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
       </div>
       <button
         type="button"
@@ -635,7 +646,7 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
                         <span className="hdc-row-text">
                           <span className="hdc-row-name">{v.name}</span>
                           <span className="hdc-row-meta">
-                            {[v.year, v.typeName || v.remarks].filter(Boolean).join(' · ') || '暂无年份'}
+                            {cardMeta(v.remarks, v.year, v.siteName, v.area, v.typeName) || '暂无年份'}
                           </span>
                         </span>
                         <span className={`hdc-rank-score${sc.score > 0 ? '' : ' muted'}`}>
