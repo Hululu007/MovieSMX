@@ -6,6 +6,7 @@ import type {
   AiTurn,
   AppSettings,
   CatKey,
+  DoubanCardRef,
   FavoriteItem,
   FollowInput,
   HistoryItem,
@@ -28,7 +29,15 @@ import {
   updateStatus
 } from './updater'
 import { doubanLogin } from './douban-login'
-import { doubanInterests, doubanStatusOf, resetDoubanUserCache, setDoubanStatus } from './douban-user'
+import {
+  doubanCardMark,
+  doubanCardStatus,
+  doubanInterests,
+  doubanStatusOf,
+  doubanWatched,
+  resetDoubanUserCache,
+  setDoubanStatus
+} from './douban-user'
 import { submitFeedback } from './feedback'
 import * as meta from './meta'
 import { coverCacheStats, clearCoverCache, prefetchCovers } from './covers'
@@ -220,6 +229,12 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.doubanStatus, (_e, id: string) => doubanStatusOf(id))
   ipcMain.handle(IPC.doubanMark, (_e, id: string, status: 'doing' | 'mark' | 'done' | 'none') =>
     setDoubanStatus(id, status)
+  )
+  ipcMain.handle(IPC.doubanWatched, () => doubanWatched())
+  ipcMain.handle(IPC.doubanCardStatus, (_e, ref: DoubanCardRef) => doubanCardStatus(ref))
+  ipcMain.handle(
+    IPC.doubanCardMark,
+    (_e, ref: DoubanCardRef, status: 'doing' | 'mark' | 'done' | 'none') => doubanCardMark(ref, status)
   )
   // 意见反馈：提交到 sunmanxu.cn 的自建接口
   ipcMain.handle(IPC.feedbackSubmit, (_e, input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>

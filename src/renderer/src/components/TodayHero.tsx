@@ -6,6 +6,7 @@ import { imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
 import { cardMeta } from '@/lib/cardMeta'
 import { useStore } from '@/store'
+import { useDoubanMark } from './DoubanMarkMenu'
 
 const DOUBAN_REFERER = 'https://movie.douban.com/'
 const INTERVAL = 6500
@@ -81,6 +82,7 @@ export function TodayHero({
   const [detailCache, setDetailCache] = useState<Record<string, VodDetail>>({})
   const [detailLoading, setDetailLoading] = useState(false)
   const ratings = useStore((s) => s.ratings)
+  const { openMenu } = useDoubanMark()
   const safeActive = items.length ? Math.min(active, items.length - 1) : 0
   const current = items[safeActive]
 
@@ -259,6 +261,7 @@ export function TodayHero({
       aria-label="今日精选"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
+      onContextMenu={(e) => openMenu({ ...current.vod, doubanId: current.doubanId }, e)}
     >
       <div className="today-hero-stage">
         <div className="today-hero-bg">
@@ -398,6 +401,7 @@ export function TodayHero({
                   className={`today-mini-card${on ? ' on' : ''}`}
                   aria-pressed={on}
                   title={it.vod.name}
+                  onContextMenu={(e) => openMenu({ ...it.vod, doubanId: it.doubanId }, e)}
                   onClick={() => {
                     cancelHoverSwitch()
                     setActive(i)

@@ -4,6 +4,7 @@ import type { FollowItem } from '@shared/types'
 import { followHasUpdate, latestEpisodeText } from '@shared/follow'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { cardMeta } from '@/lib/cardMeta'
 import {
   checkFollows,
@@ -38,6 +39,7 @@ function detailState(it: FollowItem): Record<string, string> {
 export function Follow(): JSX.Element {
   const follows = useStore((s) => s.follows)
   const checking = useStore((s) => s.followChecking)
+  const { openMenu } = useDoubanMark()
   useEffect(() => {
     void loadFollows()
   }, [])
@@ -106,7 +108,11 @@ export function Follow(): JSX.Element {
             const seen = Number(it.seenEpisodes) || 0
             const latest = Number(it.latestEpisodes) || 0
             return (
-              <div className={`follow-card${hasUpdate ? ' has-update' : ''}`} key={`${it.siteId}-${it.vodId}`}>
+              <div
+                className={`follow-card${hasUpdate ? ' has-update' : ''}`}
+                key={`${it.siteId}-${it.vodId}`}
+                onContextMenu={(e) => openMenu({ name: it.name, year: it.year }, e)}
+              >
                 <Link className="follow-poster" to={`/detail/${encodeURIComponent(it.siteId)}/${encodeURIComponent(it.vodId)}`} state={detailState(it)}>
                   <Poster src={it.pic} name={it.name} siteId={it.siteId} vodId={it.vodId} />
                 </Link>

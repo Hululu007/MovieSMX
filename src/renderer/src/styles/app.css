@@ -4237,6 +4237,24 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: var(--text);
 }
 
+/* 版本列表的展开/收起放在平台标题同一行，不用滚到底部操作 */
+.rel-more.rel-more-inline {
+  display: inline-flex;
+  width: auto;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent, #7cb0ff);
+  font-size: 12px;
+  line-height: inherit;
+}
+
+.rel-more.rel-more-inline:hover {
+  color: var(--accent-hover, #a6c9ff);
+  text-decoration: underline;
+}
+
 /* 一个版本 = 一行按钮 + 下面这段更新简介 */
 .rel-item {
   border-bottom: 1px solid var(--line);
@@ -4903,6 +4921,93 @@ body.mx-menu .pb-btn[data-tip]::after {
 .ctx-item.danger:hover {
   background: rgba(220, 38, 38, 0.2);
   color: #ffb4ad;
+}
+
+/* 卡片右键豆瓣标记菜单 */
+.ctx-menu.dcm-menu {
+  padding: 6px;
+}
+
+.dcm-title {
+  padding: 5px 8px 7px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--line-1, rgba(255, 255, 255, 0.08));
+  margin-bottom: 4px;
+}
+
+.ctx-item.dcm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+}
+
+.ctx-item.dcm-item:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.ctx-item.dcm-item.active {
+  color: var(--accent, #6ea8ff);
+  background: var(--accent-soft, rgba(59, 130, 246, 0.14));
+  font-weight: 600;
+}
+
+.dcm-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.75;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.ctx-item.dcm-item.active .dcm-dot {
+  opacity: 1;
+  border-color: transparent;
+  background: var(--accent, #3b82f6);
+  color: var(--accent-fg, #fff);
+}
+
+.dcm-spin {
+  width: 11px;
+  height: 11px;
+  margin-left: auto;
+  border-width: 1.5px;
+}
+
+.dcm-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dcm-note.is-error {
+  color: #ff9f96;
+}
+
+.ctx-item.dcm-login {
+  color: var(--accent, #6ea8ff);
+}
+
+.dcm-extras {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line-1, rgba(255, 255, 255, 0.08));
 }
 
 .err-boundary {
@@ -6225,10 +6330,168 @@ body.mx-menu .pb-btn[data-tip]::after {
 }
 
 /* ------------------------------------------------------------ 豆瓣片单页 */
+.db-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  margin: 0 0 4px;
+  border: 1px solid var(--line-1, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.db-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 12.5px;
+  user-select: none;
+}
+
+.db-filter-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.db-filter-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 17px;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid var(--line-2, rgba(255, 255, 255, 0.18));
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 160ms var(--ease), border-color 160ms var(--ease);
+}
+
+.db-filter-box::after {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transform: translateX(-6px);
+  transition: transform 160ms var(--ease), background 160ms var(--ease);
+}
+
+.db-filter-toggle input:checked + .db-filter-box {
+  background: var(--accent, #3b82f6);
+  border-color: transparent;
+}
+
+.db-filter-toggle input:checked + .db-filter-box::after {
+  transform: translateX(6px);
+  background: #fff;
+}
+
+.db-filter-toggle input:focus-visible + .db-filter-box {
+  outline: 2px solid var(--accent-line, rgba(59, 130, 246, 0.6));
+  outline-offset: 2px;
+}
+
+.db-filter-toggle.is-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.db-filter-note {
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.db-filter-spin {
+  width: 11px;
+  height: 11px;
+  border-width: 1.5px;
+}
+
 .db-hint {
   margin: -6px 0 14px;
   font-size: 12px;
   color: var(--text-4);
+}
+
+/* 未登录时的居中登录卡片 */
+.db-login-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 240px);
+  padding: 24px 20px 72px;
+}
+
+.db-login-card {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  padding: 38px 34px 32px;
+  text-align: center;
+  border: 1px solid var(--line-1, var(--line));
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+}
+
+.db-login-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  color: var(--accent, #3b82f6);
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+}
+
+.db-login-card h3 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.db-login-card p {
+  margin: 0;
+  max-width: 350px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text-3);
+}
+
+.db-login-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 176px;
+  height: 42px;
+  margin-top: 8px;
+  padding: 0 26px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+.db-login-tip {
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+:root[data-light='on'] .db-login-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.045), rgba(15, 23, 42, 0.018));
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.08);
 }
 
 .db-grid {
@@ -9682,6 +9945,14 @@ select:focus {
 .actor-modal {
   backdrop-filter: blur(16px) saturate(1.12);
   -webkit-backdrop-filter: blur(16px) saturate(1.12);
+}
+
+/* 右键菜单常叠在海报/标题上，不能跟着底图模式一起变半透明，否则字看不清 */
+.ctx-menu {
+  background: color-mix(in srgb, var(--bg-2) 96%, transparent);
+}
+:root[data-light='on'] .ctx-menu {
+  background: rgba(255, 255, 255, 0.97);
 }
 
 .theme-custom,

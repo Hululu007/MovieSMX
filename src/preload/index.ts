@@ -114,6 +114,13 @@ const api = {
   /** 把状态写回豆瓣；none 表示清除标记 */
   doubanMark: (id: string, status: 'doing' | 'mark' | 'done' | 'none') =>
     ipcRenderer.invoke(IPC.doubanMark, id, status),
+  /** 豆瓣标记为「看过」的轻量列表，首页自动过滤用 */
+  doubanWatched: () => ipcRenderer.invoke(IPC.doubanWatched),
+  /** 卡片右键：查询某张卡在豆瓣的状态（无 ID 时按片名 + 年份匹配） */
+  doubanCardStatus: (ref: unknown) => ipcRenderer.invoke(IPC.doubanCardStatus, ref),
+  /** 卡片右键：直接标记/取消豆瓣状态，返回实际写入的条目 ID */
+  doubanCardMark: (ref: unknown, status: 'doing' | 'mark' | 'done' | 'none') =>
+    ipcRenderer.invoke(IPC.doubanCardMark, ref, status),
   /** 提交意见反馈到 sunmanxu.cn */
   feedback: {
     submit: (input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>

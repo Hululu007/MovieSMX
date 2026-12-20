@@ -1,11 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { titleKey } from '@shared/metakey'
 import type {
+  DoubanCardRef,
+  DoubanCardStatusResult,
   DoubanInterest,
   DoubanInterestPage,
   DoubanStatus,
-  DoubanStatusResult
+  DoubanStatusResult,
+  DoubanWatchedItem,
+  DoubanWatchedResult
 } from '@shared/types'
+import { metaCached, metaDetail } from './meta'
 import { dataDir } from './store'
 
 /**
@@ -309,6 +315,129 @@ export async function doubanStatusOf(id: string): Promise<DoubanStatusResult> {
   }
 }
 
+/* ---------------------------------------------------- 卡片右键：解析 + 标记 */
+
+function shortYear(y?: string): string {
+  return String(y ?? '').trim().slice(0, 4)
+}
+
+function sameYear(a: string, b: string): boolean {
+  return !a || !b || a === b
+}
+
+/** 先在用户豆瓣片单里按 ID 找；没有 ID 时按归一化片名 + 年份找 */
+function pickInterestRow(rows: Cached[], ref: DoubanCardRef, id?: string): Cached | undefined {
+  if (id) return rows.find((x) => x.it.id === id)
+  const t = titleKey(ref.name || '')
+  if (!t) return undefined
+  const y = shortYear(ref.year)
+  const sameTitle = rows.filter((x) => titleKey(x.it.title) === t)
+  return sameTitle.find((x) => sameYear(shortYear(x.it.year), y))
+}
+
+function validDoubanId(raw?: string): string {
+  const id = String(raw ?? '').trim()
+  return /^\d+$/.test(id) ? id : ''
+}
+
+function authState(): { ok: true; cookie: string; uid: string } | { ok: false; error: string } {
+  const c = cookie()
+  if (!c) return { ok: false, error: '还没登录豆瓣' }
+  const uid = uidOf(c)
+  if (!uid) return { ok: false, error: 'Cookie 里没有账号信息，重新登录一次' }
+  return { ok: true, cookie: c, uid }
+}
+
+interface RowLookup {
+  rows: Cached[]
+  error?: string
+  needLogin?: boolean
+}
+
+/** 读取全部豆瓣片单；网络失败但有同账号本地缓存时退回缓存 */
+async function rowsForCard(uid: string): Promise<RowLookup> {
+  try {
+    const r = await getAll(false)
+    return { rows: r.rows }
+  } catch (e) {
+    const db = load()
+    if (db.all.length && db.uid === uid) return { rows: db.all }
+    return {
+      rows: [],
+      error: e instanceof Error ? e.message : '读取豆瓣状态失败',
+      needLogin: e instanceof DoubanAuthError
+    }
+  }
+}
+
+/**
+ * 卡片右键菜单打开时调用：只读缓存/片单，不主动搜豆瓣，避免菜单转圈。
+ * 返回片单里已有的状态和解析到的条目 ID；不在片单里就是 none。
+ */
+export async function doubanCardStatus(ref: DoubanCardRef): Promise<DoubanCardStatusResult> {
+  const name = String(ref?.name ?? '').trim()
+  if (!name) return { ok: false, status: 'none', error: '片名为空' }
+  const auth = authState()
+  if (!auth.ok) return { ok: false, status: 'none', error: auth.error, needLogin: true }
+  const { rows, error, needLogin } = await rowsForCard(auth.uid)
+  if (error) return { ok: false, status: 'none', error, needLogin }
+  const explicit = validDoubanId(ref.doubanId)
+  const metaId = validDoubanId(metaCached(name, shortYear(ref.year))?.douban?.id)
+  const id = explicit || metaId
+  const hit = pickInterestRow(rows, ref, id)
+  return { ok: true, status: hit?.st ?? 'none', id: hit?.it.id || id || undefined }
+}
+
+/**
+ * 卡片右键写回豆瓣状态。片单里没有、缓存里也没有豆瓣 ID 时，
+ * 才去搜一次豆瓣补齐 ID，再走原来的 setDoubanStatus 写回。
+ */
+export async function doubanCardMark(
+  ref: DoubanCardRef,
+  status: StatusValue
+): Promise<DoubanCardStatusResult> {
+  const name = String(ref?.name ?? '').trim()
+  if (!name) return { ok: false, status: 'none', error: '片名为空' }
+  if (status !== 'doing' && status !== 'mark' && status !== 'done' && status !== 'none') {
+    return { ok: false, status: 'none', error: '豆瓣状态无效' }
+  }
+  const auth = authState()
+  if (!auth.ok) return { ok: false, status: 'none', error: auth.error, needLogin: true }
+  const { rows, error, needLogin } = await rowsForCard(auth.uid)
+  if (error) return { ok: false, status: 'none', error, needLogin }
+
+  let id = validDoubanId(ref.doubanId) || validDoubanId(metaCached(name, shortYear(ref.year))?.douban?.id)
+  let hit = pickInterestRow(rows, ref, id)
+  if (!id) id = validDoubanId(hit?.it.id)
+  if (!id && status !== 'none') {
+    try {
+      const m = await metaDetail(name, shortYear(ref.year))
+      id = validDoubanId(m?.douban?.id)
+      if (id) hit = rows.find((x) => x.it.id === id)
+    } catch {
+      /* 搜不到就下面统一报错 */
+    }
+  }
+  if (!id) {
+    if (status === 'none') return { ok: true, status: 'none' }
+    return { ok: false, status: 'none', error: '没找到对应的豆瓣条目，暂时标不上' }
+  }
+  const res = await setDoubanStatus(id, status)
+  return { ...res, id }
+}
+
+/** 首页自动隐藏用：所有标记为「看过」的条目，只带标题/年份/ID */
+export async function doubanWatched(): Promise<DoubanWatchedResult> {
+  const auth = authState()
+  if (!auth.ok) return { ok: false, items: [], error: auth.error, needLogin: true }
+  const { rows, error, needLogin } = await rowsForCard(auth.uid)
+  if (error) return { ok: false, items: [], error, needLogin }
+  const items: DoubanWatchedItem[] = rows
+    .filter((x) => x.st === 'done' && x.it.id)
+    .map((x) => ({ id: x.it.id, title: x.it.title, year: shortYear(x.it.year) }))
+  return { ok: true, items }
+}
+
 /* ------------------------------------------------------------ 写回豆瓣 */
 
 function isAuthBody(j: unknown): boolean {
@@ -377,12 +506,43 @@ async function fetchCurrent(c: string, id: string): Promise<CurrentInterest | nu
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const res = await fetch(`https://m.douban.com/rexxar/api/v2/movie/${id}/interest`, {
+    // 部分账号下移动端 interest 接口会返回 need_permission（即便已登录），
+    // 所以移动端失败/鉴权失败时不直接判定掉登录，继续走网页版兜底。
+    try {
+      const res = await fetch(`https://m.douban.com/rexxar/api/v2/movie/${id}/interest`, {
+        headers: {
+          'user-agent': UA_PC,
+          referer: `https://m.douban.com/movie/subject/${id}/`,
+          accept: 'application/json, text/plain, */*',
+          'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          cookie: c
+        },
+        signal: controller.signal
+      })
+      if (res.ok) {
+        const j = (await res.json()) as RawInterest & { code?: number; msg?: string }
+        if (!isAuthBody(j)) {
+          if (!j?.status) return { status: 'none', rating: 0, comment: '', tags: [], private: false }
+          const rawTags = Array.isArray(j.tags) ? j.tags : []
+          return {
+            status: normStatus(j.status),
+            id: j.id !== undefined ? String(j.id) : undefined,
+            rating: Number(j.rating && typeof j.rating === 'object' ? j.rating.value : j.rating ?? 0) || 0,
+            comment: String(j.comment ?? ''),
+            tags: rawTags.map(String),
+            private: Boolean(j.private)
+          }
+        }
+      }
+    } catch {
+      /* 移动端接口抖动/拒绝时用网页版快照兜底 */
+    }
+    const res = await fetch(`https://movie.douban.com/j/subject/${id}/interest`, {
       headers: {
         'user-agent': UA_PC,
-        referer: `https://m.douban.com/movie/subject/${id}/`,
-        accept: 'application/json, text/plain, */*',
-        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        referer: `https://movie.douban.com/subject/${id}/`,
+        accept: 'application/json, text/javascript, */*; q=0.01',
+        'x-requested-with': 'XMLHttpRequest',
         cookie: c
       },
       signal: controller.signal
@@ -390,63 +550,28 @@ async function fetchCurrent(c: string, id: string): Promise<CurrentInterest | nu
     if (res.status === 401 || res.status === 403) {
       throw new DoubanAuthError('豆瓣登录过期了，重新登录一次')
     }
-    if (res.status === 404) return null
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const j = (await res.json()) as RawInterest & { code?: number; msg?: string }
-    if (isAuthBody(j)) throw new DoubanAuthError('豆瓣登录过期了，重新登录一次')
-    if (!j?.status) return { status: 'none', rating: 0, comment: '', tags: [], private: false }
-    const rawTags = Array.isArray(j.tags) ? j.tags : []
-    return {
-      status: normStatus(j.status),
-      id: j.id !== undefined ? String(j.id) : undefined,
-      rating: Number(j.rating && typeof j.rating === 'object' ? j.rating.value : j.rating ?? 0) || 0,
-      comment: String(j.comment ?? ''),
-      tags: rawTags.map(String),
-      private: Boolean(j.private)
+    const j = (await res.json()) as {
+      interest_status?: string
+      html?: string
+      tags?: string[]
+      my_tags?: string[]
+      code?: number
+      msg?: string
     }
-  } catch (e) {
-    if (e instanceof DoubanAuthError) throw e
-    // 移动端接口抖动时用网页版快照兜底
-    try {
-      const res = await fetch(`https://movie.douban.com/j/subject/${id}/interest`, {
-        headers: {
-          'user-agent': UA_PC,
-          referer: `https://movie.douban.com/subject/${id}/`,
-          accept: 'application/json, text/javascript, */*; q=0.01',
-          'x-requested-with': 'XMLHttpRequest',
-          cookie: c
-        },
-        signal: controller.signal
-      })
-      if (res.status === 401 || res.status === 403) {
-        throw new DoubanAuthError('豆瓣登录过期了，重新登录一次')
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const j = (await res.json()) as {
-        interest_status?: string
-        html?: string
-        tags?: string[]
-        my_tags?: string[]
-        code?: number
-        msg?: string
-      }
-      if (isAuthBody(j)) throw new DoubanAuthError('豆瓣登录过期了，重新登录一次')
-      const st = statusFromWeb(j.interest_status)
-      const html = String(j.html ?? '')
-      return {
-        status: st,
-        rating: parseHtmlNumber(html, 'n_rating') ?? 0,
-        comment: '',
-        tags: Array.isArray(j.my_tags)
-          ? j.my_tags.map(String)
-          : Array.isArray(j.tags)
-            ? j.tags.map(String)
-            : [],
-        private: parseHtmlChecked(html, 'inp-private') ?? false
-      }
-    } catch (e2) {
-      if (e2 instanceof DoubanAuthError) throw e2
-      throw e
+    if (isAuthBody(j)) throw new DoubanAuthError('豆瓣登录过期了，重新登录一次')
+    const st = statusFromWeb(j.interest_status)
+    const html = String(j.html ?? '')
+    return {
+      status: st,
+      rating: parseHtmlNumber(html, 'n_rating') ?? 0,
+      comment: '',
+      tags: Array.isArray(j.my_tags)
+        ? j.my_tags.map(String)
+        : Array.isArray(j.tags)
+          ? j.tags.map(String)
+          : [],
+      private: parseHtmlChecked(html, 'inp-private') ?? false
     }
   } finally {
     clearTimeout(timer)
@@ -652,7 +777,6 @@ export async function setDoubanStatus(id: string, status: StatusValue): Promise<
           const r2 = await removeMobile(c, ck, sid)
           if (!r2.ok) lastErr = r2.error || lastErr
         } catch (e) {
-          if (e instanceof DoubanAuthError) throw e
           lastErr = e instanceof Error ? e.message : lastErr
         }
         after = await fetchCurrent(c, sid).catch(() => null)
@@ -680,7 +804,6 @@ export async function setDoubanStatus(id: string, status: StatusValue): Promise<
         posted = r2.ok
         if (!r2.ok) lastErr = r2.error || lastErr
       } catch (e) {
-        if (e instanceof DoubanAuthError) throw e
         lastErr = e instanceof Error ? e.message : lastErr
       }
     }

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { HistoryItem } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
-import { CtxMenu } from '@/components/CtxMenu'
-import type { CtxItem } from '@/components/CtxMenu'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { fmtTime, relativeTime, watchPercent } from '@/lib/format'
 import { cardMeta } from '@/lib/cardMeta'
 import { loadLibrary, useStore } from '@/store'
@@ -15,7 +15,11 @@ const VIEW_KEY = 'moviesmx.continue.view'
 export function Continue(): JSX.Element {
   const history = useStore((s) => s.history)
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'card'))
-  const [menu, setMenu] = useState<{ x: number; y: number; items: CtxItem[] } | null>(null)
+  const { openMenu } = useDoubanMark()
+
+  const deleteRecord = (item: HistoryItem): void => {
+    void window.api.library.removeHistory(item.siteId, item.vodId).then(() => void loadLibrary())
+  }
 
   const pick = (v: View): void => {
     setView(v)
@@ -60,24 +64,11 @@ export function Continue(): JSX.Element {
                   className="continue-card"
                   key={group.key}
                   to={`/play/${encodeURIComponent(item.siteId)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}?n=${encodeURIComponent(group.name)}`}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    setMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      items: [
-                        {
-                          label: '删除记录',
-                          danger: true,
-                          onClick: () => {
-                            void window.api.library
-                              .removeHistory(item.siteId, item.vodId)
-                              .then(() => void loadLibrary())
-                          }
-                        }
-                      ]
-                    })
-                  }}
+                  onContextMenu={(e) =>
+                    openMenu({ name: group.name, year: item.year }, e, [
+                      { label: '删除记录', danger: true, onClick: () => deleteRecord(item) }
+                    ])
+                  }
                 >
                   <div className="continue-poster">
                     <Poster
@@ -132,24 +123,11 @@ export function Continue(): JSX.Element {
                   className="cw-row"
                   key={group.key}
                   to={`/play/${encodeURIComponent(item.siteId)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}?n=${encodeURIComponent(group.name)}`}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    setMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      items: [
-                        {
-                          label: '删除记录',
-                          danger: true,
-                          onClick: () => {
-                            void window.api.library
-                              .removeHistory(item.siteId, item.vodId)
-                              .then(() => void loadLibrary())
-                          }
-                        }
-                      ]
-                    })
-                  }}
+                  onContextMenu={(e) =>
+                    openMenu({ name: group.name, year: item.year }, e, [
+                      { label: '删除记录', danger: true, onClick: () => deleteRecord(item) }
+                    ])
+                  }
                 >
                   <span className="cw-c1 cw-title">
                     <span className="cw-poster">
@@ -196,7 +174,6 @@ export function Continue(): JSX.Element {
         </div>
       )}
 
-      {menu ? <CtxMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
-    </div>
+      </div>
   )
 }

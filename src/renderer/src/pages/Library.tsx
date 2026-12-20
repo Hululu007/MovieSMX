@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
-import { CtxMenu } from '@/components/CtxMenu'
-import type { CtxItem } from '@/components/CtxMenu'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { loadLibrary, useStore } from '@/store'
 import { cardMeta } from '@/lib/cardMeta'
 
 export function Library(): JSX.Element {
   const favorites = useStore((s) => s.favorites)
-  const [menu, setMenu] = useState<{ x: number; y: number; items: CtxItem[] } | null>(null)
+  const { openMenu } = useDoubanMark()
 
   useEffect(() => {
     void loadLibrary()
@@ -34,14 +33,11 @@ export function Library(): JSX.Element {
             <div
               className="fav-item"
               key={`${f.siteId}-${f.vodId}`}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                setMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  items: [{ label: '取消收藏', danger: true, onClick: dropFavorite(f.siteId, f.vodId) }]
-                })
-              }}
+              onContextMenu={(e) =>
+                openMenu({ name: f.name, year: f.year }, e, [
+                  { label: '取消收藏', danger: true, onClick: dropFavorite(f.siteId, f.vodId) }
+                ])
+              }
             >
               <Link
                 className="result-card"
@@ -82,7 +78,6 @@ export function Library(): JSX.Element {
         </div>
       )}
 
-      {menu ? <CtxMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
-    </div>
+      </div>
   )
 }

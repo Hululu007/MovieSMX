@@ -13,12 +13,15 @@ import type {
   DlDiskInfo,
   DlRequest,
   DlState,
+  DoubanCardRef,
+  DoubanCardStatusResult,
   DoubanComment,
   ActorInfo,
   Credit,
   DoubanInterestPage,
   DoubanStatus,
   DoubanStatusResult,
+  DoubanWatchedResult,
   FeedbackInput,
   FeedbackResult,
   FavoriteItem,
@@ -92,6 +95,15 @@ declare global {
         id: string,
         status: DoubanStatus | 'none'
       ) => Promise<DoubanStatusResult>
+      /** 豆瓣标记为「看过」的轻量列表，首页自动过滤用 */
+      doubanWatched: () => Promise<DoubanWatchedResult>
+      /** 卡片右键：查询某张卡在豆瓣的状态（无 ID 时按片名 + 年份匹配） */
+      doubanCardStatus: (ref: DoubanCardRef) => Promise<DoubanCardStatusResult>
+      /** 卡片右键：直接标记/取消豆瓣状态，返回实际写入的条目 ID */
+      doubanCardMark: (
+        ref: DoubanCardRef,
+        status: DoubanStatus | 'none'
+      ) => Promise<DoubanCardStatusResult>
       /** 提交意见反馈到 sunmanxu.cn */
       feedback: {
         submit: (input: FeedbackInput) => Promise<FeedbackResult>

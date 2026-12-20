@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { NasSearchItem, VodBundle } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { primeRatings } from '@/store'
 import { cardMeta } from '@/lib/cardMeta'
 import { NasPlayer } from './Nas'
@@ -19,6 +20,7 @@ export function Search(): JSX.Element {
   const [nasSources, setNasSources] = useState(0)
   const [nasErrors, setNasErrors] = useState<string[]>([])
   const [playing, setPlaying] = useState<{ url: string; name: string } | null>(null)
+  const { openMenu } = useDoubanMark()
 
   useEffect(() => {
     let alive = true
@@ -180,6 +182,12 @@ export function Search(): JSX.Element {
               key={`${first.siteId}-${first.vodId}`}
               to={`/detail/${encodeURIComponent(first.siteId)}/${encodeURIComponent(first.vodId)}`}
               state={first}
+              onContextMenu={(e) =>
+                openMenu(
+                  { name: bundle.name, year: bundle.year, sub: (bundle as { sub?: string }).sub },
+                  e
+                )
+              }
             >
               <div className="result-poster">
                 <Poster

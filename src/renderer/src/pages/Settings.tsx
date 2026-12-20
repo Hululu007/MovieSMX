@@ -239,16 +239,20 @@ function ReleaseGroup({
       <div className="rel-head">
         <span className="rel-name">{label}</span>
         {items.length ? <span className="muted">{items.length} 个版本</span> : null}
+        {items.length && rest.length ? (
+          <button
+            type="button"
+            className="rel-more rel-more-inline"
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? '收起' : `展开其余 ${rest.length} 个版本`}
+          </button>
+        ) : null}
       </div>
       {items.length ? (
         <>
           {rows(head, true)}
           {open ? rows(rest, false) : null}
-          {rest.length ? (
-            <button type="button" className="rel-more" onClick={() => setOpen((v) => !v)}>
-              {open ? '收起' : `展开其余 ${rest.length} 个版本`}
-            </button>
-          ) : null}
         </>
       ) : (
         <div className="kv rel-row">

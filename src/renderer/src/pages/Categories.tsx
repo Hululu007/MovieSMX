@@ -8,9 +8,10 @@ import { VodCard } from '@/components/VodCard'
 import { TodayHero } from '@/components/TodayHero'
 import { HomeShowcase } from '@/components/HomeShowcase'
 import { Icon } from '@/components/Icon'
-import { primeRatings, toast, useStore } from '@/store'
+import { primeRatings, refreshDoubanWatched, toast, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
 import { imgUrl } from '@/lib/img'
+import { useDoubanFilter } from '@/lib/doubanFilter'
 import { IpCategory } from './IpCategory'
 
 type TabKey = CatKey | 'picks'
@@ -302,6 +303,11 @@ export function Categories(): JSX.Element {
   const [err, setErr] = useState('')
   const ratings = useStore((s) => s.ratings)
   const settings = useStore((s) => s.settings)
+  const { active: hideWatched, isWatched } = useDoubanFilter()
+  // 首页开着「隐藏看过」时，进首页/切页签都跟主进程对一次（详情页改过标记也能马上生效）
+  useEffect(() => {
+    if (settings.doubanHideWatched) void refreshDoubanWatched()
+  }, [settings.doubanHideWatched, cat])
   const [ethicsUntil, setEthicsUntil] = useState<number>(readEthicsUntil)
   const ethicsUnlocked = ethicsUntil > Date.now()
   const ethicsClickRef = useRef({ n: 0, at: 0 })
@@ -600,6 +606,22 @@ export function Categories(): JSX.Element {
 
   /* 排序在本地做：评分陆续回来会自己往前挪，不用重新抓片单 */
   const [seed, setSeed] = useState(SESSION_SEED)
+  const visibleItems = useMemo(
+    () => (hideWatched ? items.filter((v) => !isWatched(v)) : items),
+    [items, hideWatched, isWatched]
+  )
+  const visibleMix = useMemo(
+    () => (hideWatched ? mix.filter((v) => !isWatched(v)) : mix),
+    [mix, hideWatched, isWatched]
+  )
+  const visibleHero = useMemo(() => {
+    if (!hero) return null
+    if (!hideWatched) return hero
+    return {
+      ...hero,
+      items: hero.items.filter((it) => !isWatched({ ...it.vod, doubanId: it.doubanId }))
+    }
+  }, [hero, hideWatched, isWatched])
   const shown = useMemo(() => {
     if (sort === 'default') {
       /*
@@ -608,8 +630,8 @@ export function Categories(): JSX.Element {
        * 但每次打开具体哪几部、什么顺序都不一样。之后的条目保持原序，滚动时不会乱跳。
        */
       const HEAD = 72
-      const head = items.slice(0, HEAD)
-      const tail = items.slice(HEAD)
+      const head = visibleItems.slice(0, HEAD)
+      const tail = visibleItems.slice(HEAD)
       const arr = head.map((v, i) => {
         const s = scoreOf(v, ratings)
         // 口碑片单里的片单列一档，永远压在其他片前面，档内按片单排名（越出名越靠前）
@@ -622,7 +644,7 @@ export function Categories(): JSX.Element {
       arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.s !== a.s ? b.s - a.s : a.k - b.k))
       return [...arr.map((x) => x.v), ...tail]
     }
-    const arr = [...items]
+    const arr = [...visibleItems]
     if (sort === 'rating') {
       arr.sort((a, b) => scoreOf(b, ratings) - scoreOf(a, ratings))
     } else if (sort === 'yearNew') {
@@ -632,13 +654,13 @@ export function Categories(): JSX.Element {
       arr.sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999))
     }
     return arr
-  }, [items, sort, ratings, seed])
+  }, [visibleItems, sort, ratings, seed])
 
   /* 评分这一档里有多少已经查到分了，让「评分」排序的进度看得见 */
   const ratedCount = useMemo(() => {
     if (sort !== 'rating') return 0
-    return items.reduce((n, v) => n + (scoreOf(v, ratings) > 0 ? 1 : 0), 0)
-  }, [items, sort, ratings])
+    return visibleItems.reduce((n, v) => n + (scoreOf(v, ratings) > 0 ? 1 : 0), 0)
+  }, [visibleItems, sort, ratings])
 
   // 触底再拉一页
   useEffect(() => {
@@ -815,9 +837,9 @@ export function Categories(): JSX.Element {
       ) : null}
 
       {!noSources && HERO_TABS.has(cat) ? (
-        hero?.items.length ? (
+        visibleHero?.items.length ? (
           <TodayHero
-          picks={hero}
+          picks={visibleHero}
           eyebrow={HERO_EYEBROW[cat]}
           cat={cat}
           onPicks={(res) => {
@@ -840,8 +862,8 @@ export function Categories(): JSX.Element {
       {!noSources && cat === 'picks' ? (
         <section className="picks-page" aria-label="精选口碑好片">
           <HomeShowcase>
-            {mix.length ? (
-              mix.map((vod) => <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} eager />)
+            {visibleMix.length ? (
+              visibleMix.map((vod) => <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} eager />)
             ) : mixLoading ? (
               Array.from({ length: 12 }, (_, i) => (
                 <div className="vod-card" key={`mx${i}`}>
@@ -854,7 +876,12 @@ export function Categories(): JSX.Element {
             ) : (
               <div className="cat-empty">
                 <Icon name="star" size={24} />
-                <p>{mixErr || '没抽到能播的名作，点右上角「换一批」'}</p>
+                <p>
+                  {mixErr ||
+                    (hideWatched && mix.length
+                      ? '这一批片单都已标为豆瓣「看过」，已按设置隐藏，点「换一批」换一批。'
+                      : '没抽到能播的名作，点右上角「换一批」')}
+                </p>
                 <button type="button" className="btn btn-sm" onClick={() => setMixSalt((n) => n + 1)}>
                   <Icon name="refresh" size={13} /> 换一批
                 </button>
@@ -869,6 +896,19 @@ export function Categories(): JSX.Element {
           {shown.map((vod) => (
             <VodCard key={`${vod.siteId}-${vod.vodId}`} vod={vod} />
           ))}
+        </div>
+      ) : null}
+
+      {!noSources &&
+      cat !== 'picks' &&
+      !isIp(cat) &&
+      !shown.length &&
+      items.length > 0 &&
+      !loading &&
+      hideWatched ? (
+        <div className="cat-empty">
+          <Icon name="star" size={24} />
+          <p>当前页的片子都已在豆瓣标记为「看过」，已按设置隐藏。可在「豆瓣」页关闭自动隐藏。</p>
         </div>
       ) : null}
 

@@ -4,14 +4,22 @@ import { useStore } from '@/store'
 import { Poster } from './Poster'
 import { specOf } from '@/lib/spec'
 import { cardMeta } from '@/lib/cardMeta'
+import { useDoubanMark } from './DoubanMarkMenu'
 
 export function VodCard({ vod, eager }: { vod: Vod; eager?: boolean }): JSX.Element {
   const to = `/detail/${encodeURIComponent(vod.siteId)}/${encodeURIComponent(vod.vodId)}`
   const showSpec = useStore((s) => s.settings.specBadges !== false)
   const specs = showSpec ? specOf(vod.name, vod.remarks, vod.sub) : []
+  const { openMenu } = useDoubanMark()
   // 顺带把这张卡的资料带到详情页，先铺版面再去补简介/选集
   return (
-    <Link className="vod-card" to={to} state={vod} title={vod.name}>
+    <Link
+      className="vod-card"
+      to={to}
+      state={vod}
+      title={vod.name}
+      onContextMenu={(e) => openMenu(vod, e)}
+    >
       <Poster
         src={vod.pic}
         name={vod.name}

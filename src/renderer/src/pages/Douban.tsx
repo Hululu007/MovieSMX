@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { imgUrl } from '@/lib/img'
 import { cardMeta } from '@/lib/cardMeta'
-import { toast, useStore } from '@/store'
+import { refreshDoubanWatched, toast, updateSettings, useStore } from '@/store'
 import type {
   DoubanInterest,
   DoubanStatus,
@@ -31,6 +31,7 @@ interface State {
   total: number
   loading: boolean
   error?: string
+  needLogin?: boolean
 }
 
 const EMPTY: State = { items: [], total: 0, loading: true }
@@ -94,7 +95,13 @@ export function Douban(): JSX.Element {
   const navigate = useNavigate()
   const history = useStore((s) => s.history)
   const follows = useStore((s) => s.follows)
+  const hideWatched = useStore((s) => s.settings.doubanHideWatched === true)
+  const watchedLoading = useStore((s) => s.doubanWatchedLoading)
+  const watchedError = useStore((s) => s.doubanWatchedError)
+  const watchedNeedLogin = useStore((s) => s.doubanWatchedNeedLogin)
   const [tab, setTab] = useState<DoubanStatus>('doing')
+  const [togglingHide, setTogglingHide] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
   const [data, setData] = useState<Record<DoubanStatus, State>>({
     doing: { ...EMPTY },
     mark: { ...EMPTY },
@@ -116,7 +123,8 @@ export function Douban(): JSX.Element {
         items: r.items ?? [],
         total: r.total ?? 0,
         loading: false,
-        error: r.ok ? undefined : r.error
+        error: r.ok ? undefined : r.error,
+        needLogin: Boolean(r.needLogin)
       }
     }))
   }, [])
@@ -127,6 +135,7 @@ export function Douban(): JSX.Element {
       for (let i = 0; i < ORDER.length; i++) {
         await load(ORDER[i], force && i === 0)
       }
+      void refreshDoubanWatched()
     },
     [load]
   )
@@ -220,14 +229,43 @@ export function Douban(): JSX.Element {
   }
 
   const login = async (): Promise<void> => {
-    const r = await window.api.doubanLogin()
-    if (r.ok) {
-      toast('豆瓣已登录，正在拉取片单…')
-      await reloadAll(true)
-    } else if (r.error) {
-      toast(r.error)
+    if (loggingIn) return
+    setLoggingIn(true)
+    try {
+      const r = await window.api.doubanLogin()
+      if (r.ok) {
+        toast('豆瓣已登录，正在拉取片单…')
+        await reloadAll(true)
+        void refreshDoubanWatched()
+      } else if (r.error) {
+        toast(r.error)
+      }
+    } finally {
+      setLoggingIn(false)
     }
   }
+
+  const toggleHide = async (on: boolean): Promise<void> => {
+    if (togglingHide) return
+    setTogglingHide(true)
+    try {
+      await updateSettings({ doubanHideWatched: on })
+      if (on) {
+        await refreshDoubanWatched()
+        toast('已开启：首页会自动隐藏豆瓣看过的卡片')
+      } else {
+        toast('已关闭自动隐藏')
+      }
+    } catch {
+      toast('保存设置失败，请稍后再试')
+    } finally {
+      setTogglingHide(false)
+    }
+  }
+
+  const needLogin =
+    data.doing.needLogin || data.mark.needLogin || data.done.needLogin || watchedNeedLogin
+  const listsLoading = data.doing.loading || data.mark.loading || data.done.loading
 
   return (
     <div className="page db-page">
@@ -255,6 +293,17 @@ export function Douban(): JSX.Element {
               )
             })}
           </div>
+          {!needLogin && !listsLoading ? (
+            <button
+              type="button"
+              className="btn btn-sm db-login-btn"
+              disabled={loggingIn}
+              title="重新登录豆瓣或切换账号"
+              onClick={() => void login()}
+            >
+              <Icon name="douban" size={13} /> {loggingIn ? '登录中…' : '重新登录'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm"
@@ -265,6 +314,55 @@ export function Douban(): JSX.Element {
             <Icon name="refresh" size={13} /> 刷新
           </button>
         </div>
+      </div>
+
+      {needLogin ? (
+        <div className="db-login-hero">
+          <div className="db-login-card">
+            <span className="db-login-icon" aria-hidden>
+              <Icon name="douban" size={32} />
+            </span>
+            <h3>登录豆瓣，同步你的片单</h3>
+            <p>登录后可同步「在看 / 想看 / 看过」，也可以直接在首页卡片右键标记豆瓣状态。</p>
+            <button
+              type="button"
+              className="btn btn-primary db-login-main"
+              disabled={loggingIn}
+              onClick={() => void login()}
+            >
+              <Icon name="douban" size={16} /> {loggingIn ? '等待登录…' : '登录豆瓣'}
+            </button>
+            <span className="db-login-tip">登录窗口会在软件内打开，按窗口提示完成登录即可</span>
+          </div>
+        </div>
+      ) : (
+        <>
+      <div className="db-filter-row">
+        <label
+          className={`db-filter-toggle${needLogin ? ' is-disabled' : ''}`}
+          title={
+            needLogin
+              ? '先登录豆瓣才能按看过自动过滤'
+              : '开启后，Hero 和首页/分类页的片单会自动隐藏豆瓣标记为「看过」的卡片'
+          }
+        >
+          <input
+            type="checkbox"
+            checked={hideWatched}
+            disabled={needLogin || togglingHide || watchedLoading}
+            onChange={(e) => void toggleHide(e.target.checked)}
+          />
+          <span className="db-filter-box" aria-hidden />
+          <span>自动隐藏首页看过的卡片</span>
+          {watchedLoading && hideWatched ? <span className="spin db-filter-spin" /> : null}
+        </label>
+        <span className="db-filter-note">
+          {needLogin
+            ? '登录豆瓣后可用'
+            : watchedError && hideWatched
+              ? watchedError
+              : '只过滤首页 Hero 和分类片单，搜索、收藏、追剧不受影响'}
+        </span>
       </div>
 
       <p className="db-hint">{TABS.find((t) => t.key === tab)?.hint}</p>
@@ -284,9 +382,19 @@ export function Douban(): JSX.Element {
         <div className="empty">
           <Icon name="star" size={24} />
           <p>{cur.error}</p>
-          <button type="button" className="btn btn-primary" onClick={() => void login()}>
-            登录豆瓣
-          </button>
+          {cur.needLogin ? (
+            <button type="button" className="btn btn-primary" onClick={() => void login()}>
+              登录豆瓣
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void load(tab, true)}
+            >
+              重试
+            </button>
+          )}
         </div>
       ) : null}
 
@@ -362,6 +470,8 @@ export function Douban(): JSX.Element {
           详情页也能改豆瓣的「在看 / 想看 / 看过」。
         </p>
       ) : null}
+        </>
+      )}
     </div>
   )
 }

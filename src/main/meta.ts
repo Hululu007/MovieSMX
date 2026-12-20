@@ -640,6 +640,11 @@ async function fetchMeta(name: string, year: string): Promise<FilmMeta> {
   return meta
 }
 
+/** 只读本地缓存，不发网络请求（卡片右键豆瓣标记先走它拿 douban id） */
+export function metaCached(name: string, year: string): FilmMeta | null {
+  return load()[metaKey(name, year)] ?? null
+}
+
 export async function metaDetail(name: string, year: string): Promise<FilmMeta | null> {
   const key = metaKey(name, year)
   const hit = load()[key]

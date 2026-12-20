@@ -7,6 +7,7 @@ import { WinBar } from '@/components/WinBar'
 import { FrostBand } from '@/components/FrostBand'
 import { ScrollRail } from '@/components/ScrollRail'
 import { CloseConfirm } from '@/components/CloseConfirm'
+import { DoubanMarkProvider } from '@/components/DoubanMarkMenu'
 import { DropZone } from '@/components/DropZone'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AiChat } from '@/pages/AiChat'
@@ -304,7 +305,9 @@ export function App(): JSX.Element {
 
   return (
     <HashRouter>
-      <Layout />
+      <DoubanMarkProvider>
+        <Layout />
+      </DoubanMarkProvider>
     </HashRouter>
   )
 }

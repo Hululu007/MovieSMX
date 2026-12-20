@@ -445,6 +445,33 @@ export interface DoubanStatusResult {
   needLogin?: boolean
 }
 
+/** 卡片右键豆瓣标记用：有豆瓣 id 就直接用，没有时按片名 + 年份匹配 */
+export interface DoubanCardRef {
+  name: string
+  year?: string
+  sub?: string
+  doubanId?: string
+}
+
+export interface DoubanCardStatusResult extends DoubanStatusResult {
+  /** 解析到的豆瓣条目 ID，找不到时为空 */
+  id?: string
+}
+
+/** 首页自动隐藏「看过」用的轻量条目（不含图片等大字段） */
+export interface DoubanWatchedItem {
+  id: string
+  title: string
+  year: string
+}
+
+export interface DoubanWatchedResult {
+  ok: boolean
+  items: DoubanWatchedItem[]
+  error?: string
+  needLogin?: boolean
+}
+
 export type FeedbackKind = 'bug' | 'feature' | 'other'
 
 export interface FeedbackInput {
@@ -497,6 +524,8 @@ export interface AppSettings {
   danmakuOnlyDandan?: boolean
   /** 豆瓣登录 Cookie（可选）：豆瓣对未登录 IP 一律 403 error 004，填了才抓得到评分 */
   doubanCookie?: string
+  /** 首页自动隐藏豆瓣标记为「看过」的卡片（Hero + 首页片单，不影响搜索/收藏/追剧） */
+  doubanHideWatched?: boolean
   /** TMDB API Key（可选）：豆瓣/采集站都缺横版剧照时，用 TMDB backdrop 兜底 */
   tmdbApiKey?: string
   /**
@@ -1220,6 +1249,9 @@ export const IPC = {
   doubanInterests: 'douban:interests',
   doubanStatus: 'douban:status',
   doubanMark: 'douban:mark',
+  doubanWatched: 'douban:watched',
+  doubanCardStatus: 'douban:card-status',
+  doubanCardMark: 'douban:card-mark',
   feedbackSubmit: 'feedback:submit',
   openExternal: 'app:open-external',
   copyText: 'app:copy-text',

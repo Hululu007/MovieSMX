@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import type { FavoriteItem, HistoryItem, VodBundle } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { relativeTime } from '@/lib/format'
 import { cardMeta } from '@/lib/cardMeta'
 
 export function Privacy(): JSX.Element {
+  const { openMenu } = useDoubanMark()
   const [hasPin, setHasPin] = useState<boolean | null>(null)
   const [unlocked, setUnlocked] = useState(false)
   const [hiddenSubs, setHiddenSubs] = useState(0)
@@ -290,6 +292,9 @@ export function Privacy(): JSX.Element {
                           typeName: v.typeName || '',
                           remarks: v.remarks
                         }}
+                        onContextMenu={(e) =>
+                          openMenu({ name: b.name || v.name, year: v.year }, e)
+                        }
                       >
                         <div className="result-poster">
                           <Poster src={b.pic || v.pic} name={b.name} year={v.year} siteId={v.siteId} vodId={v.vodId} />
@@ -340,6 +345,7 @@ export function Privacy(): JSX.Element {
                         typeName: f.typeName || '',
                         remarks: f.remarks
                       }}
+                      onContextMenu={(e) => openMenu({ name: f.name, year: f.year }, e)}
                     >
                       <div className="result-poster">
                         <Poster src={f.pic} name={f.name} year={f.year} siteId={f.siteId} vodId={f.vodId} />

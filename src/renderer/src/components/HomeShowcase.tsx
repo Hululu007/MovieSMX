@@ -7,7 +7,9 @@ import { Poster } from '@/components/Poster'
 import { imgCss, imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
 import { cardMeta, cardMetaLines } from '@/lib/cardMeta'
+import { useDoubanFilter } from '@/lib/doubanFilter'
 import { primeRatings, useStore } from '@/store'
+import { useDoubanMark } from './DoubanMarkMenu'
 
 const FEEDS_KEY = 'moviesmx.homeShowcase.feeds.v1'
 const BGS_KEY = 'moviesmx.homeShowcase.bgs.v1'
@@ -171,6 +173,7 @@ function MiniRail({
   const suppressClick = useRef(false)
   const targetRef = useRef<number | null>(null)
   const rafRef = useRef(0)
+  const { openMenu } = useDoubanMark()
 
   const stopSmooth = (): void => {
     if (rafRef.current) {
@@ -299,6 +302,7 @@ function MiniRail({
               type="button"
               className="hdc-mini"
               title={v.name}
+              onContextMenu={(e) => openMenu(v, e)}
               onClick={() => {
                 if (!suppressClick.current) onOpen(v)
               }}
@@ -353,6 +357,8 @@ function MiniRail({
 export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Element | null {
   const navigate = useNavigate()
   const ratings = useStore((s) => s.ratings)
+  const { active: hideWatched, isWatched } = useDoubanFilter()
+  const { openMenu } = useDoubanMark()
   const [feeds, setFeeds] = useState<Partial<Record<CatKey, Vod[]>>>(() => readFeedCache()?.feeds ?? {})
   const [loading, setLoading] = useState<boolean>(() => !cacheFresh(readFeedCache()))
   const [openId, setOpenId] = useState<string>('')
@@ -430,7 +436,10 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
 
   const views = useMemo<CardView[]>(() => {
     const normalized: Partial<Record<CatKey, Vod[]>> = {}
-    for (const key of FEED_KEYS) normalized[key] = uniqueVods(feeds[key] ?? [])
+    for (const key of FEED_KEYS) {
+      const list = uniqueVods(feeds[key] ?? [])
+      normalized[key] = list.filter((v) => !isWatched(v))
+    }
     const latestByFeed: Partial<Record<CatKey, Vod[]>> = {}
     for (const key of FEED_KEYS) latestByFeed[key] = sortLatest(normalized[key] ?? [])
 
@@ -452,7 +461,7 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
       const mini = pickDeterministic(all, 12, day * 53 + idx * 71 + 11)
       return { def, all, mini }
     })
-  }, [feeds, ratings, day])
+  }, [feeds, ratings, day, isWatched])
 
   /* 卡片背景：取每张卡第一部（首张迷你海报）的横版 backdrop，本地缓存 */
   useEffect(() => {
@@ -583,7 +592,13 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
                 {mini.length ? (
                   <MiniRail items={mini} onOpen={openDetail} />
                 ) : (
-                  <div className="hdc-empty">{loading ? '正在加载片单…' : '暂无片源'}</div>
+                  <div className="hdc-empty">
+                    {loading
+                      ? '正在加载片单…'
+                      : hideWatched && (feeds[def.feed]?.length ?? 0) > 0
+                        ? '看过的影片已按设置隐藏'
+                        : '暂无片源'}
+                  </div>
                 )}
               </article>
             )
@@ -627,6 +642,7 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
                         key={`${v.siteId}-${v.vodId}`}
                         type="button"
                         className="hdc-rank-row"
+                        onContextMenu={(e) => openMenu(v, e)}
                         onClick={() => {
                           setOpenId('')
                           openDetail(v)

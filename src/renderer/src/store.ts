@@ -8,6 +8,9 @@ import type {
   FollowItem,
   HistoryGroup,
   HistoryItem,
+  DoubanCardRef,
+  DoubanStatus,
+  DoubanWatchedItem,
   RatingHint,
   Subscription
 } from '@shared/types'
@@ -24,6 +27,11 @@ interface State {
   syncing: boolean
   toast: string
   ratings: Record<string, RatingHint>
+  /** 豆瓣「看过」列表：首页自动过滤 + 卡片右键同步用 */
+  doubanWatched: DoubanWatchedItem[]
+  doubanWatchedLoading: boolean
+  doubanWatchedError: string
+  doubanWatchedNeedLogin: boolean
 }
 
 const initial: State = {
@@ -63,7 +71,11 @@ const initial: State = {
   followChecking: false,
   syncing: false,
   toast: '',
-  ratings: {}
+  ratings: {},
+  doubanWatched: [],
+  doubanWatchedLoading: false,
+  doubanWatchedError: '',
+  doubanWatchedNeedLogin: false
 }
 
 let state: State = initial
@@ -114,6 +126,7 @@ export async function init(): Promise<void> {
     void loadFollows()
   })
   void loadLibrary()
+  if (settings.doubanHideWatched) void refreshDoubanWatched()
 }
 
 /** 卡片露头时喊一声：有缓存立刻回来，没有就在后台慢慢查 */
@@ -226,8 +239,73 @@ export async function toggleFavorite(item: Omit<FavoriteItem, 'addedAt'>): Promi
   toast(exists ? '已取消收藏' : '已收藏')
 }
 
-export function updateSettings(patch: Partial<AppSettings>): void {
-  void window.api.settings.set(patch).then((settings) => set({ settings }))
+export async function updateSettings(patch: Partial<AppSettings>): Promise<void> {
+  const settings = await window.api.settings.set(patch)
+  set({ settings })
+}
+
+/* ---------------------------------------------------------- 豆瓣看过 */
+
+let watchedInflight: Promise<void> | null = null
+
+export function refreshDoubanWatched(): Promise<void> {
+  if (watchedInflight) return watchedInflight
+  set({ doubanWatchedLoading: true })
+  watchedInflight = window.api
+    .doubanWatched()
+    .then((r) => {
+      set({
+        doubanWatched: Array.isArray(r.items) ? r.items : [],
+        doubanWatchedError: r.ok ? '' : r.error || '读取豆瓣看过列表失败',
+        doubanWatchedNeedLogin: Boolean(r.needLogin)
+      })
+    })
+    .catch(() => {
+      set({ doubanWatchedError: '读取豆瓣看过列表失败', doubanWatchedNeedLogin: false })
+    })
+    .finally(() => {
+      set({ doubanWatchedLoading: false })
+      watchedInflight = null
+    })
+  return watchedInflight
+}
+
+/** 卡片右键标记成功后立刻更新本地「看过」集合，首页过滤不用等下一次拉片单 */
+export function applyDoubanCardMark(
+  ref: DoubanCardRef,
+  status: DoubanStatus | 'none',
+  id?: string
+): void {
+  const title = ref.name.trim()
+  if (!title) return
+  const sid = String(id ?? ref.doubanId ?? '').trim()
+  const list = state.doubanWatched
+  const next = list.filter((x) => {
+    if (id && x.id === String(id)) return false
+    return !(x.title === title && (!ref.year || !x.year || x.year === String(ref.year).slice(0, 4)))
+  })
+  if (status === 'done') {
+    next.push({
+      id: sid,
+      title,
+      year: String(ref.year ?? '').slice(0, 4)
+    })
+  }
+  if (next.length !== list.length || status === 'done') {
+    set({ doubanWatched: next, doubanWatchedError: '', doubanWatchedNeedLogin: false })
+  }
+  // 主进程缓存里的完整片单可能刚被标记改动，后台再对一次
+  if (state.settings.doubanHideWatched) void refreshDoubanWatched()
+}
+
+/** 卡片右键写回豆瓣，成功后同步本地缓存 */
+export async function markDoubanCard(
+  ref: DoubanCardRef,
+  status: DoubanStatus | 'none'
+): Promise<{ ok: boolean; status: DoubanStatus | 'none'; id?: string; error?: string; needLogin?: boolean }> {
+  const r = await window.api.doubanCardMark(ref, status)
+  if (r.ok) applyDoubanCardMark(ref, r.status, r.id ?? ref.doubanId)
+  return r
 }
 
 /* -------------------------------------------------------------- 追剧 */
