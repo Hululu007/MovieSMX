@@ -114,6 +114,8 @@ export class Anime4kEngine {
   private rafId = 0
   private lastFallbackTime = -1
   private ro: ResizeObserver | null = null
+  private mo: MutationObserver | null = null
+  private rafRelayout = 0
   private listeners: Array<[EventTarget, string, EventListener]> = []
   private contextLostHandler: ((e: Event) => void) | null = null
   private frameCb: VideoFrameRequestCallback | null = null
@@ -423,11 +425,21 @@ export class Anime4kEngine {
     gl.deleteProgram(fsr.rcas.program)
   }
 
+  private scheduleLayout(): void {
+    if (this.dead || this.tier === 'off' || this.failed) return
+    if (this.rafRelayout) return
+    this.rafRelayout = window.requestAnimationFrame(() => {
+      this.rafRelayout = 0
+      if (this.dead || this.tier === 'off' || this.failed) return
+      this.layout()
+      this.renderOnce()
+    })
+  }
+
   private attachObservers(): void {
     if (!this.video || !this.playerEl || this.ro) return
     const onFrameEvent = (): void => {
-      this.layout()
-      this.renderOnce()
+      this.scheduleLayout()
     }
     const events = ['loadedmetadata', 'loadeddata', 'canplay', 'seeked', 'resize', 'emptied']
     for (const ev of events) {
@@ -449,11 +461,30 @@ export class Anime4kEngine {
 
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => {
-        this.layout()
-        this.renderOnce()
+        this.scheduleLayout()
       })
       this.ro.observe(this.playerEl)
       this.ro.observe(this.video)
+    }
+    /*
+     * 画面下移 / 进出全屏时，video 的尺寸可能不变、只是位置变了
+     * （例如 16:9 全屏里给顶部弹幕让出一条带，video 高度刚好不变），
+     * ResizeObserver 不会响；单靠它会让 canvas 停在旧位置，和真正画面错开成重影。
+     * 所以再盯住 playerEl / video 的 class 与 style（--mx-band、.mx-shift 都走这里），
+     * 以及浏览器全屏状态变化，统一等下一帧按最终几何重新贴一次。
+     */
+    if (typeof MutationObserver !== 'undefined') {
+      this.mo = new MutationObserver(() => this.scheduleLayout())
+      this.mo.observe(this.playerEl, { attributes: true, attributeFilter: ['class', 'style'] })
+      this.mo.observe(this.video, { attributes: true, attributeFilter: ['class', 'style'] })
+    }
+    const onFs = (): void => {
+      this.scheduleLayout()
+      window.setTimeout(() => this.scheduleLayout(), 80)
+    }
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
+      document.addEventListener(ev, onFs)
+      this.listeners.push([document, ev, onFs])
     }
   }
 
@@ -462,6 +493,12 @@ export class Anime4kEngine {
     this.listeners = []
     this.ro?.disconnect()
     this.ro = null
+    this.mo?.disconnect()
+    this.mo = null
+    if (this.rafRelayout) {
+      window.cancelAnimationFrame(this.rafRelayout)
+      this.rafRelayout = 0
+    }
     if (this.canvas && this.contextLostHandler) {
       this.canvas.removeEventListener('webglcontextlost', this.contextLostHandler)
     }

@@ -87,11 +87,18 @@ const api = {
     ipcRenderer.invoke(IPC.others, siteId, vodId, name),
   allLines: (siteId: string, vodId: string, name: string) =>
     ipcRenderer.invoke(IPC.allLines, siteId, vodId, name),
-  danmaku: (name: string, epLabel: string, epIndex: number, merge?: boolean) =>
-    ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex, merge),
-  danmakuSearch: (keyword: string) => ipcRenderer.invoke(IPC.danmakuSearch, keyword),
-  danmakuPick: (animeId: number, name: string, animeTitle: string, epLabel: string, epIndex: number) =>
-    ipcRenderer.invoke(IPC.danmakuPick, animeId, name, animeTitle, epLabel, epIndex),
+  danmaku: (name: string, epLabel: string, epIndex: number, merge?: boolean, onlyDandan?: boolean) =>
+    ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex, merge, onlyDandan),
+  danmakuSearch: (keyword: string, onlyDandan?: boolean) =>
+    ipcRenderer.invoke(IPC.danmakuSearch, keyword, onlyDandan),
+  danmakuPick: (
+    animeId: number,
+    name: string,
+    animeTitle: string,
+    epLabel: string,
+    epIndex: number,
+    onlyDandan?: boolean
+  ) => ipcRenderer.invoke(IPC.danmakuPick, animeId, name, animeTitle, epLabel, epIndex, onlyDandan),
   danmakuForget: (name: string) => ipcRenderer.invoke(IPC.danmakuForget, name),
   resolve: (url: string, referer?: string) => ipcRenderer.invoke(IPC.resolve, url, referer),
   ip: {
@@ -109,6 +116,8 @@ const api = {
     portraits: (names: string[]) => ipcRenderer.invoke(IPC.metaPortraits, names),
     actor: (actorId: string, name?: string, latin?: string) =>
       ipcRenderer.invoke(IPC.metaActor, actorId, name, latin),
+    /** 首页榜单大卡背景：横版剧照（豆瓣 → 采集站横图 → TMDB/网络兜底） */
+    backdrop: (vod: unknown) => ipcRenderer.invoke(IPC.metaBackdrop, vod),
     touch: (name: string, year: string, sub?: string) => ipcRenderer.invoke(IPC.metaTouch, name, year, sub),
     hints: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaHints, list),
     warm: (list: { name: string; year: string }[]) => ipcRenderer.invoke(IPC.metaWarm, list),
@@ -230,6 +239,7 @@ const api = {
   upscaleAi: {
     status: () => ipcRenderer.invoke(IPC.aiUpscaleStatus),
     run: (payload: { model: string; dataUrl: string }) => ipcRenderer.invoke(IPC.aiUpscaleRun, payload),
+    cancel: () => ipcRenderer.invoke(IPC.aiUpscaleCancel),
     openDir: () => ipcRenderer.invoke(IPC.aiUpscaleOpenDir),
     reveal: (file: string) => ipcRenderer.invoke(IPC.aiUpscaleReveal, file),
     onProgress: (fn: (s: unknown) => void) => {

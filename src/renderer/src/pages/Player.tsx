@@ -166,6 +166,7 @@ export function Player(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const autoNext = settings.autoNext
   const dmOn = settings.danmaku
+  const dmOnlyDandan = settings.danmakuOnlyDandan === true
 
   const [payload, setPayload] = useState<PlayPayload | null>(null)
   const [others, setOthers] = useState<Vod[]>([])
@@ -177,8 +178,12 @@ export function Player(): JSX.Element {
   const [error, setError] = useState('')
   const [retryTick, setRetryTick] = useState(0)
   const [hint, setHint] = useState('')
-  /** 长按调速时浮在底部的小倍速胶囊（空串 = 不显示） */
-  const [holdPill, setHoldPill] = useState('')
+  /** 长按调速时浮在顶部的小倍速胶囊（null = 不显示） */
+  const [holdPill, setHoldPill] = useState<{
+    rate: string
+    text: string
+    dir: 'up' | 'down' | 'none'
+  } | null>(null)
   /** 自动换源时给 loading 页一句人话，别让人对着黑屏猜 */
   const [swapNote, setSwapNote] = useState('')
   const [drawer, setDrawer] = useState(false)
@@ -227,6 +232,13 @@ export function Player(): JSX.Element {
   /** 播放器事件回调里读设置，别依赖闭包里的旧值 */
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+
+  /* 播放界面默认开启弹幕：从别的页面进来时如果上次关过，只在这里校准一次；
+     播放过程中用户手动关掉不会被反复打开。 */
+  useEffect(() => {
+    if (settingsRef.current.danmaku !== true) updateSettings({ danmaku: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /* 缓冲档位是模块级变量，hlsLoader 在建 Hls 时读它；设置一变就同步过去 */
   useEffect(() => {
@@ -427,9 +439,11 @@ export function Player(): JSX.Element {
       if (stage.band != null) {
         box.classList.add('mx-shift')
         box.style.setProperty('--mx-band', `${stage.band}px`)
+        box.style.setProperty('--mx-video-h', `${stage.videoH}px`)
       } else {
         box.classList.remove('mx-shift')
         box.style.removeProperty('--mx-band')
+        box.style.removeProperty('--mx-video-h')
       }
       setDmBand(stage.band)
     }
@@ -716,7 +730,7 @@ export function Player(): JSX.Element {
      */
     const pull = (): void => {
       window.api
-        .danmaku(name, epLabel, epIndex, settings.danmakuMerge !== false)
+        .danmaku(name, epLabel, epIndex, settings.danmakuMerge !== false, dmOnlyDandan)
         .then((r) => {
           if (!alive) return
           if (r.ok) {
@@ -757,7 +771,7 @@ export function Player(): JSX.Element {
     }
     // dmOn 只是给提示用的，不参与请求，别因为开关弹幕就重新拉一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail?.name, episode?.name, epIndex])
+  }, [detail?.name, episode?.name, epIndex, dmOnlyDandan])
 
   /* 切集之后把滚动位置拉回顶部并收起抽屉 */
   useEffect(() => {
@@ -784,13 +798,30 @@ export function Player(): JSX.Element {
     return () => document.body.classList.remove('mx-menu')
   }, [shiftMenu])
 
-  /* Esc：先收下载确认窗，再收弹幕设置，再收抽屉，最后退回上一页 */
+  /* Esc：逐层收掉浮层——AI 超分（下载/推理中则取消）、下载确认、手动找弹幕、
+     下移菜单、下载抽屉、弹幕设置、选集抽屉、底栏浮菜单；全都收完才退回上一页 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
+      if (aiUpscale.state) {
+        aiUpscale.close()
+        return
+      }
       if (document.fullscreenElement) return
       if (dlPick) {
         setDlPick(false)
+        return
+      }
+      if (dmFind) {
+        setDmFind(false)
+        return
+      }
+      if (shiftMenu) {
+        setShiftMenu(null)
+        return
+      }
+      if (dlOpen) {
+        setDlOpen(false)
         return
       }
       if (dmPanel) {
@@ -801,11 +832,13 @@ export function Player(): JSX.Element {
         setDrawer(false)
         return
       }
+      /* 倍速 / 4K / 片头片尾跳过这些小菜单由 PlayerBar 自己收，别穿透去退出播放页 */
+      if (document.querySelector('.player-bar.is-menu-open, .player-bar .rate-menu')) return
       navigate(-1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dlPick, dmPanel, drawer, navigate])
+  }, [aiUpscale.state, aiUpscale.close, dlPick, dmFind, shiftMenu, dlOpen, dmPanel, drawer, navigate])
 
   /* 点空白处收掉弹幕设置 */
   useEffect(() => {
@@ -1297,15 +1330,37 @@ export function Player(): JSX.Element {
       let holding = false
       let restoreRate = 1
       let holdFromX = 0
+      let lastHoldRate = 0
+      let holdDir: 'up' | 'down' | 'none' = 'none'
       /** 刚刚结束一次长按：紧接着的那个 click 是长按的尾巴，得拦掉 */
       let swallowClick = false
 
-      const putRate = (raw: number): void => {
+      const putRate = (raw: number, initial = false): void => {
         const v = art?.video
         if (!v) return
         const rate = Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(raw * 10) / 10))
+        if (initial) {
+          holdDir = 'none'
+        } else if (rate > lastHoldRate + 0.001) {
+          holdDir = 'up'
+        } else if (rate < lastHoldRate - 0.001) {
+          holdDir = 'down'
+        }
+        lastHoldRate = rate
         v.playbackRate = rate
-        setHoldPill(rate.toFixed(1))
+        const text =
+          holdDir === 'up'
+            ? '加速 →'
+            : holdDir === 'down'
+              ? '← 减速'
+              : initial
+                ? '长按加速中 · 左右移动调速'
+                : rate >= RATE_MAX
+                  ? '已达最高倍速'
+                  : rate <= RATE_MIN
+                    ? '已达最低倍速'
+                    : '左右移动调速'
+        setHoldPill({ rate: rate.toFixed(1), text, dir: holdDir })
       }
 
       const startHold = (e: PointerEvent): void => {
@@ -1321,7 +1376,9 @@ export function Player(): JSX.Element {
           if (!cur || cur.paused) return
           holding = true
           restoreRate = cur.playbackRate || 1
-          putRate(settingsRef.current.holdRate ?? 2)
+          lastHoldRate = 0
+          holdDir = 'none'
+          putRate(settingsRef.current.holdRate ?? 2, true)
         }, 350)
       }
 
@@ -1338,7 +1395,7 @@ export function Player(): JSX.Element {
         swallowClick = true
         const v = art?.video
         if (v) v.playbackRate = restoreRate
-        setHoldPill('')
+        setHoldPill(null)
         // 松手后的 click 一般几十毫秒内就到，留一点余量再放开
         window.setTimeout(() => {
           swallowClick = false
@@ -1363,7 +1420,7 @@ export function Player(): JSX.Element {
         window.removeEventListener('pointerup', endHold)
         window.removeEventListener('pointercancel', endHold)
         stage.removeEventListener('click', clickGuard, true)
-        setHoldPill('')
+        setHoldPill(null)
       })
     }
 
@@ -1459,13 +1516,13 @@ export function Player(): JSX.Element {
     setFindErr('')
     setFindHits(null)
     try {
-      setFindHits(await window.api.danmakuSearch(kw))
+      setFindHits(await window.api.danmakuSearch(kw, dmOnlyDandan))
     } catch (e) {
       setFindErr(`搜索失败：${(e as Error).message}`)
     } finally {
       setFindBusy(false)
     }
-  }, [findKw])
+  }, [findKw, dmOnlyDandan])
 
   const doPick = useCallback(
     async (hit: DanmakuHit): Promise<void> => {
@@ -1477,7 +1534,8 @@ export function Player(): JSX.Element {
           detail?.name ?? '',
           hit.animeTitle,
           episode?.name ?? '正片',
-          epIndex
+          epIndex,
+          dmOnlyDandan
         )
         if (r.ok) {
           setDm(r)
@@ -1493,7 +1551,7 @@ export function Player(): JSX.Element {
         setFindBusy(false)
       }
     },
-    [detail?.name, episode?.name, epIndex]
+    [detail?.name, episode?.name, epIndex, dmOnlyDandan]
   )
 
   /* 撤销手动指定，回到按片名自动匹配 */
@@ -1503,7 +1561,13 @@ export function Player(): JSX.Element {
     setFindBusy(true)
     try {
       await window.api.danmakuForget(name)
-      const r = await window.api.danmaku(name, episode?.name ?? '正片', epIndex)
+      const r = await window.api.danmaku(
+        name,
+        episode?.name ?? '正片',
+        epIndex,
+        settings.danmakuMerge !== false,
+        dmOnlyDandan
+      )
       if (r.ok) {
         setDm(r)
         setHint(`已恢复自动匹配，当前 ${r.count} 条弹幕`)
@@ -1515,7 +1579,7 @@ export function Player(): JSX.Element {
     } finally {
       setFindBusy(false)
     }
-  }, [detail?.name, episode?.name, epIndex])
+  }, [detail?.name, episode?.name, epIndex, settings.danmakuMerge, dmOnlyDandan])
 
   return (
     <div className="player-page">
@@ -1815,6 +1879,22 @@ export function Player(): JSX.Element {
                   <span />
                 </button>
               </div>
+              <div className="dmx-card dmx-row">
+                <span>
+                  仅使用弹弹play
+                  <i className="dmx-hint">
+                    只用弹弹play匹配片名和分集，不走其他平台聚合；匹配更准，设置会保存
+                  </i>
+                </span>
+                <button
+                  type="button"
+                  className={`toggle${dmOnlyDandan ? ' on' : ''}`}
+                  onClick={() => updateSettings({ danmakuOnlyDandan: !dmOnlyDandan })}
+                  aria-pressed={dmOnlyDandan}
+                >
+                  <span />
+                </button>
+              </div>
               <DmxSlider
                 label="滚动速度"
                 value={settings.danmakuSpeed ?? 150}
@@ -1834,6 +1914,8 @@ export function Player(): JSX.Element {
                     ) : (
                       dm.error || '这一集没找到弹幕'
                     )
+                  ) : dmOnlyDandan ? (
+                    '正在从弹弹play匹配弹幕…'
                   ) : settings.danmakuMerge !== false ? (
                     '正在聚合多源弹幕…'
                   ) : (
@@ -1896,9 +1978,12 @@ export function Player(): JSX.Element {
 
       {hint ? <div className="player-hint">{hint}</div> : null}
       {holdPill ? (
-        <div className="hold-rate-pill" aria-live="polite">
-          <b>{holdPill}×</b>
-          <i>左右移动调速 · 松手恢复</i>
+        <div
+          className={`hold-rate-pill${holdPill.dir === 'up' ? ' is-up' : holdPill.dir === 'down' ? ' is-down' : ''}`}
+          aria-live="polite"
+        >
+          <b>{holdPill.rate}×</b>
+          <i>{holdPill.text}</i>
         </div>
       ) : null}
       {error ? (

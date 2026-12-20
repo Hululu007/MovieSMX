@@ -51,6 +51,7 @@ const initial: State = {
     danmakuSpeed: 150,
     danmakuNoOverlap: true,
     danmakuMerge: true,
+    danmakuOnlyDandan: false,
     mediaSession: false,
     followNotify: true,
     followMins: 30

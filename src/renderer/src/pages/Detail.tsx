@@ -306,6 +306,18 @@ export function Detail(): JSX.Element {
     if (lines.length > 0 && lineIndex >= lines.length) setLineIndex(0)
   }, [lines.length, lineIndex])
 
+  // 演员详情弹窗支持 Esc 关闭，与点遮罩 / × 一致
+  useEffect(() => {
+    if (!actorOpen) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setActorOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [actorOpen])
+
   // 豆瓣/烂番茄资料：拿到片名就开始拉，不等采集站详情接口（站点慢或超时也不能耽误演职员头像）
   const metaName = detail?.name || ''
   const metaYear = detail?.year || ''

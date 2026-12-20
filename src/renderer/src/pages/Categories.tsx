@@ -5,6 +5,7 @@ import { isAdult } from '@shared/adult'
 import { curatedRank } from '@shared/curated'
 import { VodCard } from '@/components/VodCard'
 import { TodayHero } from '@/components/TodayHero'
+import { HomeShowcase } from '@/components/HomeShowcase'
 import { Icon } from '@/components/Icon'
 import { primeRatings, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
@@ -775,32 +776,28 @@ export function Categories(): JSX.Element {
 
       {cat === 'picks' ? (
         <section className="picks-page" aria-label="精选口碑好片">
-          {mix.length ? (
-            <div className="home-grid cat-grid">
-              {mix.map((vod) => (
-                <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} eager />
-              ))}
-            </div>
-          ) : mixLoading ? (
-            <div className="home-grid cat-grid">
-              {Array.from({ length: 12 }, (_, i) => (
+          <HomeShowcase>
+            {mix.length ? (
+              mix.map((vod) => <VodCard key={`mix-${vod.siteId}-${vod.vodId}`} vod={vod} eager />)
+            ) : mixLoading ? (
+              Array.from({ length: 12 }, (_, i) => (
                 <div className="vod-card" key={`mx${i}`}>
                   <span className="skeleton sk-poster" />
                   <div className="vod-card-body">
                     <span className="skeleton sk-line" />
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="cat-empty">
-              <Icon name="star" size={24} />
-              <p>{mixErr || '没抽到能播的名作，点右上角「换一批」'}</p>
-              <button type="button" className="btn btn-sm" onClick={() => setMixSalt((n) => n + 1)}>
-                <Icon name="refresh" size={13} /> 换一批
-              </button>
-            </div>
-          )}
+              ))
+            ) : (
+              <div className="cat-empty">
+                <Icon name="star" size={24} />
+                <p>{mixErr || '没抽到能播的名作，点右上角「换一批」'}</p>
+                <button type="button" className="btn btn-sm" onClick={() => setMixSalt((n) => n + 1)}>
+                  <Icon name="refresh" size={13} /> 换一批
+                </button>
+              </div>
+            )}
+          </HomeShowcase>
         </section>
       ) : null}
 

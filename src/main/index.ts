@@ -184,18 +184,29 @@ function refreshTrayMenu(): void {
   tray.setToolTip(has ? `MovieSMX · ${np.title}` : 'MovieSMX')
 }
 
+function loadTrayIcon(): Electron.NativeImage {
+  const res = (name: string): string =>
+    app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), 'build', name)
+  // 托盘按 1x/2x 两档给图：Windows 直接取 16px 那档，避免把大图缩到 16px 发糊
+  const img16 = nativeImage.createFromPath(res('tray-16.png'))
+  const img32 = nativeImage.createFromPath(res('tray-32.png'))
+  if (!img16.isEmpty() && !img32.isEmpty()) {
+    const img = nativeImage.createEmpty()
+    img.addRepresentation({ scaleFactor: 1, dataURL: img16.toDataURL() })
+    img.addRepresentation({ scaleFactor: 2, dataURL: img32.toDataURL() })
+    return img
+  }
+  return nativeImage.createFromPath(res('icon.ico'))
+}
+
 function createTray(): void {
   if (tray) return
-  const iconPath = app.isPackaged
-    ? join(process.resourcesPath, 'tray.png')
-    : join(app.getAppPath(), 'build', 'tray.png')
-  const img = nativeImage.createFromPath(iconPath)
-  tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img)
+  tray = new Tray(loadTrayIcon())
   tray.setToolTip('MovieSMX')
   refreshTrayMenu()
   tray.on('click', () => showWindow())
   tray.on('double-click', () => showWindow())
-  console.log('[tray] ready', iconPath)
+  console.log('[tray] ready')
 }
 
 /** 双击视频文件 / 右键「用 MovieSMX 打开」时，命令行里带的就是它 */

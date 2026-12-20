@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { AiUpscaleModel } from '@shared/types'
 import type { AiUpscaleState } from '@/lib/anime4k/useAiUpscale'
 
@@ -19,10 +20,37 @@ interface Props {
  * 推理中不允许点遮罩关闭，避免用户以为任务被取消了。
  */
 export function AiUpscaleOverlay({ state, onClose }: Props): JSX.Element | null {
+  const open = Boolean(state)
+  // 浮层开着时 Esc 只关浮层（下载/推理中会顺带取消），不要穿透去退出播放页
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, onClose])
+
   if (!state) return null
   const busy = !state.result && !state.error
   const p = state.progress
   const percent = typeof p?.percent === 'number' ? p.percent : -1
+  const canceling = busy && p?.text === '正在取消…'
+  const stage = p?.stage
+  const stageLabel =
+    stage === 'downloading'
+      ? percent >= 0
+        ? `阶段：下载模型 ${Math.min(100, Math.max(0, percent))}%`
+        : '阶段：准备下载模型'
+      : stage === 'extracting'
+        ? '阶段：解压模型'
+        : stage === 'processing'
+          ? '阶段：AI 超分推理'
+          : '阶段：准备中'
+  const cancelText = stage === 'processing' ? '取消超分' : '取消下载'
 
   return (
     <div
@@ -37,18 +65,23 @@ export function AiUpscaleOverlay({ state, onClose }: Props): JSX.Element | null 
             <div className="ai-up-title">AI 画质超分</div>
             <div className="ai-up-sub">{MODEL_NAME[state.model]}</div>
           </div>
-          {!busy ? (
-            <button type="button" className="ai-up-x" aria-label="关闭" onClick={onClose}>
-              ×
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="ai-up-x"
+            aria-label={busy ? cancelText : '关闭'}
+            title={busy ? `${cancelText}并关闭` : '关闭'}
+            onClick={onClose}
+          >
+            ×
+          </button>
         </div>
 
         {busy ? (
           <div className="ai-up-busy">
+            <div className="ai-up-stage">{canceling ? '正在取消…' : stageLabel}</div>
             <div className="ai-up-spin" aria-hidden="true" />
             <div className="ai-up-msg">{p?.text || '正在处理当前帧…'}</div>
-            {p?.stage === 'downloading' && percent >= 0 ? (
+            {stage === 'downloading' && percent >= 0 ? (
               <div className="ai-up-bar">
                 <span style={{ width: `${Math.max(2, Math.min(100, percent))}%` }} />
               </div>
@@ -58,9 +91,16 @@ export function AiUpscaleOverlay({ state, onClose }: Props): JSX.Element | null 
               </div>
             )}
             <div className="ai-up-hint">
-              {p?.stage === 'downloading'
-                ? '首次使用需要下载模型，之后会直接复用本地文件'
-                : '模型正在用显卡推理，画面越复杂耗时越长，请不要关闭软件'}
+              {stage === 'downloading'
+                ? '当前在下载模型文件；首次使用需要下载，之后会直接复用本地文件'
+                : stage === 'extracting'
+                  ? '模型已下载完成，正在解压到本地模型目录'
+                  : '当前在运行 AI 超分推理（不是下载模型），画面越复杂耗时越长'}
+            </div>
+            <div className="ai-up-actions">
+              <button type="button" className="ai-up-btn" disabled={canceling} onClick={onClose}>
+                {canceling ? '正在取消…' : cancelText}
+              </button>
             </div>
           </div>
         ) : null}

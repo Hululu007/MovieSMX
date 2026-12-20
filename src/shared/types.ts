@@ -434,6 +434,8 @@ export interface AppSettings {
   danmakuNoOverlap: boolean
   /** 多源弹幕合并：同一集同时吃多个平台的弹幕，默认开 */
   danmakuMerge: boolean
+  /** 仅使用弹弹play：直接走弹弹play接口匹配和拉取，不走本地多平台聚合，默认关 */
+  danmakuOnlyDandan?: boolean
   /** 豆瓣登录 Cookie（可选）：豆瓣对未登录 IP 一律 403 error 004，填了才抓得到评分 */
   doubanCookie?: string
   /** TMDB API Key（可选）：豆瓣/采集站都缺横版剧照时，用 TMDB backdrop 兜底 */
@@ -535,6 +537,8 @@ export interface AiUpscaleProgress {
 /** 当前帧 AI 超分结果 */
 export interface AiUpscaleResult {
   ok: boolean
+  /** 用户主动取消（渲染层据此静默收起浮层，不当成失败报错） */
+  canceled?: boolean
   /** 输出 PNG 的绝对路径 */
   path?: string
   /** 给 <img> 直接用的 mxfile:// 地址 */
@@ -737,7 +741,7 @@ export interface ReleaseList {
   error?: string
 }
 
-export type ReleaseRepo = 'pc' | 'phone' | 'pad'
+export type ReleaseRepo = 'pc' | 'phone'
 
 /** 本地视频：拖进软件、或者从「打开文件」选的 */
 export interface LocalVideo {
@@ -1059,6 +1063,7 @@ export const IPC = {
   metaCredits: 'meta:credits',
   metaPortraits: 'meta:portraits',
   metaActor: 'meta:actor',
+  metaBackdrop: 'meta:backdrop',
   metaRating: 'meta:rating',
   ipFeed: 'ip:feed',
   updateCheck: 'update:check',
@@ -1191,6 +1196,7 @@ export const IPC = {
   ffEvent: 'ff:event',
   /** 当前帧 AI 超分：执行 / 查工具状态 / 打开结果目录 / 进度推送 */
   aiUpscaleRun: 'ai-upscale:run',
+  aiUpscaleCancel: 'ai-upscale:cancel',
   aiUpscaleStatus: 'ai-upscale:status',
   aiUpscaleOpenDir: 'ai-upscale:open-dir',
   aiUpscaleReveal: 'ai-upscale:reveal',

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
-import type { TodayPick, TodayPicks, Vod } from '@shared/types'
+import type { TodayPick, TodayPicks, Vod, VodDetail } from '@shared/types'
 import { Icon } from './Icon'
 import { imgUrl } from '@/lib/img'
 import { metaKeyOf } from '@/lib/rating'
@@ -9,6 +9,8 @@ import { useStore } from '@/store'
 const DOUBAN_REFERER = 'https://movie.douban.com/'
 const INTERVAL = 6500
 const VISIBLE_MINI = 3
+/** 迷你卡片悬停切换：只认卡片中间一小块区域，且停留一下才切，防止鼠标擦边就连续翻页 */
+const MINI_HOVER_DELAY = 220
 
 /** 旧缓存没有 stillReferer 字段，按图床域名兜底：豆瓣图床必须带 Referer，其它源默认不带 */
 function refererOf(it: TodayPick): string | undefined {
@@ -39,6 +41,20 @@ function stillSourceLabel(it: TodayPick): string {
   return it.still ? '横版剧照' : '海报兜底'
 }
 
+function cleanLine(s?: string): string {
+  return (s ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** 导演/主演只展示前几位，太长会挤占 Hero 版面 */
+function shortNames(s?: string): string {
+  const list = cleanLine(s)
+    .split(/[，,、/|]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+  if (!list.length) return ''
+  return list.slice(0, 3).join(' / ') + (list.length > 3 ? ' 等' : '')
+}
+
 /** 首页精选页顶部：大幅横图 Hero + 右下角悬浮迷你卡片，自动轮换今日 5 部片 */
 export function TodayHero({
   picks,
@@ -57,6 +73,12 @@ export function TodayHero({
   const [failed, setFailed] = useState<Record<string, true>>({})
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
+  const hoverTimer = useRef(0)
+  /** 一次悬停切换后锁住，鼠标离开迷你卡片区才解锁，避免轨道移动后指针落到下一张上连环切换 */
+  const hoverLocked = useRef(false)
+  /** 当前这部的详情接口结果（剧情简介 / 导演 / 主演），按站点+影片缓存 */
+  const [detailCache, setDetailCache] = useState<Record<string, VodDetail>>({})
+  const [detailLoading, setDetailLoading] = useState(false)
   const ratings = useStore((s) => s.ratings)
   const safeActive = items.length ? Math.min(active, items.length - 1) : 0
   const current = items[safeActive]
@@ -131,6 +153,30 @@ export function TodayHero({
     setNote('')
   }, [picks.date, items.length])
 
+  useEffect(() => {
+    return () => window.clearTimeout(hoverTimer.current)
+  }, [])
+
+  const cancelHoverSwitch = (): void => {
+    window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = 0
+  }
+
+  const armHoverSwitch = (i: number): void => {
+    if (hoverLocked.current || i === safeActive) return
+    cancelHoverSwitch()
+    hoverTimer.current = window.setTimeout(() => {
+      if (hoverLocked.current) return
+      hoverLocked.current = true
+      setActive(i)
+    }, MINI_HOVER_DELAY)
+  }
+
+  const resetMiniHover = (): void => {
+    cancelHoverSwitch()
+    hoverLocked.current = false
+  }
+
   // 自动轮换；悬停时暂停，离开后从当前这张重新计时
   useEffect(() => {
     if (paused || items.length < 2) return
@@ -149,6 +195,34 @@ export function TodayHero({
     }
   }, [items])
 
+  // 搜索接口有时不带完整简介，切到某部时补拉一次详情（剧情、导演、主演、集数备注）
+  useEffect(() => {
+    const vod = current?.vod
+    if (!vod) {
+      setDetailLoading(false)
+      return
+    }
+    const key = `${vod.siteId}:${vod.vodId}`
+    if (detailCache[key]) {
+      setDetailLoading(false)
+      return
+    }
+    let alive = true
+    setDetailLoading(true)
+    void window.api
+      .detail(vod.siteId, vod.vodId)
+      .then((d) => {
+        if (alive && d) setDetailCache((m) => ({ ...m, [key]: d }))
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setDetailLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [current?.vod.siteId, current?.vod.vodId, detailCache])
+
   const miniStart = Math.max(0, Math.min(items.length - VISIBLE_MINI, safeActive - 1))
 
   const currentRating = useMemo(() => {
@@ -162,11 +236,18 @@ export function TodayHero({
   const useStill = Boolean(current.still && !failed[current.still])
   const bgSrc = useStill && current.still ? current.still : current.vod.pic
   const bgUrl = imgUrl(bgSrc, useStill ? refererOf(current) : undefined)
+  const detailKey = `${current.vod.siteId}:${current.vod.vodId}`
+  const info = detailCache[detailKey]
+  const remarks = cleanLine(info?.remarks || current.vod.remarks)
   const metaBits = [
     current.vod.year,
     current.vod.area,
-    current.genres?.length ? current.genres.slice(0, 2).join(' / ') : current.vod.typeName
+    current.genres?.length ? current.genres.slice(0, 2).join(' / ') : current.vod.typeName,
+    remarks
   ].filter(Boolean)
+  const synopsis = cleanLine(info?.content || current.vod.content)
+  const director = shortNames(info?.director || current.vod.director)
+  const actors = shortNames(info?.actor || current.vod.actor)
 
   return (
     <section
@@ -216,7 +297,33 @@ export function TodayHero({
               {stillSourceLabel(current)}
             </span>
           </div>
-          <p className="today-hero-desc">{picks.theme.subtitle}</p>
+          <div className="today-hero-details">
+            {synopsis ? (
+              <p className="today-hero-desc" title={synopsis}>
+                {synopsis}
+              </p>
+            ) : (
+              <p className="today-hero-desc is-empty">
+                {detailLoading ? '正在读取剧集详情…' : '暂无剧情简介'}
+              </p>
+            )}
+            {director || actors ? (
+              <div className="today-hero-people">
+                {director ? (
+                  <span>
+                    <b>导演</b>
+                    {director}
+                  </span>
+                ) : null}
+                {actors ? (
+                  <span>
+                    <b>主演</b>
+                    {actors}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <div className="today-hero-actions">
             <Link className="today-hero-btn primary" to={detailPath(current.vod)} state={current.vod}>
               <Icon name="info" size={15} /> 查看详情
@@ -261,6 +368,7 @@ export function TodayHero({
           className="today-mini"
           aria-label="今日精选片单"
           style={{ '--mini-shift': miniStart } as CSSProperties}
+          onPointerLeave={resetMiniHover}
         >
           <div className="today-mini-track">
             {items.map((it, i) => {
@@ -279,12 +387,20 @@ export function TodayHero({
                   className={`today-mini-card${on ? ' on' : ''}`}
                   aria-pressed={on}
                   title={it.vod.name}
-                  onClick={() => setActive(i)}
-                  onPointerEnter={() => setActive(i)}
+                  onClick={() => {
+                    cancelHoverSwitch()
+                    setActive(i)
+                  }}
                 >
                   <span className="today-mini-thumb">
                     <img src={thumbSrc} alt="" draggable={false} />
                     {rt > 0 ? <em className="today-mini-score">{rt.toFixed(1)}</em> : null}
+                    <span
+                      className="today-mini-zone"
+                      aria-hidden
+                      onPointerEnter={() => armHoverSwitch(i)}
+                      onPointerLeave={cancelHoverSwitch}
+                    />
                   </span>
                   <span className="today-mini-name">{it.vod.name}</span>
                 </button>

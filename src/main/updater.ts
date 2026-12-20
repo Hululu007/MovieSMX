@@ -734,8 +734,7 @@ export async function checkAndroidReleases(): Promise<ApkBundle> {
 
 const RELEASE_REPOS: Record<ReleaseRepo, string> = {
   pc: REPO,
-  phone: ANDROID_REPOS.phone,
-  pad: ANDROID_REPOS.pad
+  phone: ANDROID_REPOS.phone
 }
 
 /** 每个平台最多列这么多版，再多界面也没人翻 */

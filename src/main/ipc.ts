@@ -12,7 +12,8 @@ import type {
   NasSourceInput,
   UpdateInfo,
   ReleaseRepo,
-  DlRequest
+  DlRequest,
+  Vod
 } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
 import { fetchDanmaku, fetchDanmakuFrom, forgetPick, searchDanmaku } from './danmaku'
@@ -51,7 +52,7 @@ import {
   setDlDir
 } from './downloads'
 import { ffInstall, ffRemove, ffState } from './ffmpeg'
-import { aiUpscaleOutDir, aiUpscaleStatus, runAiUpscale } from './upscaleTools'
+import { aiUpscaleOutDir, aiUpscaleStatus, cancelAiUpscale, runAiUpscale } from './upscaleTools'
 import { aiChat, aiModels, getAiConfig, setAiConfig } from './ai'
 import { lastSync, setSyncDir, syncDirOf, syncNow, syncStatus } from './sync'
 import { browseNas, listNas, listSmbShares, removeNas, saveNas, searchNas, testNas } from './nas'
@@ -269,15 +270,30 @@ export function registerIpc(win: BrowserWindow): void {
   )
   ipcMain.handle(
     IPC.danmaku,
-    (_e, name: string, epLabel: string, epIndex: number, merge = true) =>
-      fetchDanmaku(name, epLabel, epIndex, merge)
+    (
+      _e,
+      name: string,
+      epLabel: string,
+      epIndex: number,
+      merge = true,
+      onlyDandan = false
+    ) => fetchDanmaku(name, epLabel, epIndex, merge, onlyDandan === true)
   )
   // 片名对不上时，让用户自己搜一次、挑一个条目
-  ipcMain.handle(IPC.danmakuSearch, (_e, keyword: string) => searchDanmaku(keyword))
+  ipcMain.handle(IPC.danmakuSearch, (_e, keyword: string, onlyDandan = false) =>
+    searchDanmaku(keyword, onlyDandan === true)
+  )
   ipcMain.handle(
     IPC.danmakuPick,
-    (_e, animeId: number, name: string, animeTitle: string, epLabel: string, epIndex: number) =>
-      fetchDanmakuFrom(animeId, epLabel, epIndex, { name, animeTitle })
+    (
+      _e,
+      animeId: number,
+      name: string,
+      animeTitle: string,
+      epLabel: string,
+      epIndex: number,
+      onlyDandan = false
+    ) => fetchDanmakuFrom(animeId, epLabel, epIndex, { name, animeTitle }, onlyDandan === true)
   )
   ipcMain.handle(IPC.danmakuForget, (_e, name: string) => forgetPick(name))
   ipcMain.handle(IPC.resolve, async (_e, url: string, referer?: string) => {
@@ -293,6 +309,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.metaActor, (_e, actorId: string, name?: string, latin?: string) =>
     meta.metaActor(actorId, name, latin)
   )
+  ipcMain.handle(IPC.metaBackdrop, (_e, vod: Vod) => svc.cardBackdrop(vod))
   ipcMain.handle(IPC.ipFeed, (_e, owner: 'marvel' | 'dc', force?: boolean) => ipfeed.ipFeed(owner, force))
   ipcMain.handle(IPC.metaHints, (_e, list: { name: string; year: string }[]) => meta.metaHints(list))
   ipcMain.handle(IPC.metaWarm, (_e, list: { name: string; year: string; sub?: string }[]) =>
@@ -461,6 +478,7 @@ export function registerIpc(win: BrowserWindow): void {
       if (!win.isDestroyed()) win.webContents.send(IPC.aiUpscaleEvent, p)
     })
   })
+  ipcMain.handle(IPC.aiUpscaleCancel, () => cancelAiUpscale())
   ipcMain.handle(IPC.aiUpscaleOpenDir, async () => {
     try {
       mkdirSync(aiUpscaleOutDir(), { recursive: true })

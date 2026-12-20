@@ -199,6 +199,17 @@ export function UpdateDialog({
     await window.api.update.openDir(fileRef.current || undefined)
   }
 
+  // Esc 与右上角 × 一致：只关闭弹窗；正在下载时后台任务不被中断
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   async function install(): Promise<void> {
     const res = await window.api.update.install(fileRef.current)
     if (!res.ok) {

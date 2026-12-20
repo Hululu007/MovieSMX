@@ -146,46 +146,102 @@ function findExeDir(dir: string, exeName: string, depth = 0): string {
   return ''
 }
 
+/** 下载时支持中途取消：底层 fetch 未必及时抛 AbortError，读取流这里也监听一次 abort */
+function readWithAbort(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal
+): Promise<{ done: boolean; value?: Uint8Array }> {
+  if (signal.aborted) {
+    void reader.cancel().catch(() => {})
+    return Promise.reject(new Error('已取消'))
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      void reader.cancel().catch(() => {})
+      reject(new Error('已取消'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    reader.read().then(
+      (r) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        resolve(r)
+      },
+      (e) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(e)
+      }
+    )
+  })
+}
+
 /** 下载单个 zip：优先官方 GitHub（自动走直连/本机代理兜底），失败再试 GitHub 加速镜像 */
 async function downloadZip(
   model: AiUpscaleModel,
   dest: string,
-  onPct: (percent: number) => void
+  onPct: (percent: number) => void,
+  signal: AbortSignal
 ): Promise<void> {
   const url = TOOLS[model].zipUrl
   const routes = [
-    async () => fetchWithFallback(url, { headers: { 'User-Agent': 'MovieSMX' } }),
-    async () => fetchWithFallback(`https://gh-proxy.com/${url}`, { headers: { 'User-Agent': 'MovieSMX' } }),
-    async () => fetchWithFallback(`https://ghproxy.net/${url}`, { headers: { 'User-Agent': 'MovieSMX' } })
+    async (s: AbortSignal) =>
+      fetchWithFallback(url, { headers: { 'User-Agent': 'MovieSMX' }, signal: s }),
+    async (s: AbortSignal) =>
+      fetchWithFallback(`https://gh-proxy.com/${url}`, { headers: { 'User-Agent': 'MovieSMX' }, signal: s }),
+    async (s: AbortSignal) =>
+      fetchWithFallback(`https://ghproxy.net/${url}`, { headers: { 'User-Agent': 'MovieSMX' }, signal: s })
   ]
   let lastErr = ''
   for (const route of routes) {
+    if (signal.aborted) throw new Error('已取消')
+    let ws: ReturnType<typeof createWriteStream> | null = null
     try {
-      const res = await route()
+      const res = await route(signal)
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
       const total = Number(res.headers.get('content-length') ?? 0)
-      const ws = createWriteStream(dest)
+      ws = createWriteStream(dest)
       let got = 0
       try {
         const reader = res.body.getReader()
         for (;;) {
-          const { done, value } = await reader.read()
+          const { done, value } = await readWithAbort(reader, signal)
           if (done) break
           if (value) {
             got += value.byteLength
             if (!ws.write(Buffer.from(value))) {
-              await new Promise<void>((r) => ws.once('drain', () => r()))
+              await new Promise<void>((r) => ws?.once('drain', () => r()))
             }
             if (total > 0) onPct(Math.min(99, Math.round((got / total) * 100)))
           }
         }
       } finally {
-        await new Promise<void>((resolve) => ws.end(() => resolve()))
+        const stream = ws
+        await new Promise<void>((resolve) => stream.end(() => resolve()))
       }
+      if (signal.aborted) throw new Error('已取消')
       if (got < 1024 * 1024) throw new Error('下载的文件不完整')
       onPct(100)
       return
     } catch (e) {
+      if (signal.aborted) {
+        try {
+          ws?.destroy()
+        } catch {
+          /* ignore */
+        }
+        try {
+          rmSync(dest, { force: true })
+        } catch {
+          /* ignore */
+        }
+        throw new Error('已取消')
+      }
       lastErr = String((e as Error).message ?? e)
       try {
         rmSync(dest, { force: true })
@@ -202,7 +258,8 @@ const installing = new Map<AiUpscaleModel, Promise<string>>()
 /** 确保工具已安装；第一次调用会下载+解压+裁剪模型，返回 exe 路径 */
 export async function ensureAiTool(
   model: AiUpscaleModel,
-  onProgress: (p: AiUpscaleProgress) => void
+  onProgress: (p: AiUpscaleProgress) => void,
+  signal: AbortSignal
 ): Promise<string> {
   if (toolReady(model)) return toolExe(model)
   const pending = installing.get(model)
@@ -214,6 +271,7 @@ export async function ensureAiTool(
     const zip = path.join(work, 'tool.zip')
     const out = path.join(work, 'x')
     try {
+      if (signal.aborted) throw new Error('已取消')
       mkdirSync(work, { recursive: true })
       mkdirSync(out, { recursive: true })
       onProgress({
@@ -222,16 +280,23 @@ export async function ensureAiTool(
         percent: 0,
         text: `首次使用，正在下载 ${NAME[model]} 模型（${def.sizeText}）…`
       })
-      await downloadZip(model, zip, (percent) => {
-        onProgress({
-          model,
-          stage: 'downloading',
-          percent,
-          text: `首次使用，正在下载 ${NAME[model]} 模型（${def.sizeText}）…`
-        })
-      })
-      onProgress({ model, stage: 'extracting', percent: 0, text: `正在解压 ${NAME[model]}…` })
-      await runFile('tar.exe', ['-xf', zip, '-C', out], { timeout: 180000 })
+      await downloadZip(
+        model,
+        zip,
+        (percent) => {
+          onProgress({
+            model,
+            stage: 'downloading',
+            percent,
+            text: `首次使用，正在下载 ${NAME[model]} 模型（${def.sizeText}）…`
+          })
+        },
+        signal
+      )
+      if (signal.aborted) throw new Error('已取消')
+      onProgress({ model, stage: 'extracting', percent: -1, text: `正在解压 ${NAME[model]}…` })
+      await runFile('tar.exe', ['-xf', zip, '-C', out], { timeout: 180000, signal })
+      if (signal.aborted) throw new Error('已取消')
 
       const exeDir = findExeDir(out, def.exe)
       if (!exeDir) throw new Error(`${NAME[model]} 包里没有找到 ${def.exe}`)
@@ -318,6 +383,23 @@ function pngSize(file: string): { width: number; height: number } {
 }
 
 let running = false
+let activeController: AbortController | null = null
+let activeStage: AiUpscaleProgress['stage'] | '' = ''
+
+/** 取消当前正在下载/解压/推理的 AI 超分任务；没有任务时返回 false */
+export function cancelAiUpscale(): boolean {
+  if (!activeController) return false
+  activeController.abort()
+  return true
+}
+
+/** 正在运行的任务阶段，给重复点击时的人话提示用 */
+function runningText(): string {
+  if (activeStage === 'downloading') return 'AI 模型正在下载中，请稍候或取消后再试'
+  if (activeStage === 'extracting') return 'AI 模型正在解压中，请稍候或取消后再试'
+  if (activeStage === 'processing') return 'AI 超分正在处理当前帧，请稍候或取消后再试'
+  return '已有 AI 超分任务在运行，请稍候当前任务完成'
+}
 
 /**
  * 对一张当前帧做 AI 超分。
@@ -330,14 +412,23 @@ export async function runAiUpscale(
   onProgress: (p: AiUpscaleProgress) => void
 ): Promise<AiUpscaleResult> {
   if (!TOOLS[model]) return { ok: false, error: '未知的 AI 超分模型' }
-  if (running) return { ok: false, error: '已有 AI 超分任务在运行，请稍等当前任务完成' }
+  if (running) return { ok: false, error: runningText() }
   const m = /^data:image\/png;base64,(.+)$/s.exec(dataUrl || '')
   if (!m) return { ok: false, error: '没有拿到当前画面' }
 
   running = true
+  const ctl = new AbortController()
+  activeController = ctl
+  activeStage = 'downloading'
+  const emit = (p: AiUpscaleProgress): void => {
+    activeStage = p.stage
+    if (!ctl.signal.aborted) onProgress(p)
+  }
   const work = path.join(app.getPath('temp'), `smx-ai-frame-${Date.now()}`)
+  let outFile = ''
   try {
-    const exe = await ensureAiTool(model, onProgress)
+    const exe = await ensureAiTool(model, emit, ctl.signal)
+    if (ctl.signal.aborted) throw new Error('已取消')
     mkdirSync(work, { recursive: true })
     const input = path.join(work, 'input.png')
     const outputDir = aiUpscaleOutDir()
@@ -347,10 +438,10 @@ export async function runAiUpscale(
       .replace(/[-:]/g, '')
       .replace(/\..+$/, '')
       .replace('T', '-')
-    const outFile = path.join(outputDir, `${model}-${stamp}.png`)
+    outFile = path.join(outputDir, `${model}-${stamp}.png`)
     writeFileSync(input, Buffer.from(m[1], 'base64'))
 
-    onProgress({
+    emit({
       model,
       stage: 'processing',
       percent: -1,
@@ -365,7 +456,7 @@ export async function runAiUpscale(
         await runFile(
           exe,
           ['-i', input, '-o', outFile, '-s', '2', '-n', '2', '-m', 'models-se', '-f', 'png'],
-          { cwd, timeout: 10 * 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }
+          { cwd, timeout: 10 * 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, signal: ctl.signal }
         )
       } else {
         // realesrgan-x4plus 是固定 4 倍模型，必须传 -s 4 才正确。
@@ -375,8 +466,9 @@ export async function runAiUpscale(
         await runFile(
           exe,
           ['-i', input, '-o', raw4x, '-s', '4', '-n', 'realesrgan-x4plus', '-m', 'models', '-f', 'png'],
-          { cwd, timeout: 10 * 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }
+          { cwd, timeout: 10 * 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, signal: ctl.signal }
         )
+        if (ctl.signal.aborted) throw new Error('已取消')
         const src = pngSize(input)
         if (!src.width || !src.height) throw new Error('读取输入画面尺寸失败')
         const im = nativeImage.createFromPath(raw4x)
@@ -386,25 +478,41 @@ export async function runAiUpscale(
         writeFileSync(outFile, out.toPNG())
       }
     } catch (e) {
+      if (ctl.signal.aborted) throw new Error('已取消')
       const err = e as { stderr?: string; stdout?: string; message?: string; killed?: boolean }
       const detail = `${err.stderr ?? ''}\n${err.stdout ?? ''}`.trim().split(/\r?\n/).slice(-3).join(' ')
       if (err.killed) throw new Error(`${NAME[model]} 处理超时，画面尺寸过大或显卡较慢，可换小窗画面再试`)
       throw new Error(`${NAME[model]} 处理失败${detail ? `：${detail}` : ''}`)
     }
 
+    if (ctl.signal.aborted) throw new Error('已取消')
     if (!existsSync(outFile) || statSync(outFile).size < 16) {
       throw new Error(`${NAME[model]} 没有生成输出图片`)
     }
     const ms = Date.now() - started
     const { width, height } = pngSize(outFile)
-    onProgress({ model, stage: 'done', percent: 100, text: 'AI 超分完成' })
+    emit({ model, stage: 'done', percent: 100, text: 'AI 超分完成' })
     return { ok: true, path: outFile, url: mediaUrlOf(outFile), width, height, ms }
   } catch (e) {
+    if (ctl.signal.aborted) {
+      if (outFile) {
+        try {
+          rmSync(outFile, { force: true })
+        } catch {
+          /* ignore */
+        }
+      }
+      return { ok: false, canceled: true, error: '已取消' }
+    }
     const error = String((e as Error).message ?? e)
-    onProgress({ model, stage: 'error', text: error })
+    emit({ model, stage: 'error', text: error })
     return { ok: false, error }
   } finally {
-    running = false
+    if (activeController === ctl) {
+      activeController = null
+      activeStage = ''
+      running = false
+    }
     try {
       rmSync(work, { recursive: true, force: true })
     } catch {

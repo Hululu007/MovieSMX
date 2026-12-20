@@ -5,6 +5,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { net } from 'electron'
 import type { DanmakuHit, DanmakuItem, DanmakuResult, DanmakuSourceStat } from '@shared/types'
 import { dataDir } from './store'
 import { getSettings } from './service'
@@ -104,7 +105,7 @@ interface AnimeHit {
 interface EpisodeHit {
   episodeId: number
   episodeTitle?: string
-  episodeNumber?: string
+  episodeNumber?: string | number
 }
 
 interface CommentRaw {
@@ -252,6 +253,243 @@ async function loadComments(episodeId: number): Promise<DanmakuItem[]> {
     .sort((a, b) => a.time - b.time)
 }
 
+/* ------------------------------------------------ 仅使用弹弹play（直连） */
+
+/**
+ * 弹弹play 官方 v2 接口的镜像入口，和内置弹幕服务 sources/dandan.js 用的是同一个地址。
+ * 官方域名的接口需要客户端签名，镜像已经把签名这一步包掉了，且 withRelated=true 会带回关联弹幕。
+ */
+function danDanUrl(apiPath: string): string {
+  const raw = (process.env['SMX_DANDAN_MIRROR'] ?? 'https://api.danmaku.weeblify.app/ddp/v1?path=').trim()
+  if (raw.includes('?path=')) return `${raw}${encodeURIComponent(apiPath)}`
+  return `${raw.replace(/\/+$/, '')}${apiPath}`
+}
+
+async function getDanDanJson<T>(apiPath: string, timeoutMs = 25000): Promise<T> {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  try {
+    const res = await net.fetch(danDanUrl(apiPath), {
+      signal: ctl.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0'
+      }
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as T & { success?: boolean; errorMessage?: string }
+    if (data && data.success === false && data.errorMessage) throw new Error(data.errorMessage)
+    return data
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 弹弹play 原始弹幕的 p 第四段是用户 hash，不是平台来源；统一标成「弹弹play」 */
+function toDanDanItem(raw: CommentRaw): DanmakuItem | null {
+  const item = toItem(raw)
+  return item ? { ...item, src: 'dandan' } : null
+}
+
+async function searchDanDanAnimes(keyword: string): Promise<AnimeHit[]> {
+  const r = await getDanDanJson<{ animes?: AnimeHit[] }>(
+    `/v2/search/anime?keyword=${encodeURIComponent(keyword)}`
+  )
+  return (r.animes ?? []).map((a) => ({ ...a, source: 'dandan' }))
+}
+
+/**
+ * 弹弹play 直接按标题搜很依赖它自己的中文译名，比如它叫「幼女战记Ⅱ」，
+ * 站点上写「谭雅战记 第二季」就直接搜不到。Kazumi 的做法是先用 Bangumi 条目 ID
+ * 再经 /v2/bangumi/bgmtv/{id} 映射到弹弹play，这里把这条兜底补上。
+ */
+interface BangumiSearchItem {
+  id: number
+  name?: string
+  name_cn?: string
+  air_date?: string
+}
+
+const bgmSearchCache = new Map<string, BangumiSearchItem[]>()
+
+async function searchBangumi(keyword: string): Promise<BangumiSearchItem[]> {
+  const key = keyword.trim()
+  const hit = bgmSearchCache.get(key)
+  if (hit) return hit
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 15000)
+  try {
+    const res = await net.fetch(
+      `https://api.bgm.tv/search/subject/${encodeURIComponent(key)}?type=2&responseGroup=small`,
+      {
+        signal: ctl.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'MovieSMX/1.2.8 (https://sunmanxu.cn)'
+        }
+      }
+    )
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { list?: BangumiSearchItem[] }
+    const list = data.list ?? []
+    if (bgmSearchCache.size > 80) bgmSearchCache.clear()
+    bgmSearchCache.set(key, list)
+    return list
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function seasonNo(s: string): number | null {
+  const t = s.replace(/\s+/g, '')
+  if (/第[二2贰]季|第二部|第二期|2nd|season2|[Ⅱ]|ii$/i.test(t)) return 2
+  if (/第[三3叁]季|第三部|第三期|3rd|season3|[Ⅲ]|iii$/i.test(t)) return 3
+  if (/第[一1]季|第一部|第一期|1st|season1/i.test(t)) return 1
+  return null
+}
+
+function pickBangumiSubject(keyword: string, list: BangumiSearchItem[]): BangumiSearchItem | undefined {
+  const target = keyword.trim()
+  const targetSeason = seasonNo(target)
+  let candidates = list
+  if (targetSeason !== null) {
+    const seasonal = list.filter((x) => seasonNo(`${x.name_cn ?? ''} ${x.name ?? ''}`) === targetSeason)
+    if (seasonal.length) candidates = seasonal
+  }
+  const targetN = normalTitle(target)
+  const exact = candidates.find(
+    (x) => normalTitle(x.name_cn ?? '') === targetN || normalTitle(x.name ?? '') === targetN
+  )
+  if (exact) return exact
+  for (const x of candidates) {
+    const nc = normalTitle(x.name_cn ?? '')
+    const n = normalTitle(x.name ?? '')
+    if (
+      (nc && (nc.includes(targetN) || targetN.includes(nc))) ||
+      (n && (n.includes(targetN) || targetN.includes(n)))
+    ) {
+      return x
+    }
+  }
+  return candidates[0]
+}
+
+async function findDanDanByBangumi(title: string): Promise<AnimeHit | null> {
+  try {
+    const list = await searchBangumi(title)
+    const sub = pickBangumiSubject(title, list)
+    if (!sub) return null
+    const detail = await getDanDanJson<{
+      bangumi?: AnimeHit & { episodes?: EpisodeHit[] }
+    }>(`/v2/bangumi/bgmtv/${sub.id}`)
+    const b = detail.bangumi
+    if (!b || !b.animeId) return null
+    return {
+      animeId: b.animeId,
+      animeTitle: b.animeTitle,
+      typeDescription: b.typeDescription ?? 'TV动画',
+      episodeCount: b.episodeCount ?? b.episodes?.length ?? 0,
+      source: 'dandan'
+    }
+  } catch {
+    return null
+  }
+}
+
+/** 选最像的那条：有季数先按季过滤，再精确同名，再选标题长度最接近的包含关系，最后才用第一条 */
+function pickBestDanDan(title: string, list: AnimeHit[]): AnimeHit | undefined {
+  if (!list.length) return undefined
+  const season = seasonNo(title)
+  const pool =
+    season !== null && list.some((a) => seasonNo(a.animeTitle) === season)
+      ? list.filter((a) => seasonNo(a.animeTitle) === season)
+      : list
+  const target = normalTitle(title)
+  const exact = pool.find((a) => normalTitle(a.animeTitle) === target)
+  if (exact) return exact
+  const partial = pool
+    .filter((a) => {
+      const n = normalTitle(a.animeTitle)
+      return n.includes(target) || target.includes(n)
+    })
+    .sort((a, b) => {
+      const da = Math.abs(normalTitle(a.animeTitle).length - target.length)
+      const db = Math.abs(normalTitle(b.animeTitle).length - target.length)
+      return da - db
+    })
+  return partial[0] ?? pool[0]
+}
+
+async function loadDanDanComments(episodeId: number): Promise<DanmakuItem[]> {
+  const data = await getDanDanJson<{ comments?: CommentRaw[] }>(
+    `/v2/comment/${episodeId}?from=0&withRelated=true&chConvert=1`
+  )
+  return (data.comments ?? [])
+    .map(toDanDanItem)
+    .filter((c): c is DanmakuItem => Boolean(c))
+    .sort((a, b) => a.time - b.time)
+}
+
+async function fetchDanmakuFromDanDan(
+  animeId: number,
+  epLabel: string,
+  epIndex: number,
+  remember?: { name: string; animeTitle: string },
+  fallbackTitle?: string
+): Promise<DanmakuResult> {
+  const epNo = episodeNo(epLabel, epIndex)
+  try {
+    const detail = await getDanDanJson<{ bangumi?: { animeTitle?: string; episodes?: EpisodeHit[] } }>(
+      `/v2/bangumi/${animeId}`
+    )
+    const eps = detail.bangumi?.episodes ?? []
+    if (!eps.length) return { ok: false, count: 0, comments: [], error: '弹弹play这个条目下面没有剧集' }
+
+    const ep =
+      eps.find((e) => Number(e.episodeNumber) === epNo) ??
+      eps[Math.min(epIndex, eps.length - 1)] ??
+      (eps[0] as EpisodeHit)
+
+    const list = await loadDanDanComments(ep.episodeId)
+    if (!list.length) {
+      return { ok: false, count: 0, comments: [], error: `弹弹play这个条目的第 ${epNo} 集还没有弹幕` }
+    }
+
+    const animeTitle = detail.bangumi?.animeTitle ?? remember?.animeTitle ?? fallbackTitle
+    if (remember?.name) {
+      savePick(normalTitle(remember.name), animeId, animeTitle ?? remember.animeTitle, true)
+    }
+
+    return {
+      ok: true,
+      count: list.length,
+      comments: list,
+      episodeTitle: ep.episodeTitle,
+      animeTitle,
+      sources: [{ key: 'dandan', name: '弹弹play', count: list.length }],
+      ...(remember?.name ? { picked: animeTitle ?? remember.animeTitle } : {})
+    }
+  } catch (err) {
+    return { ok: false, count: 0, comments: [], error: `弹弹play没响应：${(err as Error).message}` }
+  }
+}
+
+async function fetchDanDanAuto(
+  title: string,
+  epLabel: string,
+  epIndex: number
+): Promise<DanmakuResult> {
+  try {
+    const list = await searchDanDanAnimes(title)
+    let best = pickBestDanDan(title, list)
+    if (!best) best = (await findDanDanByBangumi(title)) ?? undefined
+    if (!best) return { ok: false, count: 0, comments: [], error: '弹弹play里没有这部' }
+    return await fetchDanmakuFromDanDan(best.animeId, epLabel, epIndex, undefined, best.animeTitle)
+  } catch (err) {
+    return { ok: false, count: 0, comments: [], error: `弹弹play没响应：${(err as Error).message}` }
+  }
+}
+
 /* ------------------------------------------------------------ 手动指定 */
 
 const cache = new Map<string, { at: number; result: DanmakuResult }>()
@@ -265,6 +503,8 @@ interface Pick {
   animeId: number
   animeTitle: string
   at: number
+  /** 这条手动映射是哪个模式下挑的：true=弹弹play直连，false/缺省=原多源模式 */
+  onlyDandan?: boolean
 }
 
 const pickCache = new Map<string, Pick>()
@@ -288,8 +528,8 @@ function loadPicks(): void {
   }
 }
 
-function savePick(key: string, animeId: number, animeTitle: string): void {
-  pickCache.set(key, { animeId, animeTitle, at: Date.now() })
+function savePick(key: string, animeId: number, animeTitle: string, onlyDandan = false): void {
+  pickCache.set(key, { animeId, animeTitle, at: Date.now(), ...(onlyDandan ? { onlyDandan: true } : {}) })
   try {
     mkdirSync(dataDir(), { recursive: true })
     const obj: Record<string, Pick> = {}
@@ -350,9 +590,20 @@ export function forgetPick(name: string): boolean {
 }
 
 /** 手动搜索：把候选列表原样交给界面挑 */
-export async function searchDanmaku(keyword: string): Promise<DanmakuHit[]> {
+export async function searchDanmaku(keyword: string, onlyDandan = false): Promise<DanmakuHit[]> {
   const kw = keyword.trim()
   if (!kw) return []
+  if (onlyDandan) {
+    const [list, mapped] = await Promise.all([searchDanDanAnimes(kw), findDanDanByBangumi(kw)])
+    const all = mapped && !list.some((a) => a.animeId === mapped.animeId) ? [mapped, ...list] : list
+    return all.map((a) => ({
+      animeId: a.animeId,
+      animeTitle: a.animeTitle,
+      typeDescription: a.typeDescription,
+      episodeCount: a.episodeCount,
+      source: 'dandan'
+    }))
+  }
   const r = await getJson<{ animes?: AnimeHit[] }>(
     `/api/v2/search/anime?keyword=${encodeURIComponent(kw)}`
   )
@@ -370,8 +621,10 @@ export async function fetchDanmakuFrom(
   animeId: number,
   epLabel: string,
   epIndex: number,
-  remember?: { name: string; animeTitle: string }
+  remember?: { name: string; animeTitle: string },
+  onlyDandan = false
 ): Promise<DanmakuResult> {
+  if (onlyDandan) return fetchDanmakuFromDanDan(animeId, epLabel, epIndex, remember)
   const epNo = episodeNo(epLabel, epIndex)
   try {
     const detail = await getJson<{ bangumi?: { animeTitle?: string; episodes?: EpisodeHit[] } }>(
@@ -392,7 +645,7 @@ export async function fetchDanmakuFrom(
     }
 
     if (remember?.name) {
-      savePick(normalTitle(remember.name), animeId, remember.animeTitle)
+      savePick(normalTitle(remember.name), animeId, remember.animeTitle, false)
     }
     const result: DanmakuResult = {
       ok: true,
@@ -404,36 +657,21 @@ export async function fetchDanmakuFrom(
       ...(remember?.name ? { picked: remember.animeTitle } : {})
     }
     // 同一部片的自动匹配也直接命中，省掉一次搜索
-    cache.set(`${normalTitle(remember?.name ?? '')}|${epNo}`, { at: Date.now(), result })
+    cache.set(`${normalTitle(remember?.name ?? '')}|${epNo}|all`, { at: Date.now(), result })
     return result
   } catch (err) {
     return { ok: false, count: 0, comments: [], error: `弹幕服务没响应：${(err as Error).message}` }
   }
 }
 
-export async function fetchDanmaku(
-  name: string,
+/** 原多平台聚合弹幕流程：完全照旧，作为默认模式的主源 */
+async function fetchDanmakuLegacy(
+  title: string,
   epLabel: string,
   epIndex: number,
-  mergeOn = true
+  mergeOn: boolean
 ): Promise<DanmakuResult> {
-  const title = name.trim()
-  if (!title) return { ok: false, count: 0, comments: [], error: '没有片名，找不到弹幕' }
   const epNo = episodeNo(epLabel, epIndex)
-  const key = `${normalTitle(title)}|${epNo}`
-  const hit = cache.get(key)
-  if (hit && Date.now() - hit.at < 20 * 60_000) return hit.result
-
-  // 用户手动指定过的，直接用他挑的那个条目
-  loadPicks()
-  const picked = pickCache.get(normalTitle(title))
-  if (picked) {
-    const fromPick = await fetchDanmakuFrom(picked.animeId, epLabel, epIndex)
-    // 告诉界面这条是手动指定的，好让弹窗里能撤销
-    if (fromPick.ok) return { ...fromPick, picked: picked.animeTitle }
-    /* 挑过的条目这集没弹幕，退回自动匹配再试一次 */
-  }
-
   try {
     const search = await getJson<{ animes?: AnimeHit[] }>(
       `/api/v2/search/anime?keyword=${encodeURIComponent(title)}`
@@ -506,7 +744,7 @@ export async function fetchDanmaku(
       extras.map((x) => ({ name: epSource(x.ep.episodeTitle), list: x.list }))
     )
 
-    const result: DanmakuResult = {
+    return {
       ok: true,
       count: mergedList.length,
       comments: mergedList,
@@ -514,9 +752,117 @@ export async function fetchDanmaku(
       animeTitle: best.animeTitle,
       sources
     }
-    cache.set(key, { at: Date.now(), result })
-    return result
   } catch (err) {
     return { ok: false, count: 0, comments: [], error: `弹幕服务没响应：${(err as Error).message}` }
   }
+}
+
+export async function fetchDanmaku(
+  name: string,
+  epLabel: string,
+  epIndex: number,
+  mergeOn = true,
+  onlyDandan = false
+): Promise<DanmakuResult> {
+  const title = name.trim()
+  if (!title) return { ok: false, count: 0, comments: [], error: '没有片名，找不到弹幕' }
+  const epNo = episodeNo(epLabel, epIndex)
+  const key = `${normalTitle(title)}|${epNo}|${onlyDandan ? 'dandan' : 'all'}`
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.at < 20 * 60_000) return hit.result
+
+  // 用户手动指定过的，直接用他挑的那个条目；只认当前模式下存的那条，避免两个模式的 ID 混用
+  loadPicks()
+  const picked = pickCache.get(normalTitle(title))
+  if (picked && (picked.onlyDandan === true) === onlyDandan) {
+    const fromPick = await fetchDanmakuFrom(picked.animeId, epLabel, epIndex, undefined, onlyDandan)
+    // 告诉界面这条是手动指定的，好让弹窗里能撤销
+    if (fromPick.ok) {
+      const out = { ...fromPick, picked: picked.animeTitle }
+      cache.set(key, { at: Date.now(), result: out })
+      return out
+    }
+    /* 挑过的条目这集没弹幕，退回自动匹配再试一次 */
+  }
+
+  if (onlyDandan) {
+    const result = await fetchDanDanAuto(title, epLabel, epIndex)
+    if (result.ok) cache.set(key, { at: Date.now(), result })
+    return result
+  }
+
+  /*
+   * 默认模式 = 原来的多平台聚合为主，弹弹play 同时并行兜底：
+   * - 本地聚合拿到足够多的弹幕：直接用；
+   * - 本地弹幕偏少：把弹弹play也并进来；
+   * - 本地没这部/没这一集/服务没起来：只要弹弹play有就直接播弹弹play。
+   * 并行发起是为了像谭雅战记这种本地源要等很久甚至搜不到时，不用干等 70 秒超时。
+   */
+  const ddPromise = fetchDanDanAuto(title, epLabel, epIndex)
+  const localPromise = fetchDanmakuLegacy(title, epLabel, epIndex, mergeOn)
+  localPromise.catch(() => undefined)
+
+  const first = await Promise.race([
+    localPromise.then((r) => ({ kind: 'local' as const, r })),
+    ddPromise.then((r) => ({ kind: 'dd' as const, r }))
+  ])
+
+  let local: DanmakuResult | null = null
+  let dd: DanmakuResult | null = null
+
+  if (first.kind === 'local') {
+    local = first.r
+    if (local.ok && (local.count >= LOW_DANMAKU || !mergeOn)) {
+      cache.set(key, { at: Date.now(), result: local })
+      return local
+    }
+  } else {
+    dd = first.r
+    if (dd.ok) {
+      // 弹弹play先回来了，再给本地聚合 2.5 秒机会；它要是有更全的就优先用本地的
+      const grace = await Promise.race([
+        localPromise.then((r) => ({ kind: 'local' as const, r })),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500))
+      ])
+      if (!grace) {
+        // 本地聚合还在慢慢查各平台，先把弹弹play有的播出来，别干等
+        cache.set(key, { at: Date.now(), result: dd })
+        return dd
+      }
+      local = grace.r
+    }
+  }
+
+  if (!local) local = await localPromise.catch(() => null)
+  if (!dd) dd = await ddPromise
+
+  if (!local || !local.ok) {
+    if (dd?.ok) {
+      cache.set(key, { at: Date.now(), result: dd })
+      return dd
+    }
+    return local ?? dd ?? { ok: false, count: 0, comments: [], error: '没取到弹幕' }
+  }
+
+  if (local.count >= LOW_DANMAKU || !mergeOn) {
+    cache.set(key, { at: Date.now(), result: local })
+    return local
+  }
+
+  if (dd?.ok) {
+    const { list: mergedList, sources } = mergeLists(local.comments, [
+      { name: 'dandan', list: dd.comments }
+    ])
+    const out: DanmakuResult = {
+      ...local,
+      count: mergedList.length,
+      comments: mergedList,
+      sources
+    }
+    cache.set(key, { at: Date.now(), result: out })
+    return out
+  }
+
+  cache.set(key, { at: Date.now(), result: local })
+  return local
 }

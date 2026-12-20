@@ -55,6 +55,7 @@ export function useAiUpscale(
   const [busy, setBusy] = useState(false)
   const [state, setState] = useState<AiUpscaleState | null>(null)
   const busyRef = useRef(false)
+  const cancelRequestedRef = useRef(false)
   const offRef = useRef<(() => void) | null>(null)
   const aliveRef = useRef(true)
 
@@ -62,6 +63,11 @@ export function useAiUpscale(
     aliveRef.current = true
     return () => {
       aliveRef.current = false
+      // 离开播放页时把还没跑完的任务一并取消，别让主进程的锁一直挂在后台
+      if (busyRef.current) {
+        cancelRequestedRef.current = true
+        void window.api.upscaleAi.cancel()
+      }
       offRef.current?.()
       offRef.current = null
     }
@@ -95,6 +101,7 @@ export function useAiUpscale(
       }
 
       busyRef.current = true
+      cancelRequestedRef.current = false
       setBusy(true)
       setState({
         model,
@@ -106,7 +113,7 @@ export function useAiUpscale(
 
       offRef.current?.()
       offRef.current = window.api.upscaleAi.onProgress((p) => {
-        if (!aliveRef.current) return
+        if (!aliveRef.current || cancelRequestedRef.current) return
         setState((cur) => {
           if (!cur || cur.model !== p.model || cur.result) return cur
           return { ...cur, progress: p }
@@ -116,6 +123,11 @@ export function useAiUpscale(
       try {
         const res = await window.api.upscaleAi.run({ model, dataUrl })
         if (!aliveRef.current) return
+        if (res.canceled || cancelRequestedRef.current) {
+          setState(null)
+          showTip('已取消 AI 超分')
+          return
+        }
         if (res.ok) {
           setState({ model, progress: null, result: res, error: '' })
           showTip(`AI 超分完成${res.ms ? ` · 用时 ${(res.ms / 1000).toFixed(1)} 秒` : ''}`)
@@ -126,11 +138,17 @@ export function useAiUpscale(
         }
       } catch (e) {
         if (!aliveRef.current) return
+        if (cancelRequestedRef.current) {
+          setState(null)
+          showTip('已取消 AI 超分')
+          return
+        }
         const msg = String((e as Error)?.message ?? e)
         setState({ model, progress: null, result: null, error: msg })
         showTip(msg)
       } finally {
         busyRef.current = false
+        cancelRequestedRef.current = false
         if (aliveRef.current) setBusy(false)
         offRef.current?.()
         offRef.current = null
@@ -140,7 +158,20 @@ export function useAiUpscale(
   )
 
   const close = useCallback((): void => {
-    if (busyRef.current) return
+    if (busyRef.current) {
+      if (cancelRequestedRef.current) return
+      cancelRequestedRef.current = true
+      setState((cur) =>
+        cur
+          ? {
+              ...cur,
+              progress: cur.progress ? { ...cur.progress, text: '正在取消…' } : cur.progress
+            }
+          : cur
+      )
+      void window.api.upscaleAi.cancel()
+      return
+    }
     setState(null)
   }, [])
 

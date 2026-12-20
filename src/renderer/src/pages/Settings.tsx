@@ -552,8 +552,8 @@ const SETTINGS_SECTIONS: {
     id: 'danmaku',
     group: 'source',
     title: '弹幕源',
-    desc: '最多 8 个地址，按优先顺序自动切换',
-    keywords: '弹幕 弹幕源 地址 切换 弹幕库'
+    desc: '最多 8 个地址，按优先顺序自动切换，可仅使用弹弹play',
+    keywords: '弹幕 弹幕源 地址 切换 弹幕库 弹弹play dandan'
   },
   {
     id: 'home',
@@ -701,18 +701,17 @@ export function Settings(): JSX.Element {
   const [loginNote, setLoginNote] = useState('')
   const hasCookie = Boolean((settings.doubanCookie ?? '').trim())
 
-  /* 全部版本：电脑端 + 安卓手机 + 安卓平板，进页面就查，不写死版本号 */
+  /* 全部版本：电脑端 + 安卓融合端，进页面就查，不写死版本号 */
   const [rel, setRel] = useState<Record<ReleaseRepo, ReleaseList | null>>({
     pc: null,
-    phone: null,
-    pad: null
+    phone: null
   })
   const [relBusy, setRelBusy] = useState(false)
 
   const loadReleases = useCallback(async (force = false): Promise<void> => {
     setRelBusy(true)
     await Promise.all(
-      (['pc', 'phone', 'pad'] as ReleaseRepo[]).map(async (k) => {
+      (['pc', 'phone'] as ReleaseRepo[]).map(async (k) => {
         try {
           const list = await window.api.update.releases(k, force)
           setRel((prev) => ({ ...prev, [k]: list }))
@@ -1322,7 +1321,7 @@ export function Settings(): JSX.Element {
         <div className="section-head">
           <h3 className="section-title">全部版本</h3>
           <span className="section-more muted">
-            电脑端、安卓各版本都在这儿，复制链接直接能下
+            电脑端、安卓融合端都在这儿，平板与手机通用，复制链接直接能下
           </span>
           <button
             type="button"
@@ -1335,12 +1334,11 @@ export function Settings(): JSX.Element {
         </div>
         <div className="panel">
           <ReleaseGroup label="电脑端 · Windows" data={rel.pc} withQr={false} />
-          <ReleaseGroup label="安卓手机端" data={rel.phone} withQr />
-          <ReleaseGroup label="安卓平板端" data={rel.pad} withQr />
+          <ReleaseGroup label="安卓融合端 · 兼容平板与手机" data={rel.phone} withQr />
           <div className="kv">
             <div className="kv-key">怎么装</div>
             <div className="kv-value muted">
-              电脑端点「下载」拿安装包；手机/平板点「扫码」，相机扫一下直接下。
+              电脑端点「下载」拿安装包；安卓融合端平板、手机都能装，点「扫码」，相机扫一下直接下。
               「复制链接」给的是镜像地址，国内不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
             </div>
           </div>
@@ -2183,6 +2181,25 @@ function DanmakuPanel(): JSX.Element {
 
   return (
     <div className="panel">
+      <div className="kv">
+        <div className="kv-key">仅使用弹弹play</div>
+        <div className="kv-value">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.danmakuOnlyDandan === true}
+            aria-label="仅使用弹弹play"
+            title={settings.danmakuOnlyDandan ? '仅使用弹弹play：开' : '仅使用弹弹play：关'}
+            className={`switch${settings.danmakuOnlyDandan ? ' on' : ''}`}
+            onClick={() => updateSettings({ danmakuOnlyDandan: settings.danmakuOnlyDandan !== true })}
+          >
+            <span />
+          </button>
+          <span className="muted kv-hint">
+            开启后不用下面的本地多平台聚合，直接走弹弹play匹配片名和分集；关掉就恢复原来的多源方式。设置会一直保存。
+          </span>
+        </div>
+      </div>
       <div className="kv kv-col">
         <div className="kv-key">
           弹幕源列表 <span className="muted fs-12">{bases.length} / {DANMAKU_MAX}</span>

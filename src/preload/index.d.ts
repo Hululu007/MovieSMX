@@ -153,15 +153,17 @@ declare global {
         name: string,
         epLabel: string,
         epIndex: number,
-        merge?: boolean
+        merge?: boolean,
+        onlyDandan?: boolean
       ) => Promise<DanmakuResult>
-      danmakuSearch: (keyword: string) => Promise<DanmakuHit[]>
+      danmakuSearch: (keyword: string, onlyDandan?: boolean) => Promise<DanmakuHit[]>
       danmakuPick: (
         animeId: number,
         name: string,
         animeTitle: string,
         epLabel: string,
-        epIndex: number
+        epIndex: number,
+        onlyDandan?: boolean
       ) => Promise<DanmakuResult>
       danmakuForget: (name: string) => Promise<boolean>
       resolve: (
@@ -174,6 +176,7 @@ declare global {
         credits: (subjectId: string, name?: string, year?: string) => Promise<{ directors: Credit[]; actors: Credit[] }>
         portraits: (names: string[]) => Promise<Record<string, string>>
         actor: (actorId: string, name?: string, latin?: string) => Promise<ActorInfo | null>
+        backdrop: (vod: Vod) => Promise<{ url: string; referer?: string } | null>
         touch: (name: string, year: string, sub?: string) => Promise<RatingHint | null>
         hints: (list: { name: string; year: string }[]) => Promise<RatingHint[]>
         warm: (list: { name: string; year: string; sub?: string }[]) => Promise<number>
@@ -260,6 +263,7 @@ declare global {
       upscaleAi: {
         status: () => Promise<Record<AiUpscaleModel, boolean>>
         run: (payload: { model: AiUpscaleModel; dataUrl: string }) => Promise<AiUpscaleResult>
+        cancel: () => Promise<boolean>
         openDir: () => Promise<{ ok: boolean; error?: string }>
         reveal: (file: string) => Promise<boolean>
         onProgress: (fn: (s: AiUpscaleProgress) => void) => () => void
@@ -294,7 +298,7 @@ declare global {
         cancel: () => Promise<{ ok: boolean }>
         openDir: (file?: string) => Promise<{ ok: boolean; error?: string }>
         android: () => Promise<ApkBundle>
-        /** 某个平台的全部历史版本（pc / phone / pad），force 忽略缓存重新查 */
+        /** 某个平台的全部历史版本（pc / phone），force 忽略缓存重新查 */
         releases: (which: ReleaseRepo, force?: boolean) => Promise<ReleaseList>
         onProgress: (fn: (p: UpdateProgress) => void) => () => void
       }

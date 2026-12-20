@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuSpeed: 150,
   danmakuNoOverlap: true,
   danmakuMerge: true,
+  danmakuOnlyDandan: false,
   mediaSession: false,
   bufSec: 30,
   preverify: false,
@@ -989,6 +990,35 @@ export async function heroRefresh(cat?: string): Promise<TodayPicks | null> {
     /* ignore */
   }
   return todayPicks()
+}
+
+/** 首页榜单大卡背景：给列表里的第一部找横版剧照，返回地址和需要的 Referer */
+export async function cardBackdrop(vod: Vod): Promise<{ url: string; referer?: string } | null> {
+  const name = (vod?.name ?? '').trim()
+  if (!name) return null
+  const year = vod.year ?? ''
+  // 1) 豆瓣横版剧照
+  try {
+    const got = await metaBackdrop(name, year)
+    if (got?.still) return { url: got.still, referer: 'https://movie.douban.com/' }
+  } catch {
+    /* 豆瓣冷却时继续走下面的兜底 */
+  }
+  // 2) 采集站自己的横图
+  const site = await siteBackdropFor(vod)
+  if (site) return { url: site }
+  // 3) TMDB / AniList / 网络图片兜底
+  try {
+    const isAnime = /动画|动漫|番剧|卡通/.test(vod.typeName ?? '')
+    const ext = await externalBackdrop(vod, {
+      tmdbKey: getSettings().tmdbApiKey,
+      preferAnime: isAnime
+    })
+    if (ext?.still) return { url: ext.still }
+  } catch {
+    /* ignore */
+  }
+  return null
 }
 
 /** 给当前 Hero 主片重新找一次横版剧照（换一张图）；找到会写回缓存 */

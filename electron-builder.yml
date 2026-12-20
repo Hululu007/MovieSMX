@@ -24,8 +24,10 @@ asar: true
 extraResources:
   - from: build/icon.ico
     to: icon.ico
-  - from: build/tray.png
-    to: tray.png
+  - from: build/tray-16.png
+    to: tray-16.png
+  - from: build/tray-32.png
+    to: tray-32.png
   # 弹幕服务随包带走，别的电脑装完直接有弹幕
   - from: build/danmu
     to: danmu

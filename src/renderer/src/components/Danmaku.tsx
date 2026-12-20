@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
 import type { DanmakuItem } from '@shared/types'
 import { dmArea } from '@/lib/danmaku'
@@ -311,7 +312,16 @@ export function Danmaku({
     }
   }, [art, items, enabled, fontSize, lineGap, speed, noOverlap, area, band])
 
-  return (
+  /*
+   * 弹幕层必须和 PlayerBar 一样挂进 .art-video-player：
+   * 全屏是对播放器根节点 requestFullscreen 的，浏览器只渲染全屏元素自己的子树，
+   * 弹幕层留在外面的 .player-page 下，一点全屏就被挡在顶层后面，看起来就是弹幕全没了。
+   */
+  const host: Element | null = art
+    ? ((art as unknown as { template?: { $player?: HTMLElement | null } }).template?.$player ?? null)
+    : null
+
+  const layer = (
     <div
       ref={layerRef}
       className={`dm-layer${band ? ' is-band' : ''}`}
@@ -325,4 +335,6 @@ export function Danmaku({
       aria-hidden
     />
   )
+
+  return host ? createPortal(layer, host) : <></>
 }
