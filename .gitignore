@@ -10,4 +10,7 @@ data/
 # 弹幕服务运行时（打包时从本机已有目录同步，不进仓库）
 build/danmu/
 
+# 亮度助手编译产物（prebuild 自动生成，不进仓库）
+build/brightness/
+
 scripts/ipcovers-fail.txt

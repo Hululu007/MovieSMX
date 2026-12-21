@@ -126,6 +126,11 @@ const api = {
     submit: (input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
       ipcRenderer.invoke(IPC.feedbackSubmit, input)
   },
+  /** 播放页手势：系统屏幕亮度 */
+  display: {
+    brightness: () => ipcRenderer.invoke(IPC.displayBrightness),
+    setBrightness: (value: number) => ipcRenderer.invoke(IPC.displayBrightnessSet, value)
+  },
   meta: {
     detail: (name: string, year: string) => ipcRenderer.invoke(IPC.metaDetail, name, year),
     comments: (name: string, year: string) => ipcRenderer.invoke(IPC.metaComments, name, year),

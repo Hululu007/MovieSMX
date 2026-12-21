@@ -39,6 +39,7 @@ import {
   setDoubanStatus
 } from './douban-user'
 import { submitFeedback } from './feedback'
+import { getDisplayBrightness, setDisplayBrightness } from './brightness'
 import * as meta from './meta'
 import { coverCacheStats, clearCoverCache, prefetchCovers } from './covers'
 import * as svc from './service'
@@ -240,6 +241,9 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.feedbackSubmit, (_e, input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
     submitFeedback(input)
   )
+  // 播放页左侧上下拖动：系统屏幕亮度（不支持时由渲染层走画面调暗兜底）
+  ipcMain.handle(IPC.displayBrightness, () => getDisplayBrightness())
+  ipcMain.handle(IPC.displayBrightnessSet, (_e, value: number) => setDisplayBrightness(value))
 
   // ---- 订阅
   ipcMain.handle(IPC.subsList, () => svc.listSubs())

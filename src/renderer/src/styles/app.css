@@ -3244,13 +3244,13 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: #e8ebf0;
 }
 
-/* 长按调速时顶部的小胶囊：大倍速 + 方向文字反馈 */
+/* 长按调速 / 上下拖动亮度、音量时提示胶囊：画面下方居中、进度条上方留一点距离 */
 .hold-rate-pill {
   position: absolute;
   left: 50%;
-  top: 66px;
+  bottom: 96px;
   transform: translateX(-50%);
-  z-index: 56;
+  z-index: 70;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3287,7 +3287,7 @@ body.mx-menu .pb-btn[data-tip]::after {
 @keyframes hold-pill-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-6px);
+    transform: translateX(-50%) translateY(6px);
   }
   to {
     opacity: 1;

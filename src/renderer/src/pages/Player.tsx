@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import Hls from 'hls.js'
@@ -15,7 +16,7 @@ import type {
 import { healthLabel, rankByHealth } from '@shared/health'
 import { Icon } from '@/components/Icon'
 import { Danmaku } from '@/components/Danmaku'
-import { PlayerBar } from '@/components/PlayerBar'
+import { PlayerBar, rememberTitleVolume } from '@/components/PlayerBar'
 import { DlDrawer } from '@/components/DlDrawer'
 import { DlPickDialog } from '@/components/DlPickDialog'
 import { fmtTime, lineLabel } from '@/lib/format'
@@ -28,6 +29,16 @@ import { recordHistory, updateSettings, useStore } from '@/store'
 
 /** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大），hlsLoader 直接读这个 */
 let HLS_BUF = 30
+
+const BRIGHT_MIN = 10
+const BRIGHT_MAX = 100
+
+/** 显示器不支持 DDC/WMI 时，用视频滤镜把画面调暗，至少保证左侧上下拖有反馈 */
+function applyVideoDim(video: HTMLVideoElement | null | undefined, percent: number): void {
+  if (!video) return
+  const p = Math.min(BRIGHT_MAX, Math.max(BRIGHT_MIN, Math.round(percent)))
+  video.style.filter = p >= 100 ? '' : `brightness(${(p / 100).toFixed(3)})`
+}
 
 /** m3u8 走 hls.js，并带上 Referer（不少 CDN 会校验来源） */
 function hlsLoader(referer?: string) {
@@ -178,9 +189,9 @@ export function Player(): JSX.Element {
   const [error, setError] = useState('')
   const [retryTick, setRetryTick] = useState(0)
   const [hint, setHint] = useState('')
-  /** 长按调速时浮在顶部的小倍速胶囊（null = 不显示） */
+  /** 长按调速 / 左右上下拖动时的提示胶囊（null = 不显示） */
   const [holdPill, setHoldPill] = useState<{
-    rate: string
+    value: string
     text: string
     dir: 'up' | 'down' | 'none'
   } | null>(null)
@@ -232,6 +243,41 @@ export function Player(): JSX.Element {
   /** 播放器事件回调里读设置，别依赖闭包里的旧值 */
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  /** 播放页手势里拿当前片名，避免大 effect 闭包里拿到旧标题 */
+  const titleKeyRef = useRef('')
+  /** 屏幕亮度现状：supported=true 调系统，false 用画面滤镜兜底 */
+  const brightnessRef = useRef<{ supported: boolean; value: number }>({ supported: false, value: 100 })
+
+  useEffect(() => {
+    let alive = true
+    window.api.display
+      .brightness()
+      .then((st) => {
+        if (!alive) return
+        if (st.supported) {
+          brightnessRef.current = { supported: true, value: Math.round(st.value) }
+          const v = artRef.current?.video
+          if (v) applyVideoDim(v, 100)
+        } else {
+          let saved = 100
+          try {
+            const raw = Number(localStorage.getItem('smx.brightness') ?? 100)
+            if (Number.isFinite(raw)) saved = raw
+          } catch {
+            /* ignore */
+          }
+          const val = Math.min(BRIGHT_MAX, Math.max(BRIGHT_MIN, Math.round(saved)))
+          brightnessRef.current = { supported: false, value: val }
+          applyVideoDim(artRef.current?.video, val)
+        }
+      })
+      .catch(() => {
+        /* 读不到亮度就按软件兜底默认 100 */
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   /* 播放界面默认开启弹幕：从别的页面进来时如果上次关过，只在这里校准一次；
      播放过程中用户手动关掉不会被反复打开。 */
@@ -275,6 +321,7 @@ export function Player(): JSX.Element {
   const rankedOthers = useMemo(() => rankByHealth(others, health), [others, health])
 
   const detail = payload?.detail ?? null
+  titleKeyRef.current = detail?.name ?? nameFromUrl ?? ''
   const lines = detail?.lines ?? []
   const currentLine = lines[lineIndex]
   const episode = currentLine?.episodes[epIndex]
@@ -1220,6 +1267,7 @@ export function Player(): JSX.Element {
       })
       artRef.current = art
       setArt(art)
+      if (!brightnessRef.current.supported) applyVideoDim(art.video, brightnessRef.current.value)
 
 
       art.on('video:timeupdate', () => save())
@@ -1319,13 +1367,13 @@ export function Player(): JSX.Element {
       armWatchdog()
 
       /*
-       * 长按画面调速：
-       * 按住约 350ms 开始进「长按态」，从设置里的基准倍速起放；
-       * 按住时左右移动鼠标线性调速（0.1× ~ 3×，往右快、往左慢），
-       * 底下浮一个小胶囊实时显示当前倍速，松手回到原来的倍速。
-       *
-       * 松手时那个 click 一定要吞掉：Artplayer 的区域是「点一下暂停/播放」，
-       * 不吞就变成「长按快进 → 松手直接暂停」。
+       * 播放画面手势：
+       * 1) 长按约 350ms 进「长按加速」：左右移动线性调速（0.1× ~ 5×），松手回原速；
+       * 2) 按下后直接上下拖：左半边调屏幕亮度、右半边调音量；
+       * 3) 两种手势共用画面下方那颗胶囊提示，松手回弹。
+       * 提示胶囊由 JSX 里 portal 进 .art-video-player，全屏时才不会被顶层挡在外面。
+       * 松手后的 click 一定要吞掉：Artplayer 区域是「点一下暂停/播放」，
+       * 不吞就变成「手势结束 → 直接暂停」。
        */
       const RATE_MIN = 0.1
       const RATE_MAX = 5
@@ -1335,8 +1383,18 @@ export function Player(): JSX.Element {
       let holdFromX = 0
       let lastHoldRate = 0
       let holdDir: 'up' | 'down' | 'none' = 'none'
-      /** 刚刚结束一次长按：紧接着的那个 click 是长按的尾巴，得拦掉 */
+      /** 刚刚结束一次手势：紧接着的那个 click 是尾巴，得拦掉 */
       let swallowClick = false
+      let startX = 0
+      let startY = 0
+      /** 只有按下画面后才允许手势响应 pointermove，不然光标随便一晃就会触发调亮度/音量 */
+      let pressed = false
+      let adjusting: null | 'brightness' | 'volume' = null
+      let adjustStartVal = 0
+      let adjustSpan = 400
+      let adjustPct = 0
+      let lastAppliedPct = -1
+      let adjustDir: 'up' | 'down' | 'none' = 'none'
 
       const putRate = (raw: number, initial = false): void => {
         const v = art?.video
@@ -1363,7 +1421,49 @@ export function Player(): JSX.Element {
                   : rate <= RATE_MIN
                     ? '已达最低倍速'
                     : '左右移动调速'
-        setHoldPill({ rate: rate.toFixed(1), text, dir: holdDir })
+        setHoldPill({ value: `${rate.toFixed(1)}×`, text, dir: holdDir })
+      }
+
+      const putAdjust = (kind: 'brightness' | 'volume', raw: number): void => {
+        const min = kind === 'brightness' ? BRIGHT_MIN : 0
+        const pct = Math.min(100, Math.max(min, raw))
+        if (pct > adjustPct + 0.2) adjustDir = 'up'
+        else if (pct < adjustPct - 0.2) adjustDir = 'down'
+        adjustPct = pct
+        const rounded = Math.round(pct)
+        if (rounded !== lastAppliedPct) {
+          lastAppliedPct = rounded
+          if (kind === 'brightness') {
+            if (brightnessRef.current.supported) {
+              void window.api.display.setBrightness(rounded).catch(() => undefined)
+            } else {
+              applyVideoDim(art?.video, rounded)
+              try {
+                localStorage.setItem('smx.brightness', String(rounded))
+              } catch {
+                /* ignore */
+              }
+            }
+            brightnessRef.current.value = rounded
+          } else {
+            const nv = rounded / 100
+            if (art) {
+              art.volume = nv
+              if (nv > 0 && art.muted) art.muted = false
+            }
+            try {
+              localStorage.setItem('smx.volume', String(nv))
+            } catch {
+              /* ignore */
+            }
+            rememberTitleVolume(titleKeyRef.current, nv)
+          }
+        }
+        setHoldPill({
+          value: `${rounded}%`,
+          text: kind === 'brightness' ? '屏幕亮度' : '音量',
+          dir: adjustDir
+        })
       }
 
       const startHold = (e: PointerEvent): void => {
@@ -1371,11 +1471,16 @@ export function Player(): JSX.Element {
         const t = e.target as HTMLElement | null
         if (t?.closest('.pb-btn, .pb-prog, .player-bar, .player-top, .win-bar, .drawer, .ctx-menu')) return
         const v = art?.video
-        // 暂停着的时候长按没有意义（也没有画面在动），直接交给原来的点击逻辑
-        if (!v || v.paused) return
+        if (!v) return
+        pressed = true
+        startX = e.clientX
+        startY = e.clientY
         holdFromX = e.clientX
+        window.clearTimeout(holdTimer)
         holdTimer = window.setTimeout(() => {
+          if (adjusting || holding) return
           const cur = art?.video
+          // 暂停着的时候长按加速没有意义（也没有画面在动）
           if (!cur || cur.paused) return
           holding = true
           restoreRate = cur.playbackRate || 1
@@ -1385,19 +1490,61 @@ export function Player(): JSX.Element {
         }, 350)
       }
 
+      const initAdjust = (e: PointerEvent): void => {
+        const rect = stage.getBoundingClientRect()
+        adjustSpan = Math.max(260, Math.min(520, rect.height * 0.45))
+        if (adjusting === 'brightness') {
+          adjustStartVal = brightnessRef.current.value
+        } else {
+          const v = art?.video
+          const curVol = v ? (art?.muted ? 0 : v.volume) : 0.8
+          adjustStartVal = Math.round(Math.min(1, Math.max(0, curVol)) * 100)
+        }
+        adjustPct = adjustStartVal
+        lastAppliedPct = Math.round(adjustStartVal)
+        adjustDir = 'none'
+        if (adjusting) {
+          putAdjust(adjusting, adjustStartVal + ((startY - e.clientY) / adjustSpan) * 100)
+        }
+      }
+
       const moveHold = (e: PointerEvent): void => {
-        if (!holding) return
-        // 每 120px 差 1 倍速：从 2× 往右 360px 到 5×，往左 230px 到 0.1×
-        putRate((settingsRef.current.holdRate ?? 2) + (e.clientX - holdFromX) / 120)
+        if (!pressed && !holding && !adjusting) return
+        if (adjusting) {
+          const delta = ((startY - e.clientY) / adjustSpan) * 100
+          putAdjust(adjusting, adjustStartVal + delta)
+          return
+        }
+        if (holding) {
+          // 每 120px 差 1 倍速：从 2× 往右 360px 到 5×，往左 230px 到 0.1×
+          putRate((settingsRef.current.holdRate ?? 2) + (e.clientX - holdFromX) / 120)
+          return
+        }
+        const dx = e.clientX - startX
+        const dy = e.clientY - startY
+        // 还没到长按时间：明显是上下拖，就按按下位置分左右半边调亮度/音量
+        if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          window.clearTimeout(holdTimer)
+          const rect = stage.getBoundingClientRect()
+          const leftSide = startX < rect.left + rect.width / 2
+          adjusting = leftSide ? 'brightness' : 'volume'
+          initAdjust(e)
+        }
       }
 
       const endHold = (): void => {
         window.clearTimeout(holdTimer)
-        if (!holding) return
+        pressed = false
+        const wasHolding = holding
+        const wasAdjusting = adjusting
+        if (!wasHolding && !wasAdjusting) return
         holding = false
+        adjusting = null
         swallowClick = true
-        const v = art?.video
-        if (v) v.playbackRate = restoreRate
+        if (wasHolding) {
+          const v = art?.video
+          if (v) v.playbackRate = restoreRate
+        }
         setHoldPill(null)
         // 松手后的 click 一般几十毫秒内就到，留一点余量再放开
         window.setTimeout(() => {
@@ -1416,12 +1563,14 @@ export function Player(): JSX.Element {
       window.addEventListener('pointermove', moveHold)
       window.addEventListener('pointerup', endHold)
       window.addEventListener('pointercancel', endHold)
+      window.addEventListener('blur', endHold)
       stage.addEventListener('click', clickGuard, true)
       art.on('destroy', () => {
         stage.removeEventListener('pointerdown', startHold)
         window.removeEventListener('pointermove', moveHold)
         window.removeEventListener('pointerup', endHold)
         window.removeEventListener('pointercancel', endHold)
+        window.removeEventListener('blur', endHold)
         stage.removeEventListener('click', clickGuard, true)
         setHoldPill(null)
       })
@@ -1583,6 +1732,10 @@ export function Player(): JSX.Element {
       setFindBusy(false)
     }
   }, [detail?.name, episode?.name, epIndex, settings.danmakuMerge, dmOnlyDandan])
+
+  const playerRoot = art
+    ? ((art as unknown as { template?: { $player?: HTMLElement | null } }).template?.$player ?? null)
+    : null
 
   return (
     <div className="player-page">
@@ -1980,15 +2133,19 @@ export function Player(): JSX.Element {
       ) : null}
 
       {hint ? <div className="player-hint">{hint}</div> : null}
-      {holdPill ? (
-        <div
-          className={`hold-rate-pill${holdPill.dir === 'up' ? ' is-up' : holdPill.dir === 'down' ? ' is-down' : ''}`}
-          aria-live="polite"
-        >
-          <b>{holdPill.rate}×</b>
-          <i>{holdPill.text}</i>
-        </div>
-      ) : null}
+      {/* 提示胶囊挂进 .art-video-player：原生全屏只渲染全屏元素的子树，留在外面全屏会消失 */}
+      {holdPill && playerRoot
+        ? createPortal(
+            <div
+              className={`hold-rate-pill${holdPill.dir === 'up' ? ' is-up' : holdPill.dir === 'down' ? ' is-down' : ''}`}
+              aria-live="polite"
+            >
+              <b>{holdPill.value}</b>
+              <i>{holdPill.text}</i>
+            </div>,
+            playerRoot
+          )
+        : null}
       {error ? (
         <div className="player-error">
           <span className="pe-row">

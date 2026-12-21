@@ -1253,6 +1253,9 @@ export const IPC = {
   doubanCardStatus: 'douban:card-status',
   doubanCardMark: 'douban:card-mark',
   feedbackSubmit: 'feedback:submit',
+  /** 系统屏幕亮度：读取当前亮度 / 设置亮度 */
+  displayBrightness: 'display:brightness',
+  displayBrightnessSet: 'display:brightness-set',
   openExternal: 'app:open-external',
   copyText: 'app:copy-text',
   /** 站点健康度：读全部 / 记一次结果 */

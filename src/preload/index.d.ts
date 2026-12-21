@@ -345,6 +345,20 @@ declare global {
         /** 鼠标侧键：上侧键 back、下侧键 forward */
         onMouseNav: (fn: (dir: 'back' | 'forward') => void) => () => void
       }
+      display: {
+        brightness: () => Promise<{
+          supported: boolean
+          value: number
+          source: 'system' | 'software'
+          error?: string
+        }>
+        setBrightness: (value: number) => Promise<{
+          supported: boolean
+          value: number
+          source: 'system' | 'software'
+          error?: string
+        }>
+      }
     }
   }
 }

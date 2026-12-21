@@ -139,6 +139,13 @@ function patchTitleMem(key: string, patch: Partial<TitleMemory> | null): void {
 }
 
 
+/** 给播放页手势用：右半边上下拖音量时，把结果同步进这部剧的音量记忆 */
+export function rememberTitleVolume(rawTitle: string, volume: number): void {
+  const key = seriesKey(rawTitle)
+  if (!key) return
+  patchTitleMem(key, { volume: Math.min(1, Math.max(0, volume)) })
+}
+
 export interface PlayerBarProps {
   art: Artplayer | null
   /** 底部那条独立黑条开着（窗口已经往下加高，条子常驻） */
