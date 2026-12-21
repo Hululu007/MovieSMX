@@ -30,13 +30,12 @@ import { recordHistory, updateSettings, useStore } from '@/store'
 /** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大），hlsLoader 直接读这个 */
 let HLS_BUF = 30
 
-const BRIGHT_MIN = 10
 const BRIGHT_MAX = 100
 
-/** 显示器不支持 DDC/WMI 时，用视频滤镜把画面调暗，至少保证左侧上下拖有反馈 */
+/** 画面亮度用视频滤镜压暗，与显示器硬件亮度互不影响 */
 function applyVideoDim(video: HTMLVideoElement | null | undefined, percent: number): void {
   if (!video) return
-  const p = Math.min(BRIGHT_MAX, Math.max(BRIGHT_MIN, Math.round(percent)))
+  const p = Math.min(BRIGHT_MAX, Math.max(0, Math.round(percent)))
   video.style.filter = p >= 100 ? '' : `brightness(${(p / 100).toFixed(3)})`
 }
 
@@ -245,34 +244,39 @@ export function Player(): JSX.Element {
   settingsRef.current = settings
   /** 播放页手势里拿当前片名，避免大 effect 闭包里拿到旧标题 */
   const titleKeyRef = useRef('')
-  /** 屏幕亮度现状：supported=true 调系统，false 用画面滤镜兜底 */
-  const brightnessRef = useRef<{ supported: boolean; value: number }>({ supported: false, value: 100 })
+  /** 画面亮度 / 音量手势正在操作的分区，松手清空 */
+  const [zoneHint, setZoneHint] = useState<null | {
+    kind: 'video' | 'hw' | 'volume'
+    label: string
+  }>(null)
+  /** 显示器硬件亮度现状：supported=true 调系统，false 时左侧硬件分区回退为画面亮度 */
+  const hwBrightRef = useRef<{ supported: boolean; value: number }>({ supported: false, value: 100 })
+  /** 画面滤镜亮度 0~100，和硬件亮度分开保存 */
+  const videoBrightRef = useRef<number>(100)
 
   useEffect(() => {
     let alive = true
+    let savedVideo = 100
+    try {
+      const raw = localStorage.getItem('smx.brightness.video') ?? localStorage.getItem('smx.brightness')
+      const parsed = Number(raw ?? 100)
+      if (Number.isFinite(parsed)) savedVideo = Math.min(BRIGHT_MAX, Math.max(0, Math.round(parsed)))
+    } catch {
+      /* ignore */
+    }
+    videoBrightRef.current = savedVideo
+    applyVideoDim(artRef.current?.video, savedVideo)
     window.api.display
       .brightness()
       .then((st) => {
         if (!alive) return
-        if (st.supported) {
-          brightnessRef.current = { supported: true, value: Math.round(st.value) }
-          const v = artRef.current?.video
-          if (v) applyVideoDim(v, 100)
-        } else {
-          let saved = 100
-          try {
-            const raw = Number(localStorage.getItem('smx.brightness') ?? 100)
-            if (Number.isFinite(raw)) saved = raw
-          } catch {
-            /* ignore */
-          }
-          const val = Math.min(BRIGHT_MAX, Math.max(BRIGHT_MIN, Math.round(saved)))
-          brightnessRef.current = { supported: false, value: val }
-          applyVideoDim(artRef.current?.video, val)
+        hwBrightRef.current = {
+          supported: Boolean(st.supported),
+          value: Math.min(BRIGHT_MAX, Math.max(0, Math.round(st.value)))
         }
       })
       .catch(() => {
-        /* 读不到亮度就按软件兜底默认 100 */
+        /* 读不到硬件亮度时保留默认 100，手势内硬件分区会自动回退画面亮度 */
       })
     return () => {
       alive = false
@@ -1267,7 +1271,7 @@ export function Player(): JSX.Element {
       })
       artRef.current = art
       setArt(art)
-      if (!brightnessRef.current.supported) applyVideoDim(art.video, brightnessRef.current.value)
+      applyVideoDim(art.video, videoBrightRef.current)
 
 
       art.on('video:timeupdate', () => save())
@@ -1369,9 +1373,9 @@ export function Player(): JSX.Element {
       /*
        * 播放画面手势：
        * 1) 长按约 350ms 进「长按加速」：左右移动线性调速（0.1× ~ 5×），松手回原速；
-       * 2) 按下后直接上下拖：左半边调屏幕亮度、右半边调音量；
-       * 3) 两种手势共用画面下方那颗胶囊提示，松手回弹。
-       * 提示胶囊由 JSX 里 portal 进 .art-video-player，全屏时才不会被顶层挡在外面。
+       * 2) 按下后直接上下拖：左半屏再一分为二，最左 1/4 调画面亮度，中间 1/4 调显示器亮度，右半边调音量；
+       * 3) 两种手势共用画面下方那颗胶囊提示，拖动时额外显示当前分区的浅框和文字，松手消失。
+       * 提示胶囊和分区框由 JSX 里 portal 进 .art-video-player，全屏时才不会被顶层挡在外面。
        * 松手后的 click 一定要吞掉：Artplayer 区域是「点一下暂停/播放」，
        * 不吞就变成「手势结束 → 直接暂停」。
        */
@@ -1389,12 +1393,15 @@ export function Player(): JSX.Element {
       let startY = 0
       /** 只有按下画面后才允许手势响应 pointermove，不然光标随便一晃就会触发调亮度/音量 */
       let pressed = false
-      let adjusting: null | 'brightness' | 'volume' = null
+      let adjusting: null | 'video' | 'hw' | 'volume' = null
       let adjustStartVal = 0
       let adjustSpan = 400
       let adjustPct = 0
       let lastAppliedPct = -1
       let adjustDir: 'up' | 'down' | 'none' = 'none'
+
+      const adjustLabel = (kind: 'video' | 'hw' | 'volume'): string =>
+        kind === 'hw' ? '显示器亮度' : kind === 'video' ? '画面亮度' : '音量'
 
       const putRate = (raw: number, initial = false): void => {
         const v = art?.video
@@ -1424,27 +1431,26 @@ export function Player(): JSX.Element {
         setHoldPill({ value: `${rate.toFixed(1)}×`, text, dir: holdDir })
       }
 
-      const putAdjust = (kind: 'brightness' | 'volume', raw: number): void => {
-        const min = kind === 'brightness' ? (brightnessRef.current.supported ? 0 : BRIGHT_MIN) : 0
-        const pct = Math.min(100, Math.max(min, raw))
+      const putAdjust = (kind: 'video' | 'hw' | 'volume', raw: number): void => {
+        const pct = Math.min(100, Math.max(0, raw))
         if (pct > adjustPct + 0.2) adjustDir = 'up'
         else if (pct < adjustPct - 0.2) adjustDir = 'down'
         adjustPct = pct
         const rounded = Math.round(pct)
         if (rounded !== lastAppliedPct) {
           lastAppliedPct = rounded
-          if (kind === 'brightness') {
-            if (brightnessRef.current.supported) {
-              void window.api.display.setBrightness(rounded).catch(() => undefined)
-            } else {
-              applyVideoDim(art?.video, rounded)
-              try {
-                localStorage.setItem('smx.brightness', String(rounded))
-              } catch {
-                /* ignore */
-              }
+          if (kind === 'hw') {
+            hwBrightRef.current.value = rounded
+            void window.api.display.setBrightness(rounded).catch(() => undefined)
+          } else if (kind === 'video') {
+            videoBrightRef.current = rounded
+            applyVideoDim(art?.video, rounded)
+            try {
+              localStorage.setItem('smx.brightness.video', String(rounded))
+              localStorage.removeItem('smx.brightness')
+            } catch {
+              /* ignore */
             }
-            brightnessRef.current.value = rounded
           } else {
             const nv = rounded / 100
             if (art) {
@@ -1461,7 +1467,7 @@ export function Player(): JSX.Element {
         }
         setHoldPill({
           value: `${rounded}%`,
-          text: kind === 'brightness' ? '屏幕亮度' : '音量',
+          text: adjustLabel(kind),
           dir: adjustDir
         })
       }
@@ -1493,8 +1499,10 @@ export function Player(): JSX.Element {
       const initAdjust = (e: PointerEvent): void => {
         const rect = stage.getBoundingClientRect()
         adjustSpan = Math.max(260, Math.min(520, rect.height * 0.45))
-        if (adjusting === 'brightness') {
-          adjustStartVal = brightnessRef.current.value
+        if (adjusting === 'hw') {
+          adjustStartVal = hwBrightRef.current.value
+        } else if (adjusting === 'video') {
+          adjustStartVal = videoBrightRef.current
         } else {
           const v = art?.video
           const curVol = v ? (art?.muted ? 0 : v.volume) : 0.8
@@ -1522,12 +1530,20 @@ export function Player(): JSX.Element {
         }
         const dx = e.clientX - startX
         const dy = e.clientY - startY
-        // 还没到长按时间：明显是上下拖，就按按下位置分左右半边调亮度/音量
+        // 还没到长按时间：明显是上下拖，就按按下位置分三个区域调画面亮度/显示器亮度/音量
         if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
           window.clearTimeout(holdTimer)
           const rect = stage.getBoundingClientRect()
-          const leftSide = startX < rect.left + rect.width / 2
-          adjusting = leftSide ? 'brightness' : 'volume'
+          const ratio = (startX - rect.left) / Math.max(1, rect.width)
+          if (ratio < 0.25) {
+            adjusting = 'video'
+          } else if (ratio < 0.5) {
+            // 本机没有硬件调光时，中间这条也退回画面亮度，避免拖了没反应
+            adjusting = hwBrightRef.current.supported ? 'hw' : 'video'
+          } else {
+            adjusting = 'volume'
+          }
+          setZoneHint({ kind: adjusting, label: adjustLabel(adjusting) })
           initAdjust(e)
         }
       }
@@ -1546,6 +1562,7 @@ export function Player(): JSX.Element {
           if (v) v.playbackRate = restoreRate
         }
         setHoldPill(null)
+        setZoneHint(null)
         // 松手后的 click 一般几十毫秒内就到，留一点余量再放开
         window.setTimeout(() => {
           swallowClick = false
@@ -1573,6 +1590,7 @@ export function Player(): JSX.Element {
         window.removeEventListener('blur', endHold)
         stage.removeEventListener('click', clickGuard, true)
         setHoldPill(null)
+        setZoneHint(null)
       })
     }
 
@@ -2133,6 +2151,22 @@ export function Player(): JSX.Element {
       ) : null}
 
       {hint ? <div className="player-hint">{hint}</div> : null}
+      {/* 拖动分区浅框：和提示胶囊一样挂进 .art-video-player，全屏时也在 */}
+      {zoneHint && playerRoot
+        ? createPortal(
+            <div
+              className={`zone-hint is-${zoneHint.kind}`}
+              style={{
+                left: `${zoneHint.kind === 'video' ? 0 : zoneHint.kind === 'hw' ? 25 : 50}%`,
+                width: `${zoneHint.kind === 'volume' ? 50 : 25}%`
+              }}
+              aria-hidden="true"
+            >
+              <span>{zoneHint.label}</span>
+            </div>,
+            playerRoot
+          )
+        : null}
       {/* 提示胶囊挂进 .art-video-player：原生全屏只渲染全屏元素的子树，留在外面全屏会消失 */}
       {holdPill && playerRoot
         ? createPortal(

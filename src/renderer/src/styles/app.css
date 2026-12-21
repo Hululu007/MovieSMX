@@ -3244,6 +3244,40 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: #e8ebf0;
 }
 
+/* 拖动调亮度/音量时，在对应分区上盖一层很浅的边框和文字，松手消失 */
+.zone-hint {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 65;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  animation: zone-hint-in 120ms ease-out;
+}
+
+.zone-hint span {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.55);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+}
+
+@keyframes zone-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* 长按调速 / 上下拖动亮度、音量时提示胶囊：画面下方居中、进度条上方留一点距离 */
 .hold-rate-pill {
   position: absolute;
