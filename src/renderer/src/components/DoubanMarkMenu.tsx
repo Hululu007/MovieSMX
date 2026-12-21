@@ -18,6 +18,8 @@ export interface DoubanMarkCard {
   year?: string
   sub?: string
   doubanId?: string
+  /** 标记或取消成功后回报新状态，供当前页面即时更新列表 */
+  onChanged?: (status: DoubanStatus | 'none', id?: string) => void
 }
 
 export interface DoubanMarkExtra {
@@ -30,6 +32,7 @@ interface OpenMenu {
   x: number
   y: number
   card: DoubanMarkCard
+  onChanged?: (status: DoubanStatus | 'none', id?: string) => void
   extras: DoubanMarkExtra[]
   loading: boolean
   saving: boolean
@@ -71,16 +74,18 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
       e.preventDefault()
       e.stopPropagation()
       const token = ++seq.current
+      const { onChanged, ...cardFields } = card
       const ref: DoubanMarkCard = {
-        name: card.name,
-        year: card.year ?? '',
-        sub: card.sub ?? '',
-        doubanId: card.doubanId
+        name: cardFields.name,
+        year: cardFields.year ?? '',
+        sub: cardFields.sub ?? '',
+        doubanId: cardFields.doubanId
       }
       setMenu({
         x: e.clientX,
         y: e.clientY,
         card: ref,
+        onChanged,
         extras,
         loading: true,
         saving: false,
@@ -163,6 +168,7 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
         const hidden = chosen === 'done' && hideWatched
         toast(`已标为豆瓣「${label}」${hidden ? '，首页已按设置隐藏' : ''}`)
       }
+      menu.onChanged?.(chosen, r.id ?? menu.id)
       setMenu(null)
     } catch {
       setMenu((m) => (m ? { ...m, saving: false, error: '同步豆瓣失败，请稍后再试' } : m))

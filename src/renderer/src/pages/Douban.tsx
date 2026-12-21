@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
+import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { imgUrl } from '@/lib/img'
 import { cardMeta } from '@/lib/cardMeta'
 import { refreshDoubanWatched, toast, updateSettings, useStore } from '@/store'
@@ -93,13 +94,14 @@ function followInfo(f: FollowItem): string {
 
 export function Douban(): JSX.Element {
   const navigate = useNavigate()
+  const { openMenu } = useDoubanMark()
   const history = useStore((s) => s.history)
   const follows = useStore((s) => s.follows)
   const hideWatched = useStore((s) => s.settings.doubanHideWatched === true)
   const watchedLoading = useStore((s) => s.doubanWatchedLoading)
   const watchedError = useStore((s) => s.doubanWatchedError)
   const watchedNeedLogin = useStore((s) => s.doubanWatchedNeedLogin)
-  const [tab, setTab] = useState<DoubanStatus>('doing')
+  const [tab, setTab] = useState<DoubanStatus>('done')
   const [togglingHide, setTogglingHide] = useState(false)
   const [loggingIn, setLoggingIn] = useState(false)
   const [data, setData] = useState<Record<DoubanStatus, State>>({
@@ -145,6 +147,32 @@ export function Douban(): JSX.Element {
   }, [reloadAll])
 
   const cur = data[tab]
+
+  /** 在豆瓣页右键改标记后，立即把卡片移到对应栏位，不等重新拉取整个片单 */
+  const applyMarkedStatus = (it: DoubanInterest, status: DoubanStatus | 'none'): void => {
+    setData((prev) => {
+      const next: Record<DoubanStatus, State> = { ...prev }
+      for (const key of ORDER) {
+        const had = prev[key].items.some((x) => x.id === it.id)
+        if (!had) continue
+        next[key] = {
+          ...prev[key],
+          items: prev[key].items.filter((x) => x.id !== it.id),
+          total: Math.max(0, prev[key].total - 1)
+        }
+      }
+      if (status !== 'none') {
+        const bucket = next[status]
+        next[status] = {
+          ...bucket,
+          items: [{ ...it, status }, ...bucket.items],
+          total: bucket.total + 1
+        }
+      }
+      return next
+    })
+    void refreshDoubanWatched()
+  }
 
   /** 切栏：列表整块重挂（带淡入），顺手回到顶部，别让人以为没变 */
   const pickTab = (k: DoubanStatus): void => {
@@ -427,6 +455,18 @@ export function Douban(): JSX.Element {
                 key={`${it.id}-${it.createTime ?? ''}`}
                 title={`${it.title}${it.year ? ` (${it.year})` : ''}${sub && sub !== '—' ? ` · ${sub}` : ''}`}
                 onClick={() => void open(it, match)}
+                onContextMenu={(e) =>
+                  openMenu(
+                    {
+                      name: it.title,
+                      year: it.year,
+                      sub,
+                      doubanId: it.id,
+                      onChanged: (status) => applyMarkedStatus(it, status)
+                    },
+                    e
+                  )
+                }
               >
                 <span className="db-poster">
                   <span className="db-noimg">{it.title.slice(0, 1)}</span>
@@ -466,8 +506,8 @@ export function Douban(): JSX.Element {
 
       {cur.items.length ? (
         <p className="db-foot">
-          共 {cur.total || cur.items.length} 部，来自你自己的豆瓣账号；「在看」匹配到本地进度可直接续播，
-          详情页也能改豆瓣的「在看 / 想看 / 看过」。
+          共 {cur.total || cur.items.length} 部，来自你自己的豆瓣账号；右键卡片可以直接修改「在看 / 想看 / 看过」，
+          「在看」匹配到本地进度可直接续播。
         </p>
       ) : null}
         </>
