@@ -1473,6 +1473,88 @@ a.section-more:hover {
   font-weight: 600;
 }
 
+/* 选集抽屉：右上角切换列表 / 宫格；列表视图显示每集标题 */
+.drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawer-head .drawer-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-view-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft, rgba(255, 255, 255, 0.05));
+  color: var(--text-2);
+  transition: all 150ms var(--ease);
+}
+
+.ep-view-btn:hover {
+  background: var(--surface-hover, rgba(255, 255, 255, 0.09));
+  border-color: var(--line-2);
+  color: var(--text);
+}
+
+.episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.episode-list .episode {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 10px 8px 24px;
+  border-radius: 8px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.episode-list .episode .ep-chk {
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+}
+
+.episode-no {
+  flex: none;
+  min-width: 48px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.episode-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.episode-list .episode.active .episode-no {
+  color: #cfe2ff;
+}
+
+.episode-list .episode.active .episode-title {
+  color: rgba(207, 226, 255, 0.78);
+}
+
 /* ------------------------------------------------------------------ 播放 */
 
 .player-page {

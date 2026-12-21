@@ -39,6 +39,17 @@ function applyVideoDim(video: HTMLVideoElement | null | undefined, percent: numb
   video.style.filter = p >= 100 ? '' : `brightness(${(p / 100).toFixed(3)})`
 }
 
+/** 选集列表视图：把「第1集 初见 / 01 初见 / 第1集：初见」拆成集数和集标题 */
+function splitEpisodeTitle(name: string): { no: string; title: string } {
+  const raw = (name ?? '').trim()
+  if (!raw) return { no: '', title: '' }
+  let m = /^(第\s*\d+\s*[集话話期回部篇])\s*[·:：\-—]?\s*(.*)$/.exec(raw)
+  if (m) return { no: m[1].replace(/\s+/g, ''), title: m[2].trim() }
+  m = /^(\d{1,4})\s*(?:[.、:：\-—]\s*|\s+)(.+)$/.exec(raw)
+  if (m) return { no: `第${Number(m[1])}集`, title: m[2].trim() }
+  return { no: raw, title: '' }
+}
+
 /** m3u8 走 hls.js，并带上 Referer（不少 CDN 会校验来源） */
 function hlsLoader(referer?: string) {
   return function play(video: HTMLVideoElement, url: string, art: Artplayer): void {
@@ -197,6 +208,25 @@ export function Player(): JSX.Element {
   /** 自动换源时给 loading 页一句人话，别让人对着黑屏猜 */
   const [swapNote, setSwapNote] = useState('')
   const [drawer, setDrawer] = useState(false)
+  /** 选集排列：列表（显示每集标题）/ 宫格（原来的排列），记住上次选择 */
+  const [epView, setEpView] = useState<'list' | 'grid'>(() => {
+    try {
+      return localStorage.getItem('smx.epView') === 'grid' ? 'grid' : 'list'
+    } catch {
+      return 'list'
+    }
+  })
+  const toggleEpView = (): void => {
+    setEpView((v) => {
+      const next = v === 'list' ? 'grid' : 'list'
+      try {
+        localStorage.setItem('smx.epView', next)
+      } catch {
+        /* 存不了就只影响下次默认 */
+      }
+      return next
+    })
+  }
   /** 右侧下载抽屉：不跳页，播放器原地继续放 */
   const [dlOpen, setDlOpen] = useState(false)
   /** 点「下载」先弹的选集确认窗 */
@@ -2252,21 +2282,34 @@ export function Player(): JSX.Element {
       ) : null}
 
       <aside className={`drawer${drawer ? ' open' : ''}`}>
-        <div className="drawer-tabs">
-          <button
-            type="button"
-            className={tab === 'ep' ? 'on' : ''}
-            onClick={() => setTab('ep')}
-          >
-            选集
-          </button>
-          <button
-            type="button"
-            className={tab === 'src' ? 'on' : ''}
-            onClick={() => setTab('src')}
-          >
-            换片源
-          </button>
+        <div className="drawer-head">
+          <div className="drawer-tabs">
+            <button
+              type="button"
+              className={tab === 'ep' ? 'on' : ''}
+              onClick={() => setTab('ep')}
+            >
+              选集
+            </button>
+            <button
+              type="button"
+              className={tab === 'src' ? 'on' : ''}
+              onClick={() => setTab('src')}
+            >
+              换片源
+            </button>
+          </div>
+          {tab === 'ep' ? (
+            <button
+              type="button"
+              className="ep-view-btn"
+              onClick={toggleEpView}
+              title={epView === 'list' ? '切换为宫格排列' : '切换为列表排列（显示每集标题）'}
+              aria-label={epView === 'list' ? '切换为宫格排列' : '切换为列表排列'}
+            >
+              <Icon name={epView === 'list' ? 'grid' : 'list'} size={15} />
+            </button>
+          ) : null}
         </div>
 
         {tab === 'ep' ? (
@@ -2311,31 +2354,42 @@ export function Player(): JSX.Element {
                 </button>
               </span>
             </div>
-            <div className="episode-grid">
-              {currentLine?.episodes.map((e, i) => (
-                <button
-                  type="button"
-                  key={`${e.url}-${i}`}
-                  className={`episode${i === epIndex ? ' active' : ''}${dlSel.includes(i) ? ' is-picked' : ''}`}
-                  onClick={() => goTo(lineIndex, i)}
-                  onContextMenu={(ev) => {
-                    /* 右键直接勾选/取消，不下集 */
-                    ev.preventDefault()
-                    setDlSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))
-                  }}
-                >
-                  <i
-                    className={`ep-chk${dlSel.includes(i) ? ' on' : ''}`}
-                    role="checkbox"
-                    aria-checked={dlSel.includes(i)}
-                    onClick={(ev) => {
-                      ev.stopPropagation()
+            <div className={epView === 'list' ? 'episode-list' : 'episode-grid'}>
+              {currentLine?.episodes.map((e, i) => {
+                const ep = epView === 'list' ? splitEpisodeTitle(e.name) : null
+                return (
+                  <button
+                    type="button"
+                    key={`${e.url}-${i}`}
+                    className={`episode${i === epIndex ? ' active' : ''}${dlSel.includes(i) ? ' is-picked' : ''}`}
+                    title={e.name}
+                    onClick={() => goTo(lineIndex, i)}
+                    onContextMenu={(ev) => {
+                      /* 右键直接勾选/取消，不下集 */
+                      ev.preventDefault()
                       setDlSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))
                     }}
-                  />
-                  {e.name}
-                </button>
-              ))}
+                  >
+                    <i
+                      className={`ep-chk${dlSel.includes(i) ? ' on' : ''}`}
+                      role="checkbox"
+                      aria-checked={dlSel.includes(i)}
+                      onClick={(ev) => {
+                        ev.stopPropagation()
+                        setDlSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))
+                      }}
+                    />
+                    {ep ? (
+                      <>
+                        <span className="episode-no">{ep.no}</span>
+                        {ep.title ? <span className="episode-title">{ep.title}</span> : null}
+                      </>
+                    ) : (
+                      e.name
+                    )}
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : (

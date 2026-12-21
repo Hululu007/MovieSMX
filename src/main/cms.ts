@@ -134,8 +134,8 @@ export function cleanEpisodeName(raw: string | undefined, index: number, total =
     if (total > 1) s = `第 ${index + 1} 集`
     else if (/^(?:正片|全集)$/.test(s)) s = '正片'
   }
-  // 太长的一律不是正经集名，别把按钮撑爆
-  if (s.length > 26) {
+  // 太长的一律不是正经集名，别把按钮撑爆；选集列表视图需要集标题，放宽到 80 字
+  if (s.length > 80) {
     const m = /第\s*\d+\s*[集话話期回部篇]/.exec(s)
     s = m ? m[0] : total > 1 || index > 0 ? `第 ${index + 1} 集` : '正片'
   }
