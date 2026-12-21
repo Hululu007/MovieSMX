@@ -204,14 +204,14 @@ function yearOf(raw: string): number {
 }
 
 /** 手机版搜索结果页带 id + 标题；json 那个 suggest 接口现在对本机 IP 一律回空数组 */
-/** 解析两类 rexxar 搜索 JSON：/search/movie 的 items 与 /search?type=movie 的 subjects.items */
+/** 解析 rexxar 搜索 JSON：电影结果在 subjects.items，部分旧接口在 items */
 function parseSearchCands(data: any, want: string): Cand[] {
-  const items: any[] = Array.isArray(data?.items)
-    ? data.items
-    : Array.isArray(data?.subjects?.items)
-      ? data.subjects.items
-      : []
+  const items: any[] = []
+  if (Array.isArray(data?.subjects?.items)) items.push(...data.subjects.items)
+  if (Array.isArray(data?.items)) items.push(...data.items)
+  if (Array.isArray(data?.contents?.items)) items.push(...data.contents.items)
   const out: Cand[] = []
+  const seen = new Set<string>()
   for (const it of items) {
     const t = it?.target
     if (!t) continue
@@ -221,7 +221,8 @@ function parseSearchCands(data: any, want: string): Cand[] {
     if (!tt && uri && !uri.includes('/movie/')) continue
     const id = String(t.id ?? '')
     const title = String(t.title ?? '').trim()
-    if (!/^\d+$/.test(id) || !title) continue
+    if (!/^\d+$/.test(id) || !title || seen.has(id)) continue
+    seen.add(id)
     const nt = normTitle(title)
     let score = 0
     if (nt === want) score = 120
@@ -241,13 +242,20 @@ function parseSearchCands(data: any, want: string): Cand[] {
   return out.slice(0, 4)
 }
 
+function doubanSearchCk(): string {
+  const m = /(?:^|;\s*)ck=([^;]+)/i.exec(doubanCookie())
+  return m ? m[1].trim().replace(/^"|"$/g, '') : ''
+}
+
 async function doubanSearch(name: string): Promise<Cand[]> {
   const want = normTitle(name)
   const q = encodeURIComponent(name)
-  // 专用 /search/movie 接口近年频繁返回 need_login；通用 /search?type=movie 对未登录仍可用，两个一起兜底
+  const ck = doubanSearchCk()
+  const ckParam = ck ? `&ck=${encodeURIComponent(ck)}` : ''
+  // 专用 /search/movie 近年频繁返回 need_login；通用搜索接口带上 Cookie 里的 ck 才放行
   const urls = [
-    `https://m.douban.com/rexxar/api/v2/search/movie?q=${q}&for_mobile=1`,
-    `https://m.douban.com/rexxar/api/v2/search?q=${q}&type=movie&for_mobile=1`
+    `https://m.douban.com/rexxar/api/v2/search?q=${q}&type=movie${ckParam}`,
+    `https://m.douban.com/rexxar/api/v2/search/movie?q=${q}&for_mobile=1${ckParam}`
   ]
   let lastErr: unknown = null
   for (const url of urls) {
