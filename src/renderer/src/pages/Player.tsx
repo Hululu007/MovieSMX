@@ -1425,7 +1425,7 @@ export function Player(): JSX.Element {
       }
 
       const putAdjust = (kind: 'brightness' | 'volume', raw: number): void => {
-        const min = kind === 'brightness' ? BRIGHT_MIN : 0
+        const min = kind === 'brightness' ? (brightnessRef.current.supported ? 0 : BRIGHT_MIN) : 0
         const pct = Math.min(100, Math.max(min, raw))
         if (pct > adjustPct + 0.2) adjustDir = 'up'
         else if (pct < adjustPct - 0.2) adjustDir = 'down'
