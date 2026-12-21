@@ -27,7 +27,9 @@ class Program
     {
         public IntPtr Handle;
         public uint Min;
+        public uint Cur;
         public uint Max;
+        public bool ViaVcp;
     }
 
     [DllImport("user32.dll")]
@@ -40,18 +42,22 @@ class Program
     static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint count, [Out] PHYSICAL_MONITOR[] arr);
 
     [DllImport("dxva2.dll", SetLastError = true)]
-    static extern bool GetMonitorCapabilities(IntPtr hMonitor, out uint caps, out uint colorTemperatures);
-
-    [DllImport("dxva2.dll", SetLastError = true)]
     static extern bool GetMonitorBrightness(IntPtr hMonitor, out uint min, out uint current, out uint max);
 
     [DllImport("dxva2.dll", SetLastError = true)]
     static extern bool SetMonitorBrightness(IntPtr hMonitor, uint value);
 
     [DllImport("dxva2.dll", SetLastError = true)]
+    static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr hMonitor, byte vcpCode, out uint type, out uint currentValue, out uint maximumValue);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    static extern bool SetVCPFeature(IntPtr hMonitor, byte vcpCode, uint newValue);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
     static extern bool DestroyPhysicalMonitors(uint count, PHYSICAL_MONITOR[] arr);
 
-    const uint MC_CAPS_BRIGHTNESS = 0x1;
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
 
     static readonly List<DdcMonitor> Ddc = new List<DdcMonitor>();
     static readonly List<PHYSICAL_MONITOR[]> DdcArrays = new List<PHYSICAL_MONITOR[]>();
@@ -75,16 +81,29 @@ class Program
         DdcArrays.Add(arr);
         for (int i = 0; i < arr.Length; i++)
         {
-            uint caps, colors;
-            if (!GetMonitorCapabilities(arr[i].hPhysicalMonitor, out caps, out colors)) continue;
-            if ((caps & MC_CAPS_BRIGHTNESS) == 0) continue;
             uint min, cur, max;
-            if (!GetMonitorBrightness(arr[i].hPhysicalMonitor, out min, out cur, out max)) continue;
-            if (max <= min) continue;
+            bool viaVcp = false;
+            bool ok = GetMonitorBrightness(arr[i].hPhysicalMonitor, out min, out cur, out max);
+            if (!ok || max <= min)
+            {
+                // 很多显示器不报 MC_CAPS_BRIGHTNESS / GetMonitorBrightness 失败，但直接读写 VCP 0x10 是正常的
+                uint type, vcpCur, vcpMax;
+                if (GetVCPFeatureAndVCPFeatureReply(arr[i].hPhysicalMonitor, 0x10, out type, out vcpCur, out vcpMax) && vcpMax > 0)
+                {
+                    min = 0;
+                    cur = vcpCur;
+                    max = vcpMax;
+                    viaVcp = true;
+                    ok = true;
+                }
+            }
+            if (!ok || max <= min) continue;
             DdcMonitor m = new DdcMonitor();
             m.Handle = arr[i].hPhysicalMonitor;
             m.Min = min;
+            m.Cur = cur;
             m.Max = max;
+            m.ViaVcp = viaVcp;
             Ddc.Add(m);
         }
         return true;
@@ -94,11 +113,8 @@ class Program
     {
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, EnumCallback, IntPtr.Zero);
         if (Ddc.Count == 0) return false;
-        uint min, cur, max;
-        if (GetMonitorBrightness(Ddc[0].Handle, out min, out cur, out max) && max > min)
-        {
-            _last = ClampPercent((int)Math.Round((cur - min) * 100.0 / (max - min)));
-        }
+        DdcMonitor first = Ddc[0];
+        _last = ClampPercent((int)Math.Round((first.Cur - first.Min) * 100.0 / (first.Max - first.Min)));
         return true;
     }
 
@@ -138,7 +154,10 @@ class Program
         {
             DdcMonitor m = Ddc[i];
             uint val = (uint)Math.Round(m.Min + (m.Max - m.Min) * percent / 100.0);
-            if (SetMonitorBrightness(m.Handle, val)) any = true;
+            bool ok = m.ViaVcp
+                ? SetVCPFeature(m.Handle, 0x10, val)
+                : SetMonitorBrightness(m.Handle, val);
+            if (ok) any = true;
         }
         return any;
     }
@@ -172,6 +191,8 @@ class Program
 
     static void Main()
     {
+        // 声明 DPI 感知，否则高分屏缩放时 EnumDisplayMonitors 会拿到虚拟化后的分辨率/显示器列表
+        try { SetProcessDPIAware(); } catch { }
         bool ok = InitDdc();
         if (!ok) ok = InitWmi();
         if (!ok)
