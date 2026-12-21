@@ -244,10 +244,9 @@ export function Player(): JSX.Element {
   settingsRef.current = settings
   /** 播放页手势里拿当前片名，避免大 effect 闭包里拿到旧标题 */
   const titleKeyRef = useRef('')
-  /** 画面亮度 / 音量手势正在操作的分区，松手清空 */
+  /** 画面亮度 / 显示器亮度 / 音量手势正在操作的分区，松手清空 */
   const [zoneHint, setZoneHint] = useState<null | {
     kind: 'video' | 'hw' | 'volume'
-    label: string
   }>(null)
   /** 显示器硬件亮度现状：supported=true 调系统，false 时左侧硬件分区回退为画面亮度 */
   const hwBrightRef = useRef<{ supported: boolean; value: number }>({ supported: false, value: 100 })
@@ -1373,8 +1372,8 @@ export function Player(): JSX.Element {
       /*
        * 播放画面手势：
        * 1) 长按约 350ms 进「长按加速」：左右移动线性调速（0.1× ~ 5×），松手回原速；
-       * 2) 按下后直接上下拖：左半屏再一分为二，最左 1/4 调画面亮度，中间 1/4 调显示器亮度，右半边调音量；
-       * 3) 两种手势共用画面下方那颗胶囊提示，拖动时额外显示当前分区的浅框和文字，松手消失。
+       * 2) 按下后直接上下拖：左半屏再一分为二，最左 1/4 调显示器亮度，中间 1/4 调画面亮度，右半边调音量；
+       * 3) 两种手势共用画面下方那颗胶囊提示，拖动时额外显示当前分区的浅框，松手消失。
        * 提示胶囊和分区框由 JSX 里 portal 进 .art-video-player，全屏时才不会被顶层挡在外面。
        * 松手后的 click 一定要吞掉：Artplayer 区域是「点一下暂停/播放」，
        * 不吞就变成「手势结束 → 直接暂停」。
@@ -1536,14 +1535,14 @@ export function Player(): JSX.Element {
           const rect = stage.getBoundingClientRect()
           const ratio = (startX - rect.left) / Math.max(1, rect.width)
           if (ratio < 0.25) {
-            adjusting = 'video'
-          } else if (ratio < 0.5) {
-            // 本机没有硬件调光时，中间这条也退回画面亮度，避免拖了没反应
+            // 本机没有硬件调光时，最左这条也退回画面亮度，避免拖了没反应
             adjusting = hwBrightRef.current.supported ? 'hw' : 'video'
+          } else if (ratio < 0.5) {
+            adjusting = 'video'
           } else {
             adjusting = 'volume'
           }
-          setZoneHint({ kind: adjusting, label: adjustLabel(adjusting) })
+          setZoneHint({ kind: adjusting })
           initAdjust(e)
         }
       }
@@ -2157,13 +2156,11 @@ export function Player(): JSX.Element {
             <div
               className={`zone-hint is-${zoneHint.kind}`}
               style={{
-                left: `${zoneHint.kind === 'video' ? 0 : zoneHint.kind === 'hw' ? 25 : 50}%`,
+                left: `${zoneHint.kind === 'hw' ? 0 : zoneHint.kind === 'video' ? 25 : 50}%`,
                 width: `${zoneHint.kind === 'volume' ? 50 : 25}%`
               }}
               aria-hidden="true"
-            >
-              <span>{zoneHint.label}</span>
-            </div>,
+            />,
             playerRoot
           )
         : null}
