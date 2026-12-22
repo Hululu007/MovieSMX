@@ -208,6 +208,8 @@ export function Player(): JSX.Element {
   /** 自动换源时给 loading 页一句人话，别让人对着黑屏猜 */
   const [swapNote, setSwapNote] = useState('')
   const [drawer, setDrawer] = useState(false)
+  /** 当前正在播放的直链（给进度条拖动预览用，不参与主播放器逻辑） */
+  const [stream, setStream] = useState<{ url: string; referer?: string } | null>(null)
   /** 选集排列：列表（显示每集标题）/ 宫格（原来的排列），记住上次选择 */
   const [epView, setEpView] = useState<'list' | 'grid'>(() => {
     try {
@@ -1300,6 +1302,7 @@ export function Player(): JSX.Element {
       })
       artRef.current = art
       setArt(art)
+      setStream({ url, referer })
       applyVideoDim(art.video, videoBrightRef.current)
 
 
@@ -1681,6 +1684,7 @@ export function Player(): JSX.Element {
       save(true)
       artRef.current = null
       setArt(null)
+      setStream(null)
       if (art) {
         try {
           art.destroy()
@@ -1868,6 +1872,8 @@ export function Player(): JSX.Element {
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}
         titleKey={detail?.name ?? nameFromUrl ?? ''}
+        previewUrl={stream?.url ?? ''}
+        previewReferer={stream?.referer}
       />
 
       <div className="player-top">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
+import Hls from 'hls.js'
 import type { AiUpscaleModel, UpscaleTier } from '@shared/types'
 import { fmtTime } from '@/lib/format'
 import { UPSCALE_OPTIONS } from '@/lib/anime4k/options'
@@ -146,6 +147,147 @@ export function rememberTitleVolume(rawTitle: string, volume: number): void {
   patchTitleMem(key, { volume: Math.min(1, Math.max(0, volume)) })
 }
 
+/**
+ * 拖动进度条时的画面预览小窗：用同一条直链另起一个静音的 video，
+ * 不画 canvas，避免跨域污染；HLS 走第二个 hls.js 实例。
+ * 只有第一次真正拖动时才创建，之后隐藏保留，避免每次拖动都重新拉清单。
+ */
+function SeekPreview(props: {
+  url: string
+  referer?: string
+  time: number
+  active: boolean
+}): JSX.Element {
+  const { url, referer, time, active } = props
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const startedRef = useRef(false)
+  const readyRef = useRef(false)
+  const targetRef = useRef(time)
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  targetRef.current = time
+
+  const seekPreview = (): void => {
+    const v = videoRef.current
+    if (!v || !readyRef.current) return
+    let t = targetRef.current
+    const d = v.duration
+    if (Number.isFinite(d) && d > 0) t = Math.min(Math.max(0, t), Math.max(0, d - 0.05))
+    if (Math.abs(v.currentTime - t) < 0.12) return
+    try {
+      v.currentTime = t
+    } catch {
+      /* 预览 video 还没拿到 seekable，等下一次 */
+    }
+  }
+
+  useEffect(() => {
+    if (!active || startedRef.current || !url) return
+    startedRef.current = true
+    const v = videoRef.current
+    if (!v) return
+    readyRef.current = false
+    setReady(false)
+    setFailed(false)
+    if (/\.m3u8(\?|$)/i.test(url)) {
+      if (!Hls.isSupported()) {
+        setFailed(true)
+        return
+      }
+      const hls = new Hls({
+        maxBufferLength: 3,
+        maxMaxBufferLength: 6,
+        manifestLoadingTimeOut: 10000,
+        fragLoadingTimeOut: 12000,
+        manifestLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 2,
+        fragLoadingMaxRetry: 2,
+        xhrSetup: referer
+          ? (xhr): void => {
+              try {
+                xhr.setRequestHeader('Referer', referer)
+              } catch {
+                /* 某些环境禁止设置，忽略 */
+              }
+            }
+          : undefined
+      })
+      hlsRef.current = hls
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data.fatal) setFailed(true)
+      })
+      hls.loadSource(url)
+      hls.attachMedia(v)
+    } else {
+      v.src = url
+      v.load()
+    }
+  }, [active, url, referer])
+
+  useEffect(() => {
+    return () => {
+      const hls = hlsRef.current
+      hlsRef.current = null
+      if (hls) {
+        try {
+          hls.destroy()
+        } catch {
+          /* ignore */
+        }
+      }
+      const v = videoRef.current
+      if (v) {
+        try {
+          v.pause()
+          v.removeAttribute('src')
+          v.load()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!active) {
+      videoRef.current?.pause()
+      return
+    }
+    if (!readyRef.current) return
+    const id = window.setTimeout(seekPreview, 70)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, time, ready])
+
+  return (
+    <div className={`pb-seek-preview${active ? ' is-on' : ''}`} aria-hidden={!active}>
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={() => {
+          readyRef.current = true
+          setReady(true)
+          seekPreview()
+        }}
+        onLoadedData={() => {
+          if (!readyRef.current) {
+            readyRef.current = true
+            setReady(true)
+          }
+          seekPreview()
+        }}
+        onError={() => setFailed(true)}
+      />
+      {!ready && !failed ? <span className="pb-seek-loading">正在获取画面…</span> : null}
+      {failed ? <span className="pb-seek-loading">当前片源取不到预览画面</span> : null}
+      <span className="pb-seek-time">{fmtTime(time)}</span>
+    </div>
+  )
+}
+
 export interface PlayerBarProps {
   art: Artplayer | null
   /** 底部那条独立黑条开着（窗口已经往下加高，条子常驻） */
@@ -185,6 +327,9 @@ export interface PlayerBarProps {
   aiUpscaleBusy?: boolean
   /** 当前片名（用于记住每部剧的音量、片头片尾跳过点；不传就不启用） */
   titleKey?: string
+  /** 拖动进度条预览画面用的当前直链与 Referer */
+  previewUrl?: string
+  previewReferer?: string
 }
 
 export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
@@ -197,6 +342,8 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [full, setFull] = useState(false)
   /** 进度条上鼠标压着的位置（秒），null = 没压 */
   const [hintT, setHintT] = useState<number | null>(null)
+  /** 是否正按着进度条拖动（悬停只显示时间气泡，拖动才出画面预览） */
+  const [dragging, setDragging] = useState(false)
   /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
   const [rate, setRate] = useState(1)
   const [rateOpen, setRateOpen] = useState(false)
@@ -282,6 +429,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const onDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!playable) return
     draggingRef.current = true
+    setDragging(true)
     e.currentTarget.setPointerCapture(e.pointerId)
     seekTo(e.clientX, true)
   }
@@ -294,6 +442,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const onUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!draggingRef.current) return
     draggingRef.current = false
+    setDragging(false)
     seekTo(e.clientX, true)
     setHintT(null)
   }
@@ -472,6 +621,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const volIcon: 'volHigh' | 'volLow' | 'volMute' =
     muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
   const hintPct = hintT !== null && dur > 0 ? Math.min(100, Math.max(0, (hintT / dur) * 100)) : 0
+  const previewActive = dragging && hintT !== null && Boolean(p.previewUrl)
 
   /* 底栏里点一下不该顺带把视频暂停：Artplayer 的「点画面播放/暂停」「双击全屏」都绑在容器上，
      底栏一旦挂进容器，事件就会冒上去，这里统一掐掉。 */
@@ -497,6 +647,15 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
       onDoubleClick={stop}
       onContextMenu={stop}
     >
+      {p.previewUrl ? (
+        <SeekPreview
+          key={p.previewUrl}
+          url={p.previewUrl}
+          referer={p.previewReferer}
+          time={hintT ?? 0}
+          active={previewActive}
+        />
+      ) : null}
       <div
         className={`pb-prog${playable ? '' : ' is-off'}`}
         ref={trackRef}
@@ -510,7 +669,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <div className="pb-played" style={{ width: `${ratio * 100}%` }} />
         </div>
         <span className="pb-knob" style={{ left: `${ratio * 100}%` }} />
-        {hintT !== null ? (
+        {hintT !== null && !previewActive ? (
           <span className="pb-bubble" style={{ left: `${hintPct}%` }}>
             {fmtTime(hintT)}
           </span>
