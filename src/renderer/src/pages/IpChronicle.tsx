@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { Vod } from '@shared/types'
 import { ipUniverseOf, type IpUniverse } from '@shared/ipdb'
@@ -162,6 +162,66 @@ function ChronCard({ entry, hot }: { entry: ChronEntry; hot?: boolean }): JSX.El
   )
 }
 
+/** 横向泳道：鼠标悬停时把纵向滚轮转成横向滑动；滑到两端后放行页面纵向滚动 */
+function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
+  const railRef = useRef<HTMLDivElement>(null)
+  const targetRef = useRef<number | null>(null)
+  const rafRef = useRef(0)
+
+  useEffect(() => {
+    const el = railRef.current
+    if (!el) return
+    const stop = (): void => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+      targetRef.current = null
+    }
+    const smoothTo = (target: number): void => {
+      const max = Math.max(0, el.scrollWidth - el.clientWidth)
+      targetRef.current = Math.max(0, Math.min(max, target))
+      if (rafRef.current) return
+      const step = (): void => {
+        const goal = targetRef.current ?? el.scrollLeft
+        const diff = goal - el.scrollLeft
+        if (Math.abs(diff) < 0.6) {
+          el.scrollLeft = goal
+          targetRef.current = null
+          rafRef.current = 0
+          return
+        }
+        el.scrollLeft += diff * 0.22
+        rafRef.current = requestAnimationFrame(step)
+      }
+      rafRef.current = requestAnimationFrame(step)
+    }
+    const onWheel = (e: WheelEvent): void => {
+      if (e.ctrlKey || el.scrollWidth <= el.clientWidth + 1) return
+      let d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      if (!d) return
+      if (e.deltaMode === 1) d *= 16
+      else if (e.deltaMode === 2) d *= el.clientWidth * 0.85
+      const base = targetRef.current ?? el.scrollLeft
+      const max = Math.max(0, el.scrollWidth - el.clientWidth)
+      const next = Math.max(0, Math.min(max, base + d))
+      // 已经滑到头就交还给页面，避免卡在泳道里滚不动页面
+      if (Math.abs(next - base) < 0.5) return
+      e.preventDefault()
+      smoothTo(next)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      stop()
+    }
+  }, [])
+
+  return (
+    <div className="ipc-track" role="list" ref={railRef}>
+      {children}
+    </div>
+  )
+}
+
 interface Props {
   owner: 'marvel' | 'dc'
   entries: ChronEntry[]
@@ -290,7 +350,7 @@ export function IpChronicle({
               <span className="ipc-lane-desc">{lane.desc}</span>
             </div>
           </div>
-          <div className="ipc-track" role="list">
+          <ChronTrack>
             <div className="ipc-track-inner">
               {lane.items.map((entry) => (
                 <ChronCard
@@ -300,7 +360,7 @@ export function IpChronicle({
                 />
               ))}
             </div>
-          </div>
+          </ChronTrack>
         </section>
       ))}
     </div>
