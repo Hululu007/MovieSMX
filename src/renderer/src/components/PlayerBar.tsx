@@ -174,8 +174,10 @@ function SeekPreview(props: {
   referer?: string
   time: number
   active: boolean
+  /** 预览窗水平中心相对底栏左缘的位置（px）；靠近两侧时由调用方夹住 */
+  x: number | null
 }): JSX.Element {
-  const { url, referer, time, active } = props
+  const { url, referer, time, active, x } = props
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hlsRef = useRef<Hls | null>(null)
   const startedRef = useRef(false)
@@ -278,7 +280,11 @@ function SeekPreview(props: {
   }, [active, time, ready])
 
   return (
-    <div className={`pb-seek-preview${active ? ' is-on' : ''}`} aria-hidden={!active}>
+    <div
+      className={`pb-seek-preview${active ? ' is-on' : ''}`}
+      style={{ left: x ?? '50%' }}
+      aria-hidden={!active}
+    >
       <video
         ref={videoRef}
         muted
@@ -365,6 +371,8 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [full, setFull] = useState(false)
   /** 进度条上鼠标压着的位置（秒），null = 没压 */
   const [hintT, setHintT] = useState<number | null>(null)
+  /** 画面预览窗的水平位置（相对底栏左缘 px） */
+  const [hintX, setHintX] = useState<number | null>(null)
   /** 是否正按着进度条拖动（悬停显示画面预览，拖动时只跟随主画面） */
   const [dragging, setDragging] = useState(false)
   /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
@@ -445,6 +453,13 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     const r = Math.min(1, Math.max(0, (clientX - box.left) / Math.max(1, box.width)))
     const t = r * dur
     setHintT(t)
+    const bar = el.parentElement
+    if (bar) {
+      const barBox = bar.getBoundingClientRect()
+      const half = Math.min(208, Math.max(120, window.innerWidth - 32)) / 2 + 8
+      const max = Math.max(half, barBox.width - half)
+      setHintX(Math.min(max, Math.max(half, clientX - barBox.left)))
+    }
     if (commit) art.currentTime = t
     return t
   }
@@ -468,11 +483,15 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     setDragging(false)
     seekTo(e.clientX, true)
     setHintT(null)
+    setHintX(null)
   }
 
   /* 点空白也想收气泡；拖动中不走这里 */
   const onLeave = (): void => {
-    if (!draggingRef.current) setHintT(null)
+    if (!draggingRef.current) {
+      setHintT(null)
+      setHintX(null)
+    }
   }
 
   const setVolume = (v: number): void => {
@@ -675,6 +694,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           referer={p.previewReferer}
           time={hintT ?? 0}
           active={previewActive}
+          x={hintX}
         />
       ) : null}
       <div
