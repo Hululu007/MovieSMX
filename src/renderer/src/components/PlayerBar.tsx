@@ -850,7 +850,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             <span className="mx-dm-ic gear">
               <i>弹</i>
               <em className="mx-dm-flag gear">
-                <svg viewBox="0 0 24 24" width={12.5} height={12.5} style={{ fill: 'currentColor' }}>
+                <svg className="mx-keep-fill" viewBox="0 0 24 24" width={12.5} height={12.5} style={{ fill: 'currentColor' }}>
                   <path d={GEAR_PATH} />
                 </svg>
               </em>

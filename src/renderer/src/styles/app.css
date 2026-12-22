@@ -1753,9 +1753,10 @@ body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
 /* Artplayer 自带 `.art-video-player svg { fill: var(--art-font-color) }`，
    会把图标库的线性图标整个灌成实心块。底栏和下载抽屉里的图标统一按描边画；
    自绘的那几个（快进数字、实心齿轮、下移方块）各自在元素上写了 fill，不受影响。 */
-.player-bar svg,
-.dlp-panel svg {
-  /* Artplayer 的皮肤样式在运行时插到 <head> 末尾，特异性相同会盖掉这里，必须 !important */
+.player-bar svg:not(.mx-keep-fill),
+.dlp-panel svg:not(.mx-keep-fill) {
+  /* Artplayer 的皮肤样式在运行时插到 <head> 末尾，特异性相同会盖掉这里，必须 !important；
+     带 .mx-keep-fill 的自绘实心图标（弹幕设置小齿轮）不走这条 */
   fill: none !important;
 }
 
