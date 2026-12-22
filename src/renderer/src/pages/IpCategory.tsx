@@ -393,9 +393,9 @@ export function IpCategory({ owner }: { owner: Owner }): JSX.Element {
                   value={effectiveChronSort}
                   onChange={(e) => setChronSortAndStore(e.target.value as ChronSort)}
                 >
-                  <option value="release">上映时间（现实）</option>
-                  {owner === 'marvel' ? <option value="timeline">漫威剧情时间线</option> : null}
-                  <option value="series">按系列</option>
+                  <option value="release">上映时间（新→旧）</option>
+                  {owner === 'marvel' ? <option value="timeline">漫威剧情时间线（倒序）</option> : null}
+                  <option value="series">按系列（新→旧）</option>
                 </select>
               </label>
               <span className="cat-count">{chronShownCount} 部</span>

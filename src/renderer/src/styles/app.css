@@ -14352,6 +14352,286 @@ select:focus {
   }
 }
 
+/* ---- 编年史 v2：横向时间线节点卡（时间倒序，左新右旧） ---- */
+.ipc-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 2px 14px;
+}
+.ipc-summary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ipc-summary-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--text);
+}
+.ipc-summary-text span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-4);
+}
+.ipc-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding-right: 4px;
+  font-size: 11px;
+  color: var(--text-4);
+}
+.ipc-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ipc-legend i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.ipc-legend i.m {
+  background: #60a5fa;
+}
+.ipc-legend i.t {
+  background: #a78bfa;
+}
+
+.ipc-lane {
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: center;
+  padding: 14px 0;
+}
+.ipc-lane-head {
+  align-items: center;
+  padding-top: 0;
+}
+.ipc-lane-dot {
+  width: 4px;
+  height: 34px;
+  margin-top: 0;
+  border-radius: 3px;
+}
+.ipc-lane-title {
+  gap: 3px;
+}
+.ipc-lane-title .ipc-lane-name {
+  font-size: 13px;
+}
+.ipc-lane-desc {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-4);
+  opacity: 0.78;
+  white-space: normal;
+}
+
+.ipc-track {
+  display: block;
+  overflow-x: auto;
+  padding: 2px 2px 12px;
+}
+.ipc-track-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: max-content;
+  padding: 4px 8px 4px 2px;
+}
+.ipc-track-inner::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  z-index: 0;
+}
+
+/* 横向节点卡：左侧色条 + 小封面 + 片名 + 类型/年份 */
+.ipc-card {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 182px;
+  width: 182px;
+  height: 68px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px 7px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(13, 16, 22, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow: hidden;
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease),
+    background 0.2s var(--ease);
+}
+.ipc-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--lane) 58%, transparent);
+  background: rgba(18, 21, 28, 0.96);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+.ipc-strip {
+  flex: none;
+  align-self: stretch;
+  width: 4px;
+  margin: -7px 0;
+  border-radius: 0 3px 3px 0;
+  background: var(--lane);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--lane) 45%, transparent);
+}
+.ipc-thumb {
+  flex: none;
+  width: 38px;
+  height: 52px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #151821;
+}
+.ipc-thumb .poster {
+  width: 38px;
+  height: 52px;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #1b1e25, #101216);
+  transform: none;
+  box-shadow: none;
+}
+.ipc-thumb .poster:hover,
+.ipc-card:hover .ipc-thumb .poster {
+  transform: none;
+  box-shadow: none;
+}
+.ipc-card.is-tv .ipc-thumb .poster,
+.ipc-card.is-tv:hover .ipc-thumb .poster {
+  border-color: transparent;
+  box-shadow: none;
+}
+.ipc-card.is-tv .ipc-thumb {
+  box-shadow: 0 0 0 1.5px rgba(167, 139, 250, 0.62);
+}
+.ipc-thumb .poster-ph {
+  font-size: 16px;
+}
+.ipc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.ipc-card .ipc-card-name {
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--text);
+}
+.ipc-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ipc-card .ipc-kind {
+  position: static;
+  top: auto;
+  left: auto;
+  z-index: auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: #f2c14e;
+  background: rgba(242, 193, 78, 0.12);
+  border: 1px solid rgba(242, 193, 78, 0.38);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ipc-card .ipc-kind.tv {
+  color: #ddd1ff;
+  background: rgba(124, 58, 237, 0.2);
+  border-color: rgba(167, 139, 250, 0.55);
+}
+.ipc-card .ipc-year {
+  position: static;
+  top: auto;
+  right: auto;
+  z-index: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
+}
+.ipc-new {
+  position: absolute;
+  top: 0;
+  right: 7px;
+  padding: 1px 4px 2px;
+  border-radius: 0 0 4px 4px;
+  font-size: 8px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #fff;
+  background: linear-gradient(90deg, #ff6b3d, #e23636);
+  box-shadow: 0 2px 8px rgba(226, 54, 54, 0.35);
+}
+
+@media (max-width: 900px) {
+  .ipc-summary {
+    align-items: flex-start;
+  }
+  .ipc-legend {
+    display: none;
+  }
+  .ipc-lane {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+  .ipc-lane-head {
+    align-items: center;
+  }
+  .ipc-lane-dot {
+    height: 24px;
+  }
+  .ipc-lane-title {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 8px;
+  }
+  .ipc-lane-desc {
+    flex-basis: 100%;
+  }
+  .ipc-card {
+    flex-basis: 168px;
+    width: 168px;
+  }
+}
+
 /* 分类栏里的漫威 / DC：纯 Logo 图标按钮（方案 G），不跟普通文字胶囊保持一致 */
 .chip-ip {
   flex: none;

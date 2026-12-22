@@ -30,7 +30,7 @@ export const UNIVERSE_META: Record<IpUniverse, { label: string; color: string }>
   dceu: { label: 'DC 扩展宇宙', color: '#3b82f6' },
   dcu: { label: 'DC 新宇宙', color: '#22d3ee' },
   batman: { label: '蝙蝠侠系列', color: '#f2c14e' },
-  'dc-indie': { label: 'DC 独立电影', color: '#94a3b8' },
+  'dc-indie': { label: 'DC 独立电影', color: '#3b82f6' },
   'dc-tv': { label: 'DC 剧集宇宙', color: '#a78bfa' }
 }
 
@@ -75,15 +75,30 @@ export function buildChronEntries(items: Vod[]): ChronEntry[] {
   return [...map.values()]
 }
 
-function byRelease(a: ChronEntry, b: ChronEntry): number {
-  return (a.year || 9999) - (b.year || 9999) || a.line - b.line || a.no - b.no
+/** 时间倒序：左边最新，右边更早 */
+function byReleaseDesc(a: ChronEntry, b: ChronEntry): number {
+  return (
+    (b.year || 0) - (a.year || 0) ||
+    a.line - b.line ||
+    a.no - b.no
+  )
 }
 
 function sortLane(list: ChronEntry[], sort: ChronSort, universe: IpUniverse): ChronEntry[] {
   const out = [...list]
-  // 剧情时间线只对 MCU 主宇宙有意义；其他宇宙没有官方剧情线，按现实上映年份兜底
+  // 剧情时间线只对 MCU 主宇宙有意义；倒序展示，最新剧情在最左。
+  // line 51+ 是主时间线之外的衍生剧，统一排在主时间线之后，避免跑到最前面冒充“最新”。
   if (sort === 'timeline' && universe === 'mcu') {
-    out.sort((a, b) => a.line - b.line || (a.year || 9999) - (b.year || 9999) || a.no - b.no)
+    out.sort((a, b) => {
+      const sideA = a.line > 50 ? 1 : 0
+      const sideB = b.line > 50 ? 1 : 0
+      if (sideA !== sideB) return sideA - sideB
+      return (
+        b.line - a.line ||
+        (b.year || 0) - (a.year || 0) ||
+        b.no - a.no
+      )
+    })
     return out
   }
   if (sort === 'series') {
@@ -94,33 +109,55 @@ function sortLane(list: ChronEntry[], sort: ChronSort, universe: IpUniverse): Ch
       groups.set(e.series, g)
     }
     const list = [...groups.entries()].map(([series, items]) => {
-      items.sort((a, b) => a.no - b.no || (a.year || 9999) - (b.year || 9999) || a.line - b.line)
-      const minLine = Math.min(...items.map((x) => x.line))
-      const minYear = Math.min(...items.map((x) => x.year || 9999))
-      return { series, items, minLine, minYear }
+      // 系列内也是新作在前
+      items.sort(
+        (a, b) =>
+          b.no - a.no ||
+          (b.year || 0) - (a.year || 0) ||
+          b.line - a.line
+      )
+      const maxYear = Math.max(...items.map((x) => x.year || 0))
+      const maxLine = Math.max(...items.map((x) => x.line))
+      return { series, items, maxYear, maxLine }
     })
-    list.sort((a, b) => a.minLine - b.minLine || a.minYear - b.minYear)
+    // 系列之间按最新一部的时间倒序
+    list.sort((a, b) => b.maxYear - a.maxYear || b.maxLine - a.maxLine)
     return list.flatMap((g) => g.items)
   }
-  out.sort(byRelease)
+  out.sort(byReleaseDesc)
   return out
 }
 
-function ChronCard({ entry }: { entry: ChronEntry }): JSX.Element {
+function ChronCard({ entry, hot }: { entry: ChronEntry; hot?: boolean }): JSX.Element {
   const v = entry.vod
   const to = `/detail/${encodeURIComponent(v.siteId)}/${encodeURIComponent(v.vodId)}`
-  const sub = entry.series && entry.series !== v.name ? entry.series : ''
   return (
-    <Link className={`ipc-card${entry.isTv ? ' is-tv' : ''}`} to={to} state={v} title={v.name}>
-      <span className="ipc-poster">
-        <Poster src={v.pic} name={v.name} year={String(v.year ?? '')} sub={v.sub} siteId={v.siteId} vodId={v.vodId} />
-        <span className={`ipc-kind${entry.isTv ? ' tv' : ''}`}>{entry.isTv ? '剧集' : '电影'}</span>
-        {entry.year ? <span className="ipc-year">{entry.year}</span> : null}
+    <Link
+      className={`ipc-card${entry.isTv ? ' is-tv' : ''}`}
+      to={to}
+      state={v}
+      title={`${v.name}${entry.year ? `（${entry.year}）` : ''}`}
+    >
+      <span className="ipc-strip" aria-hidden />
+      <span className="ipc-thumb">
+        <Poster
+          src={v.pic}
+          name={v.name}
+          year={String(v.year ?? '')}
+          sub={v.sub}
+          siteId={v.siteId}
+          vodId={v.vodId}
+          noBadge
+        />
       </span>
-      <span className="ipc-card-body">
+      <span className="ipc-main">
         <span className="ipc-card-name">{v.name}</span>
-        {sub ? <span className="ipc-card-sub">{sub}</span> : null}
+        <span className="ipc-meta">
+          <span className={`ipc-kind${entry.isTv ? ' tv' : ''}`}>{entry.isTv ? '剧集' : '电影'}</span>
+          {entry.year ? <span className="ipc-year">{entry.year}</span> : null}
+        </span>
       </span>
+      {hot ? <span className="ipc-new">NEW</span> : null}
     </Link>
   )
 }
@@ -150,6 +187,25 @@ export function IpChronicle({
 }: Props): JSX.Element {
   const label = owner === 'marvel' ? '漫威' : 'DC'
 
+  const sortInfo = useMemo(() => {
+    if (sort === 'timeline') {
+      return {
+        title: '漫威剧情时间线（倒序）',
+        desc: 'MCU 主宇宙按剧情时间线从新到旧排列，左边最新；其他宇宙按上映年份倒序。'
+      }
+    }
+    if (sort === 'series') {
+      return {
+        title: '按系列（新→旧）',
+        desc: '同系列作品聚在一起，系列内新作在左、旧作在右。'
+      }
+    }
+    return {
+      title: '上映时间（新→旧）',
+      desc: '按现实上映 / 首播年份从新到旧排列，左边是最新，右边是以前。'
+    }
+  }, [sort])
+
   const lanes = useMemo(() => {
     const order = UNIVERSE_ORDER[owner]
     const active = universe === 'all' ? order : order.filter((u) => u === universe)
@@ -161,8 +217,14 @@ export function IpChronicle({
         const years = items.map((e) => e.year).filter((y) => y > 0)
         const min = years.length ? Math.min(...years) : 0
         const max = years.length ? Math.max(...years) : 0
-        const range = min ? (min === max ? `${min}` : `${min}–${max}`) : ''
-        return { u, meta: UNIVERSE_META[u], items, range }
+        const range = min ? (min === max ? `${max}` : `${max} → ${min}`) : ''
+        const desc =
+          sort === 'timeline' && u === 'mcu'
+            ? '剧情时间线倒序 · 影剧混排'
+            : sort === 'series'
+              ? '同系列聚合 · 系列内新→旧'
+              : '上映时间倒序 · 影剧混排'
+        return { u, meta: UNIVERSE_META[u], items, range, desc, newest: max }
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
   }, [entries, owner, kind, sort, universe])
@@ -195,6 +257,22 @@ export function IpChronicle({
 
   return (
     <div className="ipc-body">
+      <div className="ipc-summary">
+        <div className="ipc-summary-text">
+          <strong>当前排序：{sortInfo.title}</strong>
+          <span>{sortInfo.desc}</span>
+        </div>
+        <div className="ipc-legend" aria-hidden>
+          <span>
+            <i className="m" />
+            电影
+          </span>
+          <span>
+            <i className="t" />
+            剧集
+          </span>
+        </div>
+      </div>
       {lanes.map((lane) => (
         <section
           className="ipc-lane"
@@ -209,12 +287,19 @@ export function IpChronicle({
               <span className="ipc-lane-sub">
                 {lane.items.length} 部{lane.range ? ` · ${lane.range}` : ''}
               </span>
+              <span className="ipc-lane-desc">{lane.desc}</span>
             </div>
           </div>
           <div className="ipc-track" role="list">
-            {lane.items.map((entry) => (
-              <ChronCard key={`${entry.vod.siteId}-${entry.vod.vodId}`} entry={entry} />
-            ))}
+            <div className="ipc-track-inner">
+              {lane.items.map((entry) => (
+                <ChronCard
+                  key={`${entry.vod.siteId}-${entry.vod.vodId}`}
+                  entry={entry}
+                  hot={lane.newest >= 2025 && entry.year === lane.newest}
+                />
+              ))}
+            </div>
           </div>
         </section>
       ))}
