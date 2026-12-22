@@ -160,16 +160,23 @@ async function imageOk(url: string): Promise<boolean> {
   }
 }
 
-/** 同一部片多站都有：优先挑内置海报已覆盖的，其次挑现在真能下载的封面 */
+/** 同一部片多站都有：优先挑规则表年份对得上的，再挑内置海报已覆盖的，最后挑现在真能下载的封面 */
 async function chooseVariant(list: Vod[], known: Set<string>): Promise<Vod> {
   const withPic = list.filter((v) => v.pic)
   if (!withPic.length) return list[0]
-  const hit = withPic.find((v) => known.has(v.pic))
+  const canonical = String(list[0].ip?.year ?? '')
+  const yearHit = canonical ? withPic.filter((v) => String(v.year ?? '').includes(canonical)) : []
+  const candidates = yearHit.length ? yearHit : withPic
+  const hit = candidates.find((v) => known.has(v.pic))
   if (hit) return hit
-  for (const v of withPic) {
+  for (const v of candidates) {
     if (await imageOk(v.pic)) return v
   }
-  return withPic[0]
+  return candidates[0]
+}
+
+function keyOf(v: Vod): string {
+  return `${v.ip?.owner}|${v.ip?.series}|${v.ip?.kind}|${v.ip?.no}|${v.ip?.year ?? v.year ?? ''}`
 }
 
 async function pool<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -223,7 +230,7 @@ async function main(): Promise<void> {
           if (seen.has(key)) continue
           seen.add(key)
           const item = { ...v, ip: tag }
-          const bk = `${item.ip?.owner}|${item.ip?.series}|${item.ip?.no}|${item.year ?? ''}`
+          const bk = keyOf(item)
           const arr = buckets.get(bk) ?? []
           arr.push(item)
           buckets.set(bk, arr)
@@ -232,17 +239,18 @@ async function main(): Promise<void> {
       process.stderr.write('.')
     })
     const scanned = await pool([...buckets.values()], 6, (arr) => chooseVariant(arr, known))
-    // 片源偶尔集体抽风会把新结果扫空：只加不丢，旧快照里的片保留
+    // 以规则表里的 canonical 年份做键，同一部片在不同站的年份写法会归到一条；
+    // 旧快照里还能被规则认出来的条目作为兜底，认不出的脏数据直接丢弃。
     const byKey = new Map<string, Vod>()
-    for (const v of scanned) {
-      byKey.set(`${v.ip?.owner}|${v.ip?.series}|${v.ip?.no}|${v.year ?? ''}`, v)
-    }
+    for (const v of scanned) byKey.set(keyOf(v), v)
     for (const old of prev?.[owner]?.items ?? []) {
       const t = old.ip ? ipTagOf(old.name, old.year, old.typeName) : null
-      const v = t && old.ip && t.owner === old.ip.owner ? { ...old, ip: { ...old.ip, ...t } } : old
-      const k = `${v.ip?.owner}|${v.ip?.series}|${v.ip?.no}|${v.year ?? ''}`
-      const had = byKey.get(k)
-      if (!had || (!had.pic && v.pic)) byKey.set(k, v)
+      // 只保留现在还能按规则认出来的旧条目：规则收紧或片名标错后，
+      // 像「假如爱有天意」「钢铁之心(电影版)」这种旧脏数据要能自动掉出去。
+      if (!t || t.owner !== owner) continue
+      const v = { ...old, ip: { ...old.ip, ...t } }
+      const had = byKey.get(keyOf(v))
+      if (!had || (!had.pic && v.pic)) byKey.set(keyOf(v), v)
     }
     const items = [...byKey.values()]
     result[owner] = { at: Date.now(), items }

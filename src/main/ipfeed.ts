@@ -87,7 +87,7 @@ function load(): Store {
     db = null
   }
   if (!db) db = {}
-  // 快照兜底：本地缓存为空，或者上次联网重扫没扫全，都把随包片池并进来
+  // 快照兜底：随包片池始终并进本地缓存，保证新版本补的片能直接出现
   const baked = loadBundled()
   if (baked) {
     let changed = false
@@ -97,15 +97,14 @@ function load(): Store {
       const bi = bp?.items ?? []
       if (!bp || !bi.length) continue
       const local = db[owner]
-      if (!local || !local.items?.length) {
-        db[owner] = { at: bp.at || Date.now(), items: bi }
+      const merged = dedupe([...bi, ...(local?.items ?? [])])
+      if (
+        !local ||
+        merged.length !== local.items.length ||
+        merged.some((v, i) => v.siteId !== local.items[i]?.siteId || v.vodId !== local.items[i]?.vodId)
+      ) {
+        db[owner] = { at: Math.max(local?.at || 0, bp.at || 0), items: merged }
         changed = true
-      } else if (local.items.length < bi.length) {
-        const merged = dedupe([...bi, ...local.items])
-        if (merged.length > local.items.length) {
-          db[owner] = { at: Math.max(local.at || 0, bp.at || 0), items: merged }
-          changed = true
-        }
       }
     }
     if (changed) persist()
@@ -117,12 +116,14 @@ function load(): Store {
  * 旧缓存里的 ip 标签只有 owner/kind/series/no/line；规则表升级后（新增宇宙、年份、新片）
  * 在读进来时重新打一遍标签，避免旧的 ip-cache.json 把新字段挡在门外。
  */
-function refreshItem(v: Vod): Vod {
-  if (!v?.ip) return v
+function refreshItem(v: Vod): Vod | null {
+  if (!v?.ip) return null
   // 采集站偶尔把 vod_year 返回成数字；界面按字符串调 .trim()，这里统一兜成字符串
   const year = v.year == null ? v.year : String(v.year)
   const t = ipTagOf(v.name, year, v.typeName)
-  if (!t || t.owner !== v.ip.owner) return year === v.year ? v : { ...v, year }
+  // 规则收紧或旧缓存里是采集站错标条目时，重打标签认不出就丢弃，
+  // 避免「假如爱有天意」「钢铁之心(电影版)」这类脏数据一直留在本地。
+  if (!t || t.owner !== v.ip.owner) return null
   return { ...v, year, ip: { ...v.ip, ...t } }
 }
 
@@ -130,9 +131,13 @@ function normalizeStore(s: Store): Store {
   const out: Store = {}
   if (!s || typeof s !== 'object') return out
   for (const [k, pool] of Object.entries(s)) {
-    out[k] = pool && Array.isArray(pool.items)
-      ? { ...pool, items: pool.items.map(refreshItem) }
-      : pool
+    out[k] =
+      pool && Array.isArray(pool.items)
+        ? {
+            ...pool,
+            items: pool.items.map(refreshItem).filter((v): v is Vod => v !== null)
+          }
+        : pool
   }
   return out
 }
@@ -154,7 +159,7 @@ function persist(): void {
 function dedupe(list: Vod[]): Vod[] {
   const merged = new Map<string, Vod>()
   for (const v of list) {
-    const k = `${v.ip?.owner}|${v.ip?.series}|${v.ip?.no}|${v.year ?? ''}`
+    const k = `${v.ip?.owner}|${v.ip?.series}|${v.ip?.kind}|${v.ip?.no}|${v.ip?.year ?? v.year ?? ''}`
     const had = merged.get(k)
     if (!had || (!had.pic && v.pic)) merged.set(k, v)
   }
