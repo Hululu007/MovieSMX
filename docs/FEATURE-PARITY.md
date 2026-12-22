@@ -31,6 +31,8 @@
 | 2026-12-22 | 拖动进度条时固定位置显示画面预览小窗 | PC | 💻 仅 PC | `PlayerBar.tsx`：新增 `SeekPreview`，拖动进度条时用同一直链另起一个静音 `<video>`（HLS 走第二个 hls.js 实例，带 Referer），按拖动时间 seek 取帧；小窗固定在进度条上方居中，右下角显示时间点，松手收起；`Player.tsx` 把 `mount(url)` 的直链与 referer 以 `stream` 状态传给 `PlayerBar`。 | 1) 预览 `video` 只在第一次拖动时创建，隐藏时保留实例，避免每次拖动重新拉清单；2) 不画 canvas，避免跨域污染；3) 片源取不到帧时显示占位提示并保留时间；4) 原进度条悬停气泡保留，拖动显示预览时隐藏气泡避免重叠；5) 小窗必须在 `.player-bar` 内，全屏才可见。安卓端待对齐。 |
 | 2026-12-22 | 进度条画面预览改为鼠标悬停触发，拖动时只看主画面 | PC | 💻 仅 PC | `PlayerBar.tsx`：`previewActive` 改为 `!dragging && hintT !== null`；悬停进度条显示固定预览小窗（含时间点），按住拖动时隐藏预览且不显示原时间气泡；鼠标移出或松手收起；无预览直链时才回退旧的悬停时间气泡。 | 1) 悬停预览仍复用同一个隐藏 `SeekPreview` 实例，首次悬停才创建；2) 拖动时主画面已经跟着 seek，小窗会和主画面重复，必须隐藏；3) 松手后 `hintT` 置空，避免指针还停在条上时预览残留。安卓端待对齐。 |
 
+| 2026-12-22 | 播放设置集中面板 + 画面缩放/裁剪 + 硬解/软解 | PC | 💻 仅 PC | `PlayerBar.tsx`：新增 `.pb-settings` 齿轮按钮和 `.ps-panel`，统一收拢播放速度、画面缩放（默认/16:9/4:3/填充/原始/裁剪）、解码方式（硬解/软解）、4K 超分与 AI 当前帧超分；`Player.tsx` / `Local.tsx`：按 `settings.videoZoom` 统一计算 video 矩形并写入 `--mx-video-*` 变量，`app.css` 用 `.mx-geom .art-video` 覆盖 Artplayer 内联尺寸，保留弹幕下移带；`shared/types.ts` / `store.ts` / `service.ts` 新增 `videoZoom`、`decodeMode`；`main/index.ts` 在 ready 前读取 settings.json，软解时追加 `disable-accelerated-video-decode/encode`。 | 1) 解码开关必须在 Chromium 初始化前决定，且不能调用完整 service，只能直接读 raw settings.json；2) 画面缩放必须用 CSS `!important` 顶住 Artplayer 自己写的 width/height/margin，否则 resize 会被改回去；3) 原始尺寸按 videoWidth/videoHeight 居中，裁剪用 `object-fit: cover`，16:9/4:3 强制目标比例框并居中；4) 缩放几何需与 `danmakuShift` 的 `band` 叠加，`--mx-video-top` 从 band 起算；5) 软解切换后提示「重启软件生效」，重启验证 renderer 命令行已带 `--disable-accelerated-video-decode`。安卓端待对齐。 |
+
 ## 待开发候选池（两端通用，未开始）
 
 - 片头片尾自动跳过（按剧集记忆秒数，跨集复用）

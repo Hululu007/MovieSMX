@@ -337,6 +337,67 @@ export function Local(): JSX.Element {
   /* 本地视频同样支持当前帧 AI 超分 */
   const aiUpscale = useAiUpscale(art, flash)
 
+  /* 本地视频也套用画面缩放/比例设置，和在线播放页保持同一套几何变量 */
+  useEffect(() => {
+    const a = art
+    if (!a) return
+    const box = (a as unknown as { template?: { $player?: HTMLElement | null } }).template?.$player ?? null
+    const v = a.video as HTMLVideoElement | undefined
+    if (!box || !v) return
+    const apply = (): void => {
+      const zoom = settings.videoZoom ?? 'default'
+      const areaW = box.clientWidth
+      const areaH = box.clientHeight
+      const vw = v.videoWidth
+      const vh = v.videoHeight
+      let left = 0
+      let top = 0
+      let w = areaW
+      let h = areaH
+      let fit: 'contain' | 'fill' | 'cover' = 'contain'
+      if (zoom === 'fill') fit = 'fill'
+      else if (zoom === 'crop') fit = 'cover'
+      else if (zoom === '16:9' || zoom === '4:3') {
+        const r = zoom === '16:9' ? 16 / 9 : 4 / 3
+        if (areaW > 0 && areaH > 0) {
+          if (areaW / areaH > r) {
+            h = areaH
+            w = areaH * r
+            left = (areaW - w) / 2
+          } else {
+            w = areaW
+            h = areaW / r
+            top = (areaH - h) / 2
+          }
+        }
+        fit = 'fill'
+      } else if (zoom === 'original' && vw > 0 && vh > 0) {
+        w = vw
+        h = vh
+        left = (areaW - w) / 2
+        top = (areaH - h) / 2
+        fit = 'fill'
+      }
+      box.classList.add('mx-geom')
+      box.style.setProperty('--mx-video-top', `${top}px`)
+      box.style.setProperty('--mx-video-left', `${left}px`)
+      box.style.setProperty('--mx-video-w', `${w}px`)
+      box.style.setProperty('--mx-video-h', `${h}px`)
+      box.style.setProperty('--mx-video-fit', fit)
+    }
+    apply()
+    a.on('resize', apply)
+    a.on('fullscreen', apply)
+    a.on('webFullscreen', apply)
+    v.addEventListener('loadedmetadata', apply)
+    return () => {
+      a.off('resize', apply)
+      a.off('fullscreen', apply)
+      a.off('webFullscreen', apply)
+      v.removeEventListener('loadedmetadata', apply)
+    }
+  }, [art, settings.videoZoom])
+
   /* 每集看到哪（0~1）：直接用本地存的进度，切集时能看出哪几集看过 */
   const progressOf = (p: string): number => {
     const v = readPos(p)
@@ -603,6 +664,10 @@ export function Local(): JSX.Element {
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}
+        zoom={settings.videoZoom ?? 'default'}
+        onZoom={(mode) => updateSettings({ videoZoom: mode })}
+        decodeMode={settings.decodeMode ?? 'hard'}
+        onDecodeMode={(mode) => updateSettings({ decodeMode: mode })}
         titleKey={current?.name ?? ''}
       />
 

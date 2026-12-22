@@ -59,6 +59,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   bgContrast: 0,
   textBrightness: 50,
   upscale: 'off',
+  videoZoom: 'default',
+  decodeMode: 'hard',
   homeLimit: 18,
   autoNext: true,
   danmaku: true,

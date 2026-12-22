@@ -511,22 +511,52 @@ export function Player(): JSX.Element {
         setDmBand(null)
         return
       }
-      /* 下移不能靠 transform 推：Artplayer 的「画面比例」逻辑会给 video 写
-         `height: 容器宽/比例; margin: auto 0`，把它垂直居中在整块容器里。
-         再叠一个 translateY(整条带高) 就等于居中的一半 + 整条带，画面底部必定穿出屏幕。
-         所以下移时改成用 CSS 顶住：top = 带高、height = 容器高 - 带高、object-fit: contain，
-         画面正好落在带子下面、贴着底边，比例也不变形（详见 app.css 里的 .mx-shift）。 */
-      v.style.height = stage.videoH > 0 ? `${stage.videoH}px` : ''
-      v.style.transform = ''
-      if (stage.band != null) {
-        box.classList.add('mx-shift')
-        box.style.setProperty('--mx-band', `${stage.band}px`)
-        box.style.setProperty('--mx-video-h', `${stage.videoH}px`)
-      } else {
-        box.classList.remove('mx-shift')
-        box.style.removeProperty('--mx-band')
-        box.style.removeProperty('--mx-video-h')
+      /* 画面缩放：最终把 video 放进一个明确的矩形里，统一由 CSS 变量控制位置和尺寸，
+         兼容下移弹幕带、16:9/4:3 强制比例、填充、原始尺寸和裁剪。 */
+      const zoom = settings.videoZoom ?? 'default'
+      const areaW = box.clientWidth
+      const areaH = stage.videoH
+      const topBase = stage.band ?? 0
+      let left = 0
+      let top = topBase
+      let vwBox = areaW
+      let vhBox = areaH
+      let fit: 'contain' | 'fill' | 'cover' = 'contain'
+      if (zoom === 'fill') {
+        fit = 'fill'
+      } else if (zoom === 'crop') {
+        fit = 'cover'
+      } else if (zoom === '16:9' || zoom === '4:3') {
+        const targetRatio = zoom === '16:9' ? 16 / 9 : 4 / 3
+        if (areaW > 0 && areaH > 0) {
+          if (areaW / areaH > targetRatio) {
+            vhBox = areaH
+            vwBox = areaH * targetRatio
+            left = (areaW - vwBox) / 2
+          } else {
+            vwBox = areaW
+            vhBox = areaW / targetRatio
+            top = topBase + (areaH - vhBox) / 2
+          }
+        }
+        fit = 'fill'
+      } else if (zoom === 'original' && v.videoWidth > 0 && v.videoHeight > 0) {
+        vwBox = v.videoWidth
+        vhBox = v.videoHeight
+        left = (areaW - vwBox) / 2
+        top = topBase + (areaH - vhBox) / 2
+        fit = 'fill'
       }
+      box.classList.add('mx-geom')
+      if (stage.band != null) box.classList.add('mx-shift')
+      else box.classList.remove('mx-shift')
+      box.style.setProperty('--mx-band', stage.band != null ? `${stage.band}px` : '0px')
+      box.style.setProperty('--mx-video-top', `${top}px`)
+      box.style.setProperty('--mx-video-left', `${left}px`)
+      box.style.setProperty('--mx-video-w', `${vwBox}px`)
+      box.style.setProperty('--mx-video-h', `${vhBox}px`)
+      box.style.setProperty('--mx-video-fit', fit)
+      v.style.transform = ''
       setDmBand(stage.band)
     }
 
@@ -546,7 +576,7 @@ export function Player(): JSX.Element {
       a.off('webFullscreen', apply)
       vv?.removeEventListener('loadedmetadata', apply)
     }
-  }, [art, settings.danmakuShift, settings.dockBar])
+  }, [art, settings.danmakuShift, settings.dockBar, settings.videoZoom])
 
   /* 退出播放页把加高的那块还回去，不然窗口就永久高了一截 */
   useEffect(
@@ -1871,6 +1901,10 @@ export function Player(): JSX.Element {
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}
+        zoom={settings.videoZoom ?? 'default'}
+        onZoom={(mode) => updateSettings({ videoZoom: mode })}
+        decodeMode={settings.decodeMode ?? 'hard'}
+        onDecodeMode={(mode) => updateSettings({ decodeMode: mode })}
         titleKey={detail?.name ?? nameFromUrl ?? ''}
         previewUrl={stream?.url ?? ''}
         previewReferer={stream?.referer}

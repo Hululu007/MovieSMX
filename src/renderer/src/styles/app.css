@@ -1722,14 +1722,16 @@ body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
  * 由 JS 把 stageLayout 算出的 videoH 写进 --mx-video-h；object-fit: contain 保比例，
  * 宁可补黑边，也不让画面变形或被裁。
  */
-.art-video-player.mx-shift .art-video {
-  top: var(--mx-band, 0px) !important;
+.art-video-player.mx-geom .art-video {
+  top: var(--mx-video-top, 0px) !important;
+  left: var(--mx-video-left, 0px) !important;
+  right: auto !important;
   bottom: auto !important;
+  width: var(--mx-video-w, 100%) !important;
+  height: var(--mx-video-h, 100%) !important;
   margin: 0 !important;
-  height: var(--mx-video-h, calc(100% - var(--mx-band, 0px))) !important;
-  width: 100% !important;
   transform: none !important;
-  object-fit: contain !important;
+  object-fit: var(--mx-video-fit, contain) !important;
 }
 
 /* 底栏本体：贴底一条，默认全透明，静置跟顶栏同一帧淡出。
@@ -2109,6 +2111,201 @@ body.mx-menu .pb-btn[data-tip]::after {
   font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+/* ------------------------------------------------------------- 播放设置集中面板 */
+.pb-settings.is-on {
+  color: #9cc4ff;
+}
+
+.ps-panel {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  z-index: 72;
+  width: min(470px, calc(100vw - 24px));
+  max-height: min(78vh, 620px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 16, 21, 0.97);
+  box-shadow: 0 -18px 46px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+}
+
+.ps-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  color: #eef2f9;
+  letter-spacing: 0.2px;
+}
+
+.ps-close {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ps-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.ps-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 11px 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.ps-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ps-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.ps-cur {
+  color: #9cc4ff;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ps-rate-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ps-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ps-chip {
+  height: 30px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.ps-rate-grid .ps-chip {
+  padding: 0 4px;
+}
+
+.ps-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.ps-chip.on {
+  color: #dbe9ff;
+  background: var(--accent-dim);
+  border-color: rgba(96, 165, 250, 0.45);
+  font-weight: 600;
+}
+
+.ps-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ps-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ps-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.2px;
+}
+
+.ps-ai-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ps-ai-btn {
+  height: 34px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ps-ai-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ps-ai-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ps-ai-btn em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: #9cc4ff;
+  background: rgba(96, 165, 250, 0.15);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.ps-foot {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: rgba(233, 237, 245, 0.42);
 }
 
 .pb-fwd80.has-skip {

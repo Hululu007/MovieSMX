@@ -54,6 +54,8 @@ const initial: State = {
     danmakuArea: 0.5,
     danmakuShift: false,
     dockBar: false,
+    videoZoom: 'default',
+    decodeMode: 'hard',
     danmakuFontSize: 25,
     danmakuLineGap: 1.6,
     danmakuSpeed: 150,

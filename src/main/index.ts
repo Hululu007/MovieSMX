@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, session, shell } from 'electron'
-import { mkdirSync, existsSync } from 'node:fs'
+import { mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC } from '@shared/types'
 import type { FollowItem, NowPlaying, TrayCommand } from '@shared/types'
@@ -52,6 +52,28 @@ function bindProfile(): void {
   }
 }
 bindProfile()
+
+/**
+ * 解码方式必须在 Chromium 初始化之前决定：软解时关掉硬件视频解码，
+ * 避免个别显卡/驱动花屏、绿屏、音画不同步；默认仍走硬解。
+ * 这里只读 raw settings.json，避免在 app ready 前拉起整套 service。
+ */
+function applyEarlyDecodeMode(): void {
+  try {
+    const dir = app.isPackaged
+      ? join(app.getPath('appData'), 'MovieSMX', 'data')
+      : join(app.getAppPath(), 'data')
+    const raw = readFileSync(join(dir, 'settings.json'), 'utf8')
+    const parsed = JSON.parse(raw) as { decodeMode?: string }
+    if (parsed.decodeMode === 'soft') {
+      app.commandLine.appendSwitch('disable-accelerated-video-decode')
+      app.commandLine.appendSwitch('disable-accelerated-video-encode')
+    }
+  } catch {
+    /* 没有设置文件 / 读不了：按默认硬解启动 */
+  }
+}
+applyEarlyDecodeMode()
 
 interface WinState {
   x?: number
