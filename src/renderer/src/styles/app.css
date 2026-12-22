@@ -1755,7 +1755,8 @@ body.mx-idle .art-video-player:not(.art-setting-show) .art-bottom {
    自绘的那几个（快进数字、实心齿轮、下移方块）各自在元素上写了 fill，不受影响。 */
 .player-bar svg,
 .dlp-panel svg {
-  fill: none;
+  /* Artplayer 的皮肤样式在运行时插到 <head> 末尾，特异性相同会盖掉这里，必须 !important */
+  fill: none !important;
 }
 
 body.mx-idle .player-bar {
