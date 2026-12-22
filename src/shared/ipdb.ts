@@ -9,6 +9,18 @@
  *   - DC 1~99 是 DCEU 上映顺序，100+ 是老片/独立片
  */
 
+export type IpUniverse =
+  | 'mcu'
+  | 'xmen'
+  | 'ff'
+  | 'sony'
+  | 'marvel-classic'
+  | 'dceu'
+  | 'dcu'
+  | 'batman'
+  | 'dc-indie'
+  | 'dc-tv'
+
 export interface IpRule {
   owner: 'marvel' | 'dc'
   kind: 'movie' | 'tv'
@@ -20,7 +32,7 @@ export interface IpRule {
   no?: number
   /** 宇宙内排序号 */
   line: number
-  /** 上映年份，用来在重名时挑对（可空） */
+  /** 上映年份，用来在重名时挑对，也用于现实上映排序（可空） */
   year?: number
   /** 搜索片源时用的关键词 */
   kw: string
@@ -96,6 +108,8 @@ export const IP_RULES: IpRule[] = [
   M('复仇者联盟', /^复仇者联盟2/, 12, { no: 2, year: 2015 }),
   M('复仇者联盟', /^复仇者联盟3/, 21, { no: 3, year: 2018 }),
   M('复仇者联盟', /^复仇者联盟4/, 22, { no: 4, year: 2019 }),
+  M('复仇者联盟', /^复仇者联盟5/, 50, { no: 5, year: 2026 }),
+  M('复仇者联盟', /复仇者联盟(毁灭日|毁灭之日|doomsday)/, 50, { no: 5, year: 2026 }),
   M('银河护卫队', /^银河护卫队(1)?$/, 11, { year: 2014 }),
   M('银河护卫队', /^银河护卫队2/, 16, { no: 2, year: 2017 }),
   M('银河护卫队', /^银河护卫队3/, 37, { no: 3, year: 2023 }),
@@ -110,6 +124,7 @@ export const IP_RULES: IpRule[] = [
   M('蜘蛛侠', /英雄归来/, 17, { no: 1, year: 2017, kw: '蜘蛛侠' }),
   M('蜘蛛侠', /英雄远征/, 26, { no: 2, year: 2019, kw: '蜘蛛侠' }),
   M('蜘蛛侠', /英雄无归/, 27, { no: 3, year: 2021, kw: '蜘蛛侠' }),
+  M('蜘蛛侠', /(崭新的一天|brandnewday)/, 49, { no: 4, year: 2026, kw: '蜘蛛侠' }),
   M('尚气', /^(尚气|十环传奇)/, 27, { year: 2021, kw: '尚气' }),
   M('永恒族', /^永恒族$/, 28, { year: 2021 }),
   M('死侍', /^死侍$/, 102, { no: 1, year: 2016 }),
@@ -131,14 +146,16 @@ export const IP_RULES: IpRule[] = [
   MT('回声', /^回声$/, 41, { year: 2024 }),
   MT('阿加莎', /^阿加莎/, 43, { year: 2024 }),
   MT('夜魔侠', /^(夜魔侠|超胆侠)/, 47, { year: 2015 }),
-  MT('假如', /^假如/, 50, { year: 2021 }),
-  MT('神盾局特工', /^神盾局特工/, 51, { year: 2013 }),
-  MT('特工卡特', /^特工卡特/, 52, { year: 2015 }),
-  MT('杰西卡琼斯', /^杰西卡琼斯/, 53, { year: 2015 }),
-  MT('卢克凯奇', /^卢克凯奇/, 54, { year: 2016 }),
-  MT('铁拳', /^铁拳(侠)?$/, 55, { year: 2017 }),
-  MT('捍卫者联盟', /^捍卫者联盟/, 56, { year: 2017 }),
-  MT('惩罚者', /^惩罚者/, 57, { year: 2017 }),
+  MT('夜魔侠', /^夜魔侠(重生|bornagain)/, 47, { no: 2, year: 2025 }),
+  MT('钢铁之心', /^钢铁之心/, 48, { year: 2025 }),
+  MT('假如', /^假如/, 51, { year: 2021 }),
+  MT('神盾局特工', /^神盾局特工/, 52, { year: 2013 }),
+  MT('特工卡特', /^特工卡特/, 53, { year: 2015 }),
+  MT('杰西卡琼斯', /^杰西卡琼斯/, 54, { year: 2015 }),
+  MT('卢克凯奇', /^卢克凯奇/, 55, { year: 2016 }),
+  MT('铁拳', /^铁拳(侠)?$/, 56, { year: 2017 }),
+  MT('捍卫者联盟', /^捍卫者联盟/, 57, { year: 2017 }),
+  MT('惩罚者', /^惩罚者/, 58, { year: 2017 }),
 
   /* ------------------------------------ 漫威 · 非 MCU（老片，排到 MCU 后面） */
   M('X战警', /^x战警(1)?$/, 110, { year: 2000 }),
@@ -169,7 +186,6 @@ export const IP_RULES: IpRule[] = [
   M('刀锋战士', /^刀锋战士3/, 152, { no: 3, year: 2004 }),
   M('恶灵骑士', /^恶灵骑士(1)?$/, 153, { year: 2007 }),
   M('恶灵骑士', /^恶灵骑士2/, 154, { no: 2, year: 2011 }),
-  M('康斯坦丁', /^康斯坦丁$/, 155),
   M('毒液', /^(毒液1?|毒液致命守护者)$/, 160, { year: 2018 }),
   M('毒液', /^(毒液2|毒液屠杀)/, 161, { no: 2, year: 2021 }),
   M('毒液', /^(毒液3|毒液最后一舞)/, 162, { no: 3, year: 2024 }),
@@ -233,12 +249,51 @@ export const IP_RULES: IpRule[] = [
   D('康斯坦丁', /^康斯坦丁(第)?\d*季?$/, 74, { kind: 'tv', year: 2014 })
 ]
 
+/**
+ * 把一部片归到它所属的「宇宙」泳道。
+ *
+ * 漫威：line < 100 都是 MCU 主宇宙（含剧集与 2025 后新片）；其余按系列拆开。
+ * DC：DCEU 用 line 1~15，2025 的超人开启 DC 新宇宙；剧集单独一条泳道。
+ */
+export function ipUniverseOf(t: {
+  owner: 'marvel' | 'dc'
+  kind: 'movie' | 'tv'
+  series: string
+  line: number
+  year?: number
+}): IpUniverse {
+  if (t.owner === 'marvel') {
+    if (t.line < 100) return 'mcu'
+    if (t.series === '神奇四侠') return 'ff'
+    if (t.series === 'X战警' || t.series === '金刚狼' || t.series === '死侍') return 'xmen'
+    if (
+      t.series === '超凡蜘蛛侠' ||
+      t.series === '毒液' ||
+      t.series === '莫比亚斯' ||
+      t.series === '猎人克莱文' ||
+      t.series.startsWith('蜘蛛侠')
+    ) {
+      return 'sony'
+    }
+    return 'marvel-classic'
+  }
+  if (t.kind === 'tv') return 'dc-tv'
+  if (t.line >= 1 && t.line <= 15) return 'dceu'
+  if (t.series === '超人' && (t.year === 2025 || t.line === 48)) return 'dcu'
+  if (t.series === '蝙蝠侠' || t.series === '新蝙蝠侠') return 'batman'
+  return 'dc-indie'
+}
+
 export interface IpTag {
   owner: 'marvel' | 'dc'
   kind: 'movie' | 'tv'
   series: string
   no: number
   line: number
+  /** 现实上映年份（规则表里有就带出来，缺了前端再回退解析 vod.year） */
+  year?: number
+  /** 所属宇宙泳道 */
+  universe: IpUniverse
 }
 
 /** 片名 + 年份 → 归属的宇宙/系列；认不出返回 null */
@@ -262,7 +317,15 @@ export function ipTagOf(name: string, year?: string, typeName?: string): IpTag |
   }
   if (!best) return null
   const r = best.rule
-  return { owner: r.owner, kind: r.kind, series: r.series, no: r.no ?? 1, line: r.line }
+  return {
+    owner: r.owner,
+    kind: r.kind,
+    series: r.series,
+    no: r.no ?? 1,
+    line: r.line,
+    year: r.year,
+    universe: ipUniverseOf({ owner: r.owner, kind: r.kind, series: r.series, line: r.line, year: r.year })
+  }
 }
 
 /**
@@ -281,7 +344,7 @@ const SCAN_BY_OWNER: Record<IpRule['owner'], string[]> = {
     '钢铁侠', '美国队长', '雷神', '复仇者联盟', '无敌浩克', '蜘蛛侠', '超凡蜘蛛侠',
     '蜘蛛侠平行宇宙', '蜘蛛侠纵横宇宙', '黑寡妇', '黑豹',
     '奇异博士', '蚁人', '银河护卫队', '惊奇队长', '尚气', '永恒族', '死侍', '神奇四侠',
-    '雷霆特工队', '莫比亚斯', '猎人克莱文', '毒液', '刀锋战士', '恶灵骑士',
+    '雷霆特工队', '钢铁之心', '莫比亚斯', '猎人克莱文', '毒液', '刀锋战士', '恶灵骑士',
     'X战警', '金刚狼', '夜魔侠', '惩罚者',
     '洛基', '旺达幻视', '猎鹰与冬兵', '鹰眼', '月光骑士', '女浩克', '秘密入侵',
     '阿加莎', '惊奇少女', '回声', '假如', '神盾局特工', '特工卡特',

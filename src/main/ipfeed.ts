@@ -79,7 +79,10 @@ function loadBundled(): Store | null {
 function load(): Store {
   if (db) return db
   try {
-    if (existsSync(file())) db = JSON.parse(readFileSync(file(), 'utf8')) as Store
+    if (existsSync(file())) {
+      const raw = JSON.parse(readFileSync(file(), 'utf8')) as Store
+      db = normalizeStore(raw)
+    }
   } catch {
     db = null
   }
@@ -88,17 +91,19 @@ function load(): Store {
   const baked = loadBundled()
   if (baked) {
     let changed = false
+    const freshBaked = normalizeStore(baked)
     for (const owner of OWNERS) {
-      const bi = baked[owner]?.items ?? []
-      if (!bi.length) continue
+      const bp = freshBaked[owner]
+      const bi = bp?.items ?? []
+      if (!bp || !bi.length) continue
       const local = db[owner]
       if (!local || !local.items?.length) {
-        db[owner] = { at: baked[owner].at || Date.now(), items: bi }
+        db[owner] = { at: bp.at || Date.now(), items: bi }
         changed = true
       } else if (local.items.length < bi.length) {
         const merged = dedupe([...bi, ...local.items])
         if (merged.length > local.items.length) {
-          db[owner] = { at: Math.max(local.at || 0, baked[owner].at || 0), items: merged }
+          db[owner] = { at: Math.max(local.at || 0, bp.at || 0), items: merged }
           changed = true
         }
       }
@@ -106,6 +111,30 @@ function load(): Store {
     if (changed) persist()
   }
   return db
+}
+
+/**
+ * 旧缓存里的 ip 标签只有 owner/kind/series/no/line；规则表升级后（新增宇宙、年份、新片）
+ * 在读进来时重新打一遍标签，避免旧的 ip-cache.json 把新字段挡在门外。
+ */
+function refreshItem(v: Vod): Vod {
+  if (!v?.ip) return v
+  // 采集站偶尔把 vod_year 返回成数字；界面按字符串调 .trim()，这里统一兜成字符串
+  const year = v.year == null ? v.year : String(v.year)
+  const t = ipTagOf(v.name, year, v.typeName)
+  if (!t || t.owner !== v.ip.owner) return year === v.year ? v : { ...v, year }
+  return { ...v, year, ip: { ...v.ip, ...t } }
+}
+
+function normalizeStore(s: Store): Store {
+  const out: Store = {}
+  if (!s || typeof s !== 'object') return out
+  for (const [k, pool] of Object.entries(s)) {
+    out[k] = pool && Array.isArray(pool.items)
+      ? { ...pool, items: pool.items.map(refreshItem) }
+      : pool
+  }
+  return out
 }
 
 function persist(): void {

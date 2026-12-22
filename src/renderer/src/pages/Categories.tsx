@@ -13,6 +13,8 @@ import { metaKeyOf } from '@/lib/rating'
 import { imgUrl } from '@/lib/img'
 import { useDoubanFilter } from '@/lib/doubanFilter'
 import { IpCategory } from './IpCategory'
+import marvelLogo from '@/assets/marvel-logo.svg'
+import dcLogo from '@/assets/dc-logo.svg'
 
 type TabKey = CatKey | 'picks'
 
@@ -699,44 +701,72 @@ export function Categories(): JSX.Element {
     }
   }, [barHost])
 
+  const clickChip = (key: TabKey): void => {
+    const now = Date.now()
+    if (isEthicsKey(key)) {
+      if (!ethicsUnlocked) {
+        const ref = ethicsClickRef.current
+        const n = now - ref.at <= 2500 ? ref.n + 1 : 1
+        ref.n = n
+        ref.at = now
+        if (n >= 5) {
+          ref.n = 0
+          const until = Date.now() + ETHICS_TTL
+          try {
+            localStorage.setItem(ETHICS_KEY, String(until))
+          } catch {
+            /* 存不了就只在本轮短时生效 */
+          }
+          setEthicsUntil(until)
+        }
+      }
+    } else {
+      ethicsClickRef.current.n = 0
+    }
+    if (key !== cat) selectCat(key)
+  }
+
   const catBar = (
     <div className="cat-bar" ref={barRef}>
         <div className="chip-row" role="tablist" aria-label="片源分类">
-          {chips.map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              role="tab"
-              aria-selected={cat === c.key}
-              className={`chip${cat === c.key ? ' active' : ''}`}
-              onClick={() => {
-                const now = Date.now()
-                if (isEthicsKey(c.key)) {
-                  if (!ethicsUnlocked) {
-                    const ref = ethicsClickRef.current
-                    const n = now - ref.at <= 2500 ? ref.n + 1 : 1
-                    ref.n = n
-                    ref.at = now
-                    if (n >= 5) {
-                      ref.n = 0
-                      const until = Date.now() + ETHICS_TTL
-                      try {
-                        localStorage.setItem(ETHICS_KEY, String(until))
-                      } catch {
-                        /* 存不了就只在本轮短时生效 */
-                      }
-                      setEthicsUntil(until)
-                    }
-                  }
-                } else {
-                  ethicsClickRef.current.n = 0
-                }
-                if (c.key !== cat) selectCat(c.key)
-              }}
-            >
-              {c.label}
-            </button>
-          ))}
+          {chips.map((c) => {
+            if (c.key === 'marvel' || c.key === 'dc') {
+              const active = cat === c.key
+              const title = c.key === 'marvel' ? '漫威宇宙' : 'DC宇宙'
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={title}
+                  aria-label={title}
+                  className={`chip-ip is-${c.key}${active ? ' active' : ''}`}
+                  onClick={() => clickChip(c.key)}
+                >
+                  {c.key === 'marvel' ? (
+                    <img className="chip-ip-mark" src={marvelLogo} alt="" />
+                  ) : (
+                    <span className="chip-ip-dc">
+                      <img src={dcLogo} alt="" />
+                    </span>
+                  )}
+                </button>
+              )
+            }
+            return (
+              <button
+                key={c.key}
+                type="button"
+                role="tab"
+                aria-selected={cat === c.key}
+                className={`chip${cat === c.key ? ' active' : ''}`}
+                onClick={() => clickChip(c.key)}
+              >
+                {c.label}
+              </button>
+            )
+          })}
         </div>
         <div className={`cat-tools${cat === 'picks' ? ' picks-tools' : ''}`}>
           {cat === 'picks' ? (

@@ -237,7 +237,9 @@ async function main(): Promise<void> {
     for (const v of scanned) {
       byKey.set(`${v.ip?.owner}|${v.ip?.series}|${v.ip?.no}|${v.year ?? ''}`, v)
     }
-    for (const v of prev?.[owner]?.items ?? []) {
+    for (const old of prev?.[owner]?.items ?? []) {
+      const t = old.ip ? ipTagOf(old.name, old.year, old.typeName) : null
+      const v = t && old.ip && t.owner === old.ip.owner ? { ...old, ip: { ...old.ip, ...t } } : old
       const k = `${v.ip?.owner}|${v.ip?.series}|${v.ip?.no}|${v.year ?? ''}`
       const had = byKey.get(k)
       if (!had || (!had.pic && v.pic)) byKey.set(k, v)
