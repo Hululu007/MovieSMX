@@ -32,8 +32,12 @@ export interface IpRule {
   no?: number
   /** 宇宙内排序号 */
   line: number
-  /** 上映年份，用来在重名时挑对，也用于现实上映排序（可空） */
+  /** 上映/首播年份，用来在重名时挑对，也用于现实上映排序（可空） */
   year?: number
+  /** 剧集各季首播年份；不写时按 year + (季-1) 推 */
+  seasonYears?: number[]
+  /** 片名本身以数字结尾且季号紧贴时（如「X战警97第二季」），直接指定季号避免误读 */
+  fixedSeason?: number
   /** 搜索片源时用的关键词 */
   kw: string
 }
@@ -146,9 +150,8 @@ export const IP_RULES: IpRule[] = [
   MT('秘密入侵', /^秘密入侵/, 38, { year: 2023 }),
   MT('回声', /^回声(2024|1季)?$/, 41, { year: 2024 }),
   MT('阿加莎', /^(阿加莎|女巫阿加莎)$/, 43, { year: 2024 }),
-  MT('夜魔侠', /^(夜魔侠|超胆侠)(1季|2季)?$/, 47, { year: 2015 }),
-  MT('夜魔侠', /^夜魔侠(重生|bornagain)(1季)?$/, 47, { no: 2, year: 2025 }),
-  MT('夜魔侠', /^夜魔侠(重生|bornagain)2季$/, 47, { no: 3, year: 2026 }),
+  MT('夜魔侠', /^(夜魔侠|超胆侠)(\d+季)?$/, 47, { year: 2015, seasonYears: [2015, 2016, 2018] }),
+  MT('夜魔侠：重生', /^夜魔侠重生(\d+季)?$/, 47, { year: 2025, seasonYears: [2025, 2026] }),
   MT('钢铁之心', /^钢铁之心(1季)?$/, 48, { year: 2025 }),
   MT('假如', /^假如(1季)?$/, 51, { no: 1, year: 2021 }),
   MT('假如', /^假如2季$/, 51, { no: 2, year: 2023 }),
@@ -157,13 +160,19 @@ export const IP_RULES: IpRule[] = [
   MT('奇迹人', /^奇迹人/, 50, { year: 2026 }),
   MT('幻视任务', /^(幻视任务|幻视追寻)/, 50, { year: 2026 }),
   MT('你的好邻居蜘蛛侠', /(你的好邻居蜘蛛侠|友好邻居蜘蛛侠)/, 50, { year: 2025 }),
-  MT('神盾局特工', /^神盾局特工/, 52, { year: 2013 }),
-  MT('特工卡特', /^特工卡特/, 53, { year: 2015 }),
-  MT('杰西卡琼斯', /^杰西卡琼斯/, 54, { year: 2015 }),
-  MT('卢克凯奇', /^卢克凯奇/, 55, { year: 2016 }),
-  MT('铁拳', /^铁拳(侠)?(1季|2季)?$/, 56, { year: 2017 }),
+  MT('我是格鲁特', /^我是格鲁特(\d+季)?$/, 51, { year: 2022, seasonYears: [2022, 2023] }),
+  M('暗夜狼人', /^暗夜狼人$/, 50, { year: 2022 }),
+  MT('神盾局特工', /^神盾局特工(\d+季)?$/, 52, { year: 2013, seasonYears: [2013, 2014, 2015, 2016, 2017, 2019, 2020] }),
+  MT('特工卡特', /^特工卡特(\d+季)?$/, 53, { year: 2015, seasonYears: [2015, 2016] }),
+  MT('杰西卡琼斯', /^杰西卡琼斯(\d+季)?$/, 54, { year: 2015, seasonYears: [2015, 2018, 2019] }),
+  MT('卢克凯奇', /^卢克凯奇(\d+季)?$/, 55, { year: 2016, seasonYears: [2016, 2018] }),
+  MT('铁拳', /^铁拳(侠)?(\d+季)?$/, 56, { year: 2017, seasonYears: [2017, 2018] }),
   MT('捍卫者联盟', /^捍卫者联盟/, 57, { year: 2017 }),
-  MT('惩罚者', /^惩罚者(1季|2季)?$/, 58, { year: 2017 }),
+  MT('惩罚者', /^惩罚者(\d+季)?$/, 58, { year: 2017, seasonYears: [2017, 2019] }),
+  MT('异人族', /^异人族(\d+季)?$/, 59, { year: 2017 }),
+  MT('离家童盟', /^离家童盟(\d+季)?$/, 60, { year: 2017, seasonYears: [2017, 2018, 2019] }),
+  MT('斗篷与匕首', /^斗篷与匕首(\d+季)?$/, 61, { year: 2018, seasonYears: [2018, 2019] }),
+  MT('地狱风暴', /^地狱风暴(\d+季)?$/, 62, { year: 2020 }),
 
   /* ------------------------------------ 漫威 · 非 MCU（老片，排到 MCU 后面） */
   M('X战警', /^x战警(1)?$/, 110, { year: 2000 }),
@@ -174,8 +183,10 @@ export const IP_RULES: IpRule[] = [
   M('X战警', /^x战警(天启|启示录)/, 115, { no: 6, year: 2016 }),
   M('X战警', /(黑凤凰)/, 116, { no: 7, year: 2019 }),
   M('X战警', /(新变种人)/, 117, { no: 8, year: 2020 }),
-  MT('X战警97', /^x战警97(1季)?$/, 118, { no: 1, year: 2024 }),
-  MT('X战警97', /^x战警97(2季)?$/, 119, { no: 2, year: 2026 }),
+  MT('X战警97', /^x战警97(1季)?$/, 118, { no: 1, year: 2024, fixedSeason: 1 }),
+  MT('X战警97', /^x战警97(2季)?$/, 119, { no: 2, year: 2026, fixedSeason: 2 }),
+  MT('大群', /^大群(\d+季)?$/, 120, { year: 2017, seasonYears: [2017, 2018, 2019] }),
+  MT('天赋异禀', /^天赋异禀(\d+季)?$/, 121, { year: 2017, seasonYears: [2017, 2018] }),
   M('金刚狼', /^金刚狼(1)?$/, 120, { year: 2009 }),
   M('金刚狼', /^金刚狼2/, 121, { no: 2, year: 2013 }),
   M('金刚狼', /^(金刚狼3|罗根)/, 122, { no: 3, year: 2017 }),
@@ -214,6 +225,7 @@ export const IP_RULES: IpRule[] = [
   D('自杀小队', /^自杀小队$/, 3, { year: 2016 }),
   D('神奇女侠', /^神奇女侠(1)?$/, 4, { year: 2017 }),
   D('正义联盟', /^正义联盟$/, 5, { year: 2017 }),
+  D('正义联盟', /^扎克施奈德版正义联盟$/, 5, { no: 2, year: 2021, kw: '正义联盟' }),
   D('海王', /^海王(1)?$/, 6, { year: 2018 }),
   D('雷霆沙赞', /^(雷霆沙赞|沙赞)(1)?$/, 7, { year: 2019 }),
   D('猛禽小队', /^(猛禽小队|哈莉奎茵)/, 8, { year: 2020 }),
@@ -248,28 +260,28 @@ export const IP_RULES: IpRule[] = [
   D('泥面人', /^泥面人/, 50, { year: 2026 }),
 
   /* --------------------------------------------------------- DC · 剧集 */
-  D('哥谭', /^哥谭骑士/, 75, { kind: 'tv', year: 2023, kw: '哥谭' }),
-  D('哥谭', /^哥谭/, 60, { kind: 'tv', year: 2014 }),
-  D('超人与露易丝', /^(超人与露易丝|超人和露易丝)/, 76, { kind: 'tv', year: 2021, kw: '超人与露易丝' }),
-  D('女蝙蝠侠', /^(女蝙蝠侠|蝙蝠女侠)/, 77, { kind: 'tv', year: 2019, kw: '女蝙蝠侠' }),
-  D('绿箭侠', /^绿箭侠/, 61, { kind: 'tv', year: 2012 }),
-  D('闪电侠', /^闪电侠(第)?\d*季?$/, 62, { kind: 'tv', year: 2014 }),
-  D('女超人', /^(女超人|超女|超级少女)(第)?\d*季?$/, 63, { kind: 'tv', year: 2015, kw: '超级少女' }),
-  D('明日传奇', /^(明日传奇|dc明日传奇)/, 64, { kind: 'tv', year: 2016 }),
-  D('泰坦', /^泰坦(第)?\d*季?$/, 65, { kind: 'tv', year: 2018 }),
-  D('末日巡逻队', /^末日巡逻队/, 66, { kind: 'tv', year: 2019 }),
+  D('哥谭骑士', /^哥谭骑士(\d+季)?$/, 75, { kind: 'tv', year: 2023, kw: '哥谭' }),
+  D('哥谭', /^哥谭(\d+季)?$/, 60, { kind: 'tv', year: 2014, seasonYears: [2014, 2015, 2016, 2017, 2019] }),
+  D('超人与露易丝', /^(超人与露易丝|超人和露易丝)(\d+季)?$/, 76, { kind: 'tv', year: 2021, kw: '超人与露易丝' }),
+  D('女蝙蝠侠', /^(女蝙蝠侠|蝙蝠女侠)(\d+季)?$/, 77, { kind: 'tv', year: 2019, kw: '女蝙蝠侠', seasonYears: [2019, 2021, 2021] }),
+  D('绿箭侠', /^绿箭侠(\d+季)?$/, 61, { kind: 'tv', year: 2012 }),
+  D('闪电侠', /^闪电侠(\d+季)?$/, 62, { kind: 'tv', year: 2014, seasonYears: [2014, 2015, 2016, 2017, 2018, 2019, 2021, 2021, 2023] }),
+  D('女超人', /^(女超人|超女|超级少女)(\d+季)?$/, 63, { kind: 'tv', year: 2015, kw: '超级少女', seasonYears: [2015, 2016, 2017, 2018, 2019, 2021] }),
+  D('明日传奇', /^(明日传奇|dc明日传奇)(\d+季)?$/, 64, { kind: 'tv', year: 2016, seasonYears: [2016, 2016, 2017, 2018, 2020, 2021, 2021] }),
+  D('泰坦', /^泰坦(\d+季)?$/, 65, { kind: 'tv', year: 2018, seasonYears: [2018, 2019, 2021, 2022] }),
+  D('末日巡逻队', /^末日巡逻队(\d+季)?$/, 66, { kind: 'tv', year: 2019 }),
   D('和平使者', /^和平使者(1季)?$/, 67, { kind: 'tv', year: 2022 }),
   D('和平使者', /^和平使者2季$/, 67, { kind: 'tv', no: 2, year: 2025 }),
   D('企鹅人', /^企鹅人/, 68, { kind: 'tv', year: 2024 }),
-  D('潘尼沃斯', /^(潘尼沃斯|阿福)/, 69, { kind: 'tv', year: 2019 }),
-  D('氪星', /^氪星/, 70, { kind: 'tv', year: 2018 }),
+  D('潘尼沃斯', /^(潘尼沃斯|阿福)(\d+季)?$/, 69, { kind: 'tv', year: 2019, seasonYears: [2019, 2020, 2022] }),
+  D('氪星', /^氪星(\d+季)?$/, 70, { kind: 'tv', year: 2018 }),
   D('沼泽怪物', /^沼泽怪物/, 71, { kind: 'tv', year: 2019 }),
-  D('守望者', /^守望者(第)?\d*季?$/, 72, { kind: 'tv', year: 2019 }),
-  D('路西法', /^路西法/, 73, { kind: 'tv', year: 2016 }),
-  D('康斯坦丁', /^康斯坦丁(第)?\d*季?$/, 74, { kind: 'tv', year: 2014 }),
+  D('守望者', /^守望者(\d+季)?$/, 72, { kind: 'tv', year: 2019 }),
+  D('路西法', /^路西法(\d+季)?$/, 73, { kind: 'tv', year: 2016, seasonYears: [2016, 2016, 2017, 2019, 2020, 2021] }),
+  D('康斯坦丁', /^康斯坦丁(\d+季)?$/, 74, { kind: 'tv', year: 2014 }),
   D('生物突击队', /^生物突击队/, 78, { kind: 'tv', year: 2024 }),
-  D('逐星女', /^逐星女/, 79, { kind: 'tv', year: 2020 }),
-  D('黑霹雳', /^黑霹雳/, 80, { kind: 'tv', year: 2018 }),
+  D('逐星女', /^逐星女(\d+季)?$/, 79, { kind: 'tv', year: 2020 }),
+  D('黑霹雳', /^黑霹雳(\d+季)?$/, 80, { kind: 'tv', year: 2018, seasonYears: [2018, 2018, 2019, 2021] }),
   D('绿灯军团', /^绿灯军团/, 81, { kind: 'tv', year: 2026 }),
   D('绿灯侠', /^绿灯侠(1季)?$/, 82, { kind: 'tv', year: 2026 })
 ]
@@ -290,7 +302,15 @@ export function ipUniverseOf(t: {
   if (t.owner === 'marvel') {
     if (t.line < 100) return 'mcu'
     if (t.series === '神奇四侠') return 'ff'
-    if (t.series.startsWith('X战警') || t.series === '金刚狼' || t.series === '死侍') return 'xmen'
+    if (
+      t.series.startsWith('X战警') ||
+      t.series === '金刚狼' ||
+      t.series === '死侍' ||
+      t.series === '大群' ||
+      t.series === '天赋异禀'
+    ) {
+      return 'xmen'
+    }
     if (
       t.series === '超凡蜘蛛侠' ||
       t.series === '毒液' ||
@@ -322,6 +342,14 @@ export interface IpTag {
   universe: IpUniverse
 }
 
+/** 从规范化片名里取季号：「神盾局特工7季」「…season2」 */
+function seasonOf(n: string): number {
+  const m = /(\d{1,2})季/.exec(n)
+  if (m) return Number(m[1]) || 0
+  const m2 = /season(\d{1,2})$/.exec(n)
+  return m2 ? Number(m2[1]) || 0 : 0
+}
+
 /** 片名 + 年份 → 归属的宇宙/系列；认不出返回 null */
 export function ipTagOf(name: string, year?: string, typeName?: string): IpTag | null {
   const rawN = ipNorm(name)
@@ -336,28 +364,42 @@ export function ipTagOf(name: string, year?: string, typeName?: string): IpTag |
       typeName ?? ''
     )
 
-  let best: { rule: IpRule; diff: number } | null = null
+  let best: { rule: IpRule; diff: number; season: number } | null = null
   for (const r of IP_RULES) {
     if (!r.re.test(n)) continue
     // 电影/剧集各认各的：剧集名里有「季」就只认剧集规则
     if (r.kind === 'tv' && !looksTv) continue
     if (r.kind === 'movie' && looksTv && /季/.test(n)) continue
+    const season = r.kind === 'tv' ? (r.fixedSeason ?? seasonOf(n)) : 0
     // 年份对不上就宁可不认：《假如爱情看不见》《阿加莎·克里斯蒂之七面钟》这类同名不同片
-    // 全靠这一步挡掉，否则会被当成漫威剧集塞进分类里
-    if (r.year && y && Math.abs(r.year - y) > 1) continue
+    // 全靠这一步挡掉；但多季剧集的第 2 季以后年份自然离首季很远，不能按首季年份挡。
+    if (r.year && y && !(r.kind === 'tv' && season > 1) && Math.abs(r.year - y) > 1) continue
     const diff = r.year && y ? Math.abs(r.year - y) : r.year ? 3 : 4
-    if (!best || diff < best.diff) best = { rule: r, diff }
+    if (!best || diff < best.diff) best = { rule: r, diff, season }
   }
   if (!best) return null
-  const r = best.rule
+  const { rule: r, season } = best
+  const baseNo = r.no ?? 1
+  // 单季一条规则（如「假如2季」）时 no 已等于季号，不能再叠加；
+  // 「夜魔侠重生」这种同一规则吃多季的，用 seasonYears 标记，从 baseNo 起累加。
+  const no = r.seasonYears?.length
+    ? baseNo + Math.max(0, season - 1)
+    : r.no !== undefined && season > 0 && r.no === season
+      ? r.no
+      : baseNo + Math.max(0, season - 1)
+  let tagYear = r.year
+  if (r.kind === 'tv' && season > 0) {
+    if (r.seasonYears?.length) tagYear = r.seasonYears[season - 1] ?? r.year
+    else if (r.year && (r.no ?? 1) !== season) tagYear = r.year + season - 1
+  }
   return {
     owner: r.owner,
     kind: r.kind,
     series: r.series,
-    no: r.no ?? 1,
+    no,
     line: r.line,
-    year: r.year,
-    universe: ipUniverseOf({ owner: r.owner, kind: r.kind, series: r.series, line: r.line, year: r.year })
+    year: tagYear,
+    universe: ipUniverseOf({ owner: r.owner, kind: r.kind, series: r.series, line: r.line, year: tagYear })
   }
 }
 
@@ -382,7 +424,9 @@ const SCAN_BY_OWNER: Record<IpRule['owner'], string[]> = {
     '惩罚者', '艾丽卡', '暗影蜘蛛侠',
     '洛基', '旺达幻视', '猎鹰与冬兵', '鹰眼', '月光骑士', '女浩克', '秘密入侵',
     '女巫阿加莎', '惊奇少女', '回声', '假如…', '漫威丧尸', '奇迹人', '幻视任务',
-    '你的好邻居蜘蛛侠', '神盾局特工', '特工卡特', '杰西卡·琼斯', '卢克·凯奇', '铁拳', '捍卫者联盟'
+    '你的好邻居蜘蛛侠', '神盾局特工', '特工卡特', '杰西卡·琼斯', '卢克·凯奇', '铁拳', '捍卫者联盟',
+    '异人族', '大群', '天赋异禀', '离家童盟', '斗篷与匕首', '地狱风暴',
+    '暗夜狼人', '我是格鲁特',
   ],
   dc: [
     '蝙蝠侠', '黑暗骑士', '黑暗骑士崛起', '侠影之谜', '蝙蝠侠归来', '新蝙蝠侠',
