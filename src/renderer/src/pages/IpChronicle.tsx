@@ -16,6 +16,8 @@ export interface ChronEntry {
   universe: IpUniverse
   /** 现实上映年份（优先规则表，缺了回退 vod.year） */
   year: number
+  /** 现实上映/首播日期 YYYY-MM-DD；有则优先于年份参与排序 */
+  date?: string
   line: number
   series: string
   no: number
@@ -64,6 +66,7 @@ export function buildChronEntries(items: Vod[]): ChronEntry[] {
       isTv: kind === 'tv',
       universe,
       year,
+      date: ip.date,
       line,
       series: ip.series,
       no
@@ -75,10 +78,16 @@ export function buildChronEntries(items: Vod[]): ChronEntry[] {
   return [...map.values()]
 }
 
-/** 时间倒序：左边最新，右边更早 */
+/** 精确到日的排序键；没有日期时退回年份 */
+function releaseKey(e: ChronEntry): number {
+  if (e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date)) return Number(e.date.replace(/-/g, ''))
+  return (e.year || 0) * 10000
+}
+
+/** 时间倒序：左边最新，右边更早；同一天再按剧情线索号兜底 */
 function byReleaseDesc(a: ChronEntry, b: ChronEntry): number {
   return (
-    (b.year || 0) - (a.year || 0) ||
+    releaseKey(b) - releaseKey(a) ||
     a.line - b.line ||
     a.no - b.no
   )
@@ -87,11 +96,12 @@ function byReleaseDesc(a: ChronEntry, b: ChronEntry): number {
 function sortLane(list: ChronEntry[], sort: ChronSort, universe: IpUniverse): ChronEntry[] {
   const out = [...list]
   // 剧情时间线只对 MCU 主宇宙有意义；倒序展示，最新剧情在最左。
-  // line 51+ 是主时间线之外的衍生剧，统一排在主时间线之后，避免跑到最前面冒充“最新”。
+  // MCU 主线占 1~55（复联5 收尾），61+ 是派生剧/动画与 Netflix 街头线，
+  // 统一排在主时间线后面，避免跑到最前面冒充“最新”。
   if (sort === 'timeline' && universe === 'mcu') {
     out.sort((a, b) => {
-      const sideA = a.line > 50 ? 1 : 0
-      const sideB = b.line > 50 ? 1 : 0
+      const sideA = a.line > 60 ? 1 : 0
+      const sideB = b.line > 60 ? 1 : 0
       if (sideA !== sideB) return sideA - sideB
       return (
         b.line - a.line ||
@@ -136,7 +146,7 @@ function ChronCard({ entry, hot }: { entry: ChronEntry; hot?: boolean }): JSX.El
       className={`ipc-card${entry.isTv ? ' is-tv' : ''}`}
       to={to}
       state={v}
-      title={`${v.name}${entry.year ? `（${entry.year}）` : ''}`}
+      title={`${v.name}${entry.date ? `（${entry.date}）` : entry.year ? `（${entry.year}）` : ''}`}
     >
       <span className="ipc-strip" aria-hidden />
       <span className="ipc-thumb">
@@ -154,7 +164,7 @@ function ChronCard({ entry, hot }: { entry: ChronEntry; hot?: boolean }): JSX.El
         <span className="ipc-card-name">{v.name}</span>
         <span className="ipc-meta">
           <span className={`ipc-kind${entry.isTv ? ' tv' : ''}`}>{entry.isTv ? '剧集' : '电影'}</span>
-          {entry.year ? <span className="ipc-year">{entry.year}</span> : null}
+          {entry.date || entry.year ? <span className="ipc-year">{entry.date || entry.year}</span> : null}
         </span>
       </span>
       {hot ? <span className="ipc-new">NEW</span> : null}
