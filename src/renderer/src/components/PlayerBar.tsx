@@ -148,9 +148,10 @@ export function rememberTitleVolume(rawTitle: string, volume: number): void {
 }
 
 /**
- * 拖动进度条时的画面预览小窗：用同一条直链另起一个静音的 video，
+ * 鼠标悬停进度条时的画面预览小窗：用同一条直链另起一个静音的 video，
  * 不画 canvas，避免跨域污染；HLS 走第二个 hls.js 实例。
- * 只有第一次真正拖动时才创建，之后隐藏保留，避免每次拖动都重新拉清单。
+ * 只有第一次真正悬停时才创建，之后隐藏保留，避免每次悬停都重新拉清单。
+ * 按住拖动时不显示预览，直接看主画面跟着跳转。
  */
 function SeekPreview(props: {
   url: string
@@ -342,7 +343,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [full, setFull] = useState(false)
   /** 进度条上鼠标压着的位置（秒），null = 没压 */
   const [hintT, setHintT] = useState<number | null>(null)
-  /** 是否正按着进度条拖动（悬停只显示时间气泡，拖动才出画面预览） */
+  /** 是否正按着进度条拖动（悬停显示画面预览，拖动时只跟随主画面） */
   const [dragging, setDragging] = useState(false)
   /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
   const [rate, setRate] = useState(1)
@@ -621,7 +622,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const volIcon: 'volHigh' | 'volLow' | 'volMute' =
     muted || vol <= 0 ? 'volMute' : vol < 0.5 ? 'volLow' : 'volHigh'
   const hintPct = hintT !== null && dur > 0 ? Math.min(100, Math.max(0, (hintT / dur) * 100)) : 0
-  const previewActive = dragging && hintT !== null && Boolean(p.previewUrl)
+  const previewActive = !dragging && hintT !== null && Boolean(p.previewUrl)
 
   /* 底栏里点一下不该顺带把视频暂停：Artplayer 的「点画面播放/暂停」「双击全屏」都绑在容器上，
      底栏一旦挂进容器，事件就会冒上去，这里统一掐掉。 */
@@ -669,7 +670,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           <div className="pb-played" style={{ width: `${ratio * 100}%` }} />
         </div>
         <span className="pb-knob" style={{ left: `${ratio * 100}%` }} />
-        {hintT !== null && !previewActive ? (
+        {hintT !== null && !dragging && !p.previewUrl ? (
           <span className="pb-bubble" style={{ left: `${hintPct}%` }}>
             {fmtTime(hintT)}
           </span>

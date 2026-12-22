@@ -1845,7 +1845,7 @@ body.mx-dockbar .player-bar {
   pointer-events: none;
 }
 
-/* 拖动进度条时的画面预览小窗：固定在进度条上方居中，不跟鼠标左右跑 */
+/* 鼠标悬停进度条时的画面预览小窗：固定在进度条上方居中，不跟鼠标左右跑 */
 .pb-seek-preview {
   position: absolute;
   left: 50%;
