@@ -19,7 +19,8 @@ const api = {
     toggle: (id: string, enabled: boolean) => ipcRenderer.invoke(IPC.subsToggle, id, enabled),
     hide: (id: string, hidden: boolean) => ipcRenderer.invoke(IPC.subsHide, id, hidden),
     sync: (id: string) => ipcRenderer.invoke(IPC.subsSync, id),
-    syncAll: () => ipcRenderer.invoke(IPC.subsSyncAll)
+    syncAll: () => ipcRenderer.invoke(IPC.subsSyncAll),
+    openCatPaw: (id: string) => ipcRenderer.invoke(IPC.subsOpenCatPaw, id)
   },
   nas: {
     list: () => ipcRenderer.invoke(IPC.nasList),
@@ -78,6 +79,7 @@ const api = {
   crashExport: () => ipcRenderer.invoke(IPC.crashExport),
   crashClear: () => ipcRenderer.invoke(IPC.crashClear),
   search: (wd: string, streamId?: string) => ipcRenderer.invoke(IPC.search, wd, streamId),
+  suggest: (wd: string) => ipcRenderer.invoke(IPC.suggest, wd),
   onSearchChunk: (fn: (streamId: string, bundles: unknown[]) => void) => {
     const handler = (_e: unknown, streamId: string, bundles: unknown[]): void => fn(streamId, bundles)
     ipcRenderer.on(IPC.searchChunk, handler)

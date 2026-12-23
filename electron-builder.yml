@@ -43,6 +43,9 @@ extraResources:
   # 屏幕亮度助手：播放页左右上下拖动调亮度/音量时用
   - from: build/brightness
     to: brightness
+  # JS / CatPaw 片源运行时宿主：独立子进程里跑脚本和猫源服务包
+  - from: build/runtime-host.cjs
+    to: runtime-host.cjs
 
 win:
   icon: build/icon.ico

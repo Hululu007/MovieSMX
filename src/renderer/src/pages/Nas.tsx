@@ -4,6 +4,7 @@ import type { NasEntry, NasKind, NasSource, NasSourceInput } from '@shared/types
 import { Icon } from '@/components/Icon'
 
 const KINDS: { v: NasKind; label: string }[] = [
+  { v: 'openlist', label: 'OpenList / AList（登录网盘）' },
   { v: 'smb', label: 'SMB / 共享文件夹' },
   { v: 'webdav', label: 'WebDAV' },
   { v: 'emby', label: 'Emby' },
@@ -14,6 +15,7 @@ const KINDS: { v: NasKind; label: string }[] = [
 const KIND_LABEL: Record<NasKind, string> = {
   smb: 'SMB',
   webdav: 'WebDAV',
+  openlist: 'OpenList',
   emby: 'Emby',
   jellyfin: 'Jellyfin',
   plex: 'Plex'
@@ -271,12 +273,13 @@ export function Nas(): JSX.Element {
     } else if (!form.url.trim()) {
       list.push('服务地址')
     }
+    if (form.kind === 'openlist' && !form.username.trim()) list.push('OpenList 用户名')
     if (
-      (form.kind === 'plex' || form.kind === 'emby' || form.kind === 'jellyfin') &&
+      (form.kind === 'plex' || form.kind === 'emby' || form.kind === 'jellyfin' || form.kind === 'openlist') &&
       !form.hasSecret &&
       !form.password.trim()
     ) {
-      list.push(form.kind === 'plex' ? 'Plex Token' : '密码 / API Key')
+      list.push(form.kind === 'plex' ? 'Plex Token' : form.kind === 'openlist' ? 'OpenList 密码' : '密码 / API Key')
     }
     return list
   }
@@ -362,8 +365,9 @@ export function Nas(): JSX.Element {
   const hostInvalid = form.kind === 'smb' && (!smbHost || hostStatus === 'fail')
   const shareInvalid = form.kind === 'smb' && !form.share.trim()
   const urlInvalid = form.kind !== 'smb' && !form.url.trim()
+  const usernameInvalid = form.kind === 'openlist' && !form.username.trim()
   const secretNeeded =
-    (form.kind === 'plex' || form.kind === 'emby' || form.kind === 'jellyfin') && !form.hasSecret
+    (form.kind === 'plex' || form.kind === 'emby' || form.kind === 'jellyfin' || form.kind === 'openlist') && !form.hasSecret
   const secretInvalid = secretNeeded && !form.password.trim()
 
   return (
@@ -371,7 +375,7 @@ export function Nas(): JSX.Element {
       <div className="page-head">
         <div>
           <h1 className="page-title">NAS 片库</h1>
-          <p className="page-sub">接入 SMB / WebDAV / Emby / Jellyfin / Plex，局域网里的片直接在这儿播</p>
+          <p className="page-sub">接入 SMB / WebDAV / Emby / Jellyfin / Plex；也可以用 OpenList 登录阿里云盘、百度网盘、115、夸克等网盘后直接播</p>
         </div>
         <div className="head-actions">
           <button type="button" className="btn btn-primary" onClick={startAdd}>
@@ -448,7 +452,7 @@ export function Nas(): JSX.Element {
           {formOpen ? (
             <div className="panel nas-form">
               <div className="section-head">
-                <h3 className="section-title">{form.id ? '编辑连接' : '添加 NAS 连接'}</h3>
+                <h3 className="section-title">{form.id ? '编辑连接' : '添加片库 / 网盘连接'}</h3>
                 <button type="button" className="btn btn-sm" onClick={() => {
                   checkSeq.current++
                   setHostState({ status: 'idle' })
@@ -587,32 +591,65 @@ export function Nas(): JSX.Element {
                       placeholder={
                         form.kind === 'webdav'
                           ? 'http://192.168.1.10:5005'
-                          : form.kind === 'plex'
-                            ? 'http://192.168.1.10:32400'
-                            : 'http://192.168.1.10:8096'
+                          : form.kind === 'openlist'
+                            ? 'http://127.0.0.1:5244'
+                            : form.kind === 'plex'
+                              ? 'http://192.168.1.10:32400'
+                              : 'http://192.168.1.10:8096'
                       }
                       onChange={(e) => patchForm({ url: e.target.value })}
                     />
+                    {form.kind === 'openlist' ? (
+                      <span className="field-hint">填 OpenList / AList 后台首页地址即可，不用带 /dav</span>
+                    ) : null}
                   </label>
                 </div>
               )}
 
+              {form.kind === 'openlist' ? (
+                <div className="nas-openlist-tip">
+                  先在 OpenList 后台的「存储」里登录并挂载阿里云盘、百度网盘、115、夸克等网盘，这里填 OpenList 后台的账号密码；
+                  并到「用户 → 权限」打开「WebDAV 读取」。如果个别网盘点播放没画面，把该存储的「WebDAV 策略」改成「本机代理」即可。
+                  {form.url.trim() ? (
+                    <>
+                      {' '}
+                      <button type="button" className="link-btn" onClick={() => void window.api.openExternal(form.url.trim())}>
+                        打开 OpenList 后台
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div className="form-row">
                 {form.kind !== 'plex' ? (
-                  <label className="field">
+                  <label className={`field${usernameInvalid ? ' is-invalid field-required' : ''}`}>
                     <span className="field-label">
-                      {form.kind === 'emby' || form.kind === 'jellyfin' ? '用户名（用 API Key 可留空）' : '用户名'}
+                      {form.kind === 'openlist'
+                        ? 'OpenList 用户名'
+                        : form.kind === 'emby' || form.kind === 'jellyfin'
+                          ? '用户名（用 API Key 可留空）'
+                          : '用户名'}
+                      {form.kind === 'openlist' ? <span className="req-tag">必填</span> : null}
                     </span>
-                    <input autoComplete="off" spellCheck={false} value={form.username} placeholder="可选" onChange={(e) => patchForm({ username: e.target.value })} />
+                    <input
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={form.username}
+                      placeholder={form.kind === 'openlist' ? 'admin' : '可选'}
+                      onChange={(e) => patchForm({ username: e.target.value })}
+                    />
                   </label>
                 ) : null}
                 <label className={`field grow${secretInvalid ? ' is-invalid field-required' : ''}`}>
                   <span className="field-label">
                     {form.kind === 'plex'
                       ? 'Plex Token'
-                      : form.kind === 'emby' || form.kind === 'jellyfin'
-                        ? '密码 / API Key'
-                        : '密码'}
+                      : form.kind === 'openlist'
+                        ? 'OpenList 密码'
+                        : form.kind === 'emby' || form.kind === 'jellyfin'
+                          ? '密码 / API Key'
+                          : '密码'}
                     {secretNeeded ? <span className="req-tag">必填</span> : null}
                   </span>
                   <input
@@ -620,7 +657,13 @@ export function Nas(): JSX.Element {
                     autoComplete="new-password"
                     spellCheck={false}
                     value={form.password}
-                    placeholder={form.hasSecret ? '留空沿用已保存的密码 / Token' : '输入密码或 Token'}
+                    placeholder={
+                      form.hasSecret
+                        ? '留空沿用已保存的密码 / Token'
+                        : form.kind === 'openlist'
+                          ? '输入 OpenList 后台密码'
+                          : '输入密码或 Token'
+                    }
                     onChange={(e) => patchForm({ password: e.target.value })}
                   />
                 </label>
@@ -698,7 +741,7 @@ export function Nas(): JSX.Element {
           ) : !formOpen ? (
             <div className="empty nas-welcome">
               <Icon name="layers" size={28} />
-              <p>{sources.length ? '先在左边选一个 NAS 连接，或者点右上角添加新的连接。' : '还没有 NAS 连接，点右上角「添加连接」把 NAS 接进来。'}</p>
+              <p>{sources.length ? '先在左边选一个 NAS / 网盘连接，或者点右上角添加新的连接。' : '还没有片库连接，点右上角「添加连接」把 NAS 或网盘接进来。'}</p>
             </div>
           ) : null}
         </section>

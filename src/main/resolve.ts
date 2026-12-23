@@ -42,6 +42,24 @@ function extractFromHtml(html: string): string | null {
  */
 export async function resolvePlayUrl(raw: string, referer?: string): Promise<ResolveResult> {
   if (!raw) return { ok: false, error: '播放地址为空' }
+  // 脚本 / 猫源源：选集里存的是线路 flag + 集 id，调运行时换成真实地址
+  if (raw.startsWith('mxplay://')) {
+    try {
+      const u = new URL(raw)
+      const site = u.searchParams.get('site') || ''
+      const flag = u.searchParams.get('flag') || ''
+      const id = u.searchParams.get('id') || ''
+      if (!site || !id) return { ok: false, error: '片源播放参数不完整' }
+      const { resolveRuntimePlay } = await import('./service')
+      const url = await resolveRuntimePlay(site, flag, id)
+      if (!url) return { ok: false, error: '片源没有返回播放地址' }
+      if (isDirectMedia(url)) return { ok: true, url, direct: true }
+      // 有些蜘蛛返回的是解析页地址，再走一次页面抓直链
+      return await resolvePlayUrl(url, referer)
+    } catch (err) {
+      return { ok: false, error: (err as Error).message || '片源解析失败' }
+    }
+  }
   if (isDirectMedia(raw)) return { ok: true, url: raw, direct: true }
   // B站适配源：选集里存的是 B站播放页地址，走 B站 playurl 接口换成 mp4 直链
   if (/bilibili\.com\/video\/BV[0-9A-Za-z]+/i.test(raw)) {

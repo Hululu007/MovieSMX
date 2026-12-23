@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { BG_THEMES, THEMES, bgThemeFor, isHexColor, legacyBgFor, themeFor } from '@/lib/themes'
+import { useRef, useState } from 'react'
+import { BG_THEMES, THEMES, hexToRgb, isHexColor } from '@/lib/themes'
 import { updateSettings, useStore } from '@/store'
 import { Icon } from '@/components/Icon'
 import bgStars from '@/assets/bg-stars.jpg'
@@ -32,16 +32,155 @@ function clampNum(raw: unknown, fallback: number, min: number, max: number): num
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
 }
 
+const BG_BASE = BG_THEMES[0]
+const ACCENT_BASE = THEMES[0]
+const MAX_CUSTOM_SWATCHES = 5
+
+function cleanSwatches(raw: unknown, base: string): string[] {
+  if (!Array.isArray(raw)) return []
+  const baseLower = base.toLowerCase()
+  const out: string[] = []
+  for (const item of raw) {
+    const c = typeof item === 'string' ? item.trim().toLowerCase() : ''
+    if (!isHexColor(c) || c === baseLower || out.includes(c)) continue
+    out.push(c)
+    if (out.length >= MAX_CUSTOM_SWATCHES) break
+  }
+  return out
+}
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const [r0, g0, b0] = hexToRgb(hex)
+  const r = r0 / 255
+  const g = g0 / 255
+  const b = b0 / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  let h = 0
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    h *= 60
+    if (h < 0) h += 360
+  }
+  return { h, s: max === 0 ? 0 : d / max, v: max }
+}
+
+function hsvToHex(h: number, s: number, v: number): string {
+  const c = v * s
+  const x = c * (1 - Math.abs(((h % 360) / 60) % 2 - 1))
+  const m = v - c
+  let r = 0
+  let g = 0
+  let b = 0
+  if (h < 60) [r, g, b] = [c, x, 0]
+  else if (h < 120) [r, g, b] = [x, c, 0]
+  else if (h < 180) [r, g, b] = [0, c, x]
+  else if (h < 240) [r, g, b] = [0, x, c]
+  else if (h < 300) [r, g, b] = [x, 0, c]
+  else [r, g, b] = [c, 0, x]
+  const to = (n: number): string =>
+    Math.max(0, Math.min(255, Math.round((n + m) * 255)))
+      .toString(16)
+      .padStart(2, '0')
+  return `#${to(r)}${to(g)}${to(b)}`
+}
+
+function ColorAddPanel({
+  title,
+  initial,
+  onCancel,
+  onConfirm
+}: {
+  title: string
+  initial: string
+  onCancel: () => void
+  onConfirm: (color: string) => void
+}): JSX.Element {
+  const start = isHexColor(initial) ? initial : '#3b82f6'
+  const [hsv, setHsv] = useState(() => hexToHsv(start))
+  const areaRef = useRef<HTMLDivElement>(null)
+  const color = hsvToHex(hsv.h, hsv.s, hsv.v)
+
+  const pickAt = (clientX: number, clientY: number): void => {
+    const el = areaRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const s = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)))
+    const v = Math.max(0, Math.min(1, 1 - (clientY - r.top) / Math.max(1, r.height)))
+    setHsv((prev) => ({ ...prev, s, v }))
+  }
+
+  return (
+    <div className="look-cp" role="group" aria-label={title}>
+      <div className="look-cp-head">
+        <span>{title}</span>
+        <button type="button" className="look-cp-x" aria-label="取消" title="取消" onClick={onCancel}>
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      <div className="look-cp-body">
+        <div
+          ref={areaRef}
+          className="look-cp-area"
+          style={{
+            background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.h} 100% 50%))`
+          }}
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.currentTarget.setPointerCapture(e.pointerId)
+            pickAt(e.clientX, e.clientY)
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+            pickAt(e.clientX, e.clientY)
+          }}
+        >
+          <span
+            className="look-cp-dot"
+            style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: color }}
+          />
+        </div>
+        <div className="look-cp-readout">
+          <span className="look-cp-preview" style={{ background: color }} />
+          <span className="look-cp-hex">{color.toUpperCase()}</span>
+        </div>
+      </div>
+      <input
+        type="range"
+        className="look-cp-hue"
+        aria-label="色相"
+        min={0}
+        max={360}
+        step={1}
+        value={Math.round(hsv.h)}
+        onChange={(e) => setHsv((prev) => ({ ...prev, h: Number(e.target.value) }))}
+      />
+      <div className="look-cp-foot">
+        <button type="button" className="btn btn-sm" onClick={onCancel}>
+          取消
+        </button>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => onConfirm(color)}>
+          确定
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** 个性化：背景色 + 主题色 / 内置底图 / 显示强度与全局亮度、对比度 */
 export function LookPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
-  const accent = settings.accent || '#3b82f6'
-  const theme = themeFor(accent)
-  const bgColor = settings.bgColor || legacyBgFor(accent)
-  const bgTheme = bgThemeFor(bgColor)
-  const bgActive = BG_THEMES.some((t) => t.color.toLowerCase() === bgColor.toLowerCase())
-  const accentActive = THEMES.some((t) => t.v.toLowerCase() === theme.v.toLowerCase())
+  const accent = isHexColor(settings.accent || '') ? (settings.accent || '').toLowerCase() : ACCENT_BASE.v
+  const bgColor = isHexColor(settings.bgColor || '') ? (settings.bgColor || '').toLowerCase() : BG_BASE.color
+  const bgSwatches = cleanSwatches(settings.bgSwatches, BG_BASE.color)
+  const accentSwatches = cleanSwatches(settings.accentSwatches, ACCENT_BASE.v)
+  const bgActive = bgColor === BG_BASE.color.toLowerCase()
+  const accentActive = accent === ACCENT_BASE.v.toLowerCase()
   const [picking, setPicking] = useState(false)
+  const [adding, setAdding] = useState<'bg' | 'accent' | null>(null)
   const blur = clampNum(settings.bgBlur, 7, 0, 30)
   const strength = clampNum(settings.bgStrength, 100, 0, 100)
   const brightness = clampNum(settings.bgBrightness, 26, 0, 100)
@@ -62,6 +201,49 @@ export function LookPanel(): JSX.Element {
     }
   }
 
+  const confirmAdd = (color: string): void => {
+    const c = color.toLowerCase()
+    if (adding === 'bg') {
+      if (c === BG_BASE.color.toLowerCase()) {
+        void updateSettings({ bgColor: BG_BASE.color })
+      } else {
+        const next = bgSwatches.includes(c) ? bgSwatches : [...bgSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
+        void updateSettings({ bgColor: c, bgSwatches: next })
+      }
+    } else if (adding === 'accent') {
+      if (c === ACCENT_BASE.v.toLowerCase()) {
+        void updateSettings({ accent: ACCENT_BASE.v })
+      } else {
+        const next = accentSwatches.includes(c) ? accentSwatches : [...accentSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
+        void updateSettings({ accent: c, accentSwatches: next })
+      }
+    }
+    setAdding(null)
+  }
+
+  const removeBgSwatch = (color: string): void => {
+    const c = color.toLowerCase()
+    const next = bgSwatches.filter((x) => x !== c)
+    if (bgColor === c) void updateSettings({ bgColor: BG_BASE.color, bgSwatches: next })
+    else void updateSettings({ bgSwatches: next })
+  }
+
+  const removeAccentSwatch = (color: string): void => {
+    const c = color.toLowerCase()
+    const next = accentSwatches.filter((x) => x !== c)
+    if (accent === c) void updateSettings({ accent: ACCENT_BASE.v, accentSwatches: next })
+    else void updateSettings({ accentSwatches: next })
+  }
+
+  const pickerInitial =
+    adding === 'bg'
+      ? bgColor !== BG_BASE.color.toLowerCase()
+        ? bgColor
+        : '#1e3a8a'
+      : accent !== ACCENT_BASE.v.toLowerCase()
+        ? accent
+        : '#8b5cf6'
+
   return (
     <div className="panel look-panel">
       <div className="look-section">
@@ -69,66 +251,120 @@ export function LookPanel(): JSX.Element {
           <div className="look-color-group">
             <span className="kv-key">背景色</span>
             <div className="theme-row look-color-dots">
-              {BG_THEMES.map((t) => (
-                <button
-                  key={t.name}
-                  type="button"
-                  title={`${t.name}背景`}
-                  aria-label={`背景色 ${t.name}`}
-                  aria-pressed={bgActive && bgColor.toLowerCase() === t.color.toLowerCase()}
-                  className={`theme-dot theme-dot-solid${bgActive && bgColor.toLowerCase() === t.color.toLowerCase() ? ' on' : ''}`}
-                  style={{ background: t.color }}
-                  onClick={() => updateSettings({ bgColor: t.color })}
-                />
-              ))}
-            </div>
-            <label
-              className="theme-pick-wrap look-color-pick"
-              title={`自定义背景色（当前 ${bgTheme.color.toUpperCase()}）`}
-            >
-              <input
-                type="color"
-                aria-label="自定义背景色"
-                value={isHexColor(bgColor) ? bgColor : '#0a1122'}
-                onChange={(e) => updateSettings({ bgColor: e.target.value.toLowerCase() })}
+              <button
+                type="button"
+                title={`${BG_BASE.name}背景（默认）`}
+                aria-label={`背景色 ${BG_BASE.name}`}
+                aria-pressed={bgActive}
+                className={`theme-dot theme-dot-solid${bgActive ? ' on' : ''}`}
+                style={{ background: BG_BASE.color }}
+                onClick={() => updateSettings({ bgColor: BG_BASE.color })}
               />
-              <span className={`theme-pick-swatch mosaic${!bgActive ? ' on' : ''}`} aria-hidden />
-            </label>
+              {bgSwatches.map((c) => (
+                <div className="theme-dot-wrap" key={c}>
+                  <button
+                    type="button"
+                    title={`背景色 ${c.toUpperCase()}（右键删除）`}
+                    aria-label={`背景色 ${c}`}
+                    aria-pressed={bgColor === c}
+                    className={`theme-dot theme-dot-solid${bgColor === c ? ' on' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => updateSettings({ bgColor: c })}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      removeBgSwatch(c)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="theme-dot-del"
+                    title="删除这个颜色"
+                    aria-label={`删除背景色 ${c}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      removeBgSwatch(c)
+                    }}
+                  >
+                    −
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="theme-add"
+                disabled={bgSwatches.length >= MAX_CUSTOM_SWATCHES}
+                title={bgSwatches.length >= MAX_CUSTOM_SWATCHES ? '最多保存 5 个自定义背景色' : '添加自定义背景色'}
+                aria-label="添加自定义背景色"
+                onClick={() => setAdding((cur) => (cur === 'bg' ? null : 'bg'))}
+              >
+                <Icon name="plus" size={11} />
+              </button>
+            </div>
           </div>
 
           <div className="look-color-group">
             <span className="kv-key">主题色</span>
             <div className="theme-row look-color-dots">
-              {THEMES.map((t) => (
-                <button
-                  key={t.name}
-                  type="button"
-                  title={`${t.name}主题色`}
-                  aria-label={`主题色 ${t.name}`}
-                  aria-pressed={accentActive && theme.v.toLowerCase() === t.v.toLowerCase()}
-                  className={`theme-dot theme-dot-solid${accentActive && theme.v.toLowerCase() === t.v.toLowerCase() ? ' on' : ''}`}
-                  style={{ background: t.v }}
-                  onClick={() => updateSettings({ accent: t.v })}
-                />
+              <button
+                type="button"
+                title={`${ACCENT_BASE.name}主题色（默认）`}
+                aria-label={`主题色 ${ACCENT_BASE.name}`}
+                aria-pressed={accentActive}
+                className={`theme-dot theme-dot-solid${accentActive ? ' on' : ''}`}
+                style={{ background: ACCENT_BASE.v }}
+                onClick={() => updateSettings({ accent: ACCENT_BASE.v })}
+              />
+              {accentSwatches.map((c) => (
+                <div className="theme-dot-wrap" key={c}>
+                  <button
+                    type="button"
+                    title={`主题色 ${c.toUpperCase()}（右键删除）`}
+                    aria-label={`主题色 ${c}`}
+                    aria-pressed={accent === c}
+                    className={`theme-dot theme-dot-solid${accent === c ? ' on' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => updateSettings({ accent: c })}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      removeAccentSwatch(c)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="theme-dot-del"
+                    title="删除这个颜色"
+                    aria-label={`删除主题色 ${c}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      removeAccentSwatch(c)
+                    }}
+                  >
+                    −
+                  </button>
+                </div>
               ))}
+              <button
+                type="button"
+                className="theme-add"
+                disabled={accentSwatches.length >= MAX_CUSTOM_SWATCHES}
+                title={accentSwatches.length >= MAX_CUSTOM_SWATCHES ? '最多保存 5 个自定义主题色' : '添加自定义主题色'}
+                aria-label="添加自定义主题色"
+                onClick={() => setAdding((cur) => (cur === 'accent' ? null : 'accent'))}
+              >
+                <Icon name="plus" size={11} />
+              </button>
             </div>
-            <label
-              className="theme-pick-wrap look-color-pick"
-              title={`自定义主题色（当前 ${theme.v.toUpperCase()}）`}
-            >
-              <input
-                type="color"
-                aria-label="自定义主题色"
-                value={isHexColor(theme.v) ? theme.v : '#3b82f6'}
-                onChange={(e) => updateSettings({ accent: e.target.value.toLowerCase() })}
-              />
-              <span
-                className={`theme-pick-swatch${accentActive ? '' : ' on'}`}
-                style={{ background: theme.v }}
-              />
-            </label>
           </div>
         </div>
+        {adding ? (
+          <ColorAddPanel
+            key={adding}
+            title={adding === 'bg' ? '添加背景色' : '添加主题色'}
+            initial={pickerInitial}
+            onCancel={() => setAdding(null)}
+            onConfirm={confirmAdd}
+          />
+        ) : null}
       </div>
 
       <div className="look-section">

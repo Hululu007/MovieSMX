@@ -8,8 +8,10 @@ export interface Site {
   /** 接口地址，例：https://xx.com/api.php/provide/vod/ */
   api: string
   enabled: boolean
-  /** 站点类型：不填或 cms = 苹果 CMS JSON 接口；bili = B站公开接口适配（戏曲） */
-  kind?: 'cms' | 'bili'
+  /** 站点类型：不填或 cms = 苹果 CMS JSON 接口；bili = B站适配；m3u = 点播 M3U；catvod/drpy/xbpq = JS 脚本源；catpaw = 猫源服务包 */
+  kind?: 'cms' | 'bili' | 'm3u' | 'catvod' | 'drpy' | 'xbpq' | 'catpaw'
+  /** 第三方站点扩展参数（TVBox 的 ext 原样存成 JSON 字符串） */
+  ext?: string
   /** 上次同步时间 */
   syncedAt?: number
 }
@@ -27,6 +29,8 @@ export interface Subscription {
   live: { name: string; url: string }[]
   syncedAt?: number
   error?: string
+  /** 订阅来源类型：config / single / m3u / catpaw / js */
+  sourceType?: string
 }
 
 /** 站点返回的一条影片 */
@@ -494,6 +498,10 @@ export interface AppSettings {
   accent: string
   /** 背景色（纯色底色，独立于主题色；旧存档没有时按 accent 兼容推导） */
   bgColor?: string
+  /** 用户自定义保存的背景色球（按添加顺序，最多 5 个） */
+  bgSwatches?: string[]
+  /** 用户自定义保存的主题色球（按添加顺序，最多 5 个） */
+  accentSwatches?: string[]
   /** 首页每个分区取多少条 */
   homeLimit: number
   /** 播放完自动下一集 */
@@ -932,7 +940,7 @@ export interface FfState {
 
 /* --------------------------------------------------------------- D5 NAS 片库 */
 
-export type NasKind = 'smb' | 'webdav' | 'emby' | 'jellyfin' | 'plex'
+export type NasKind = 'smb' | 'webdav' | 'openlist' | 'emby' | 'jellyfin' | 'plex'
 
 export interface NasSource {
   id: string
@@ -1183,6 +1191,7 @@ export const IPC = {
   subsToggle: 'subs:toggle',
   subsSync: 'subs:sync',
   subsSyncAll: 'subs:sync-all',
+  subsOpenCatPaw: 'subs:open-catpaw',
   home: 'home:load',
   homeCached: 'home:cached',
   categoryFeed: 'cat:feed',
@@ -1214,6 +1223,7 @@ export const IPC = {
   dlDisk: 'dl:disk',
   search: 'search:query',
   searchChunk: 'search:chunk',
+  suggest: 'search:suggest',
   detail: 'detail:get',
   play: 'play:payload',
   others: 'play:others',

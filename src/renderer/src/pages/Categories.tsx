@@ -19,6 +19,8 @@ import { VodCard } from '@/components/VodCard'
 import { TodayHero } from '@/components/TodayHero'
 import { HomeShowcase } from '@/components/HomeShowcase'
 import { Icon } from '@/components/Icon'
+import { McuTimelineDialog, MCU_TIMELINE_SOURCE_URL } from '@/components/McuTimelineDialog'
+import { DcTimelineDialog, DC_TIMELINE_SOURCE_URL } from '@/components/DcTimelineDialog'
 import { primeRatings, refreshDoubanWatched, toast, useStore } from '@/store'
 import { metaKeyOf } from '@/lib/rating'
 import { imgUrl } from '@/lib/img'
@@ -297,6 +299,26 @@ export function Categories(): JSX.Element {
   const filterCat = isFilterCat(cat) ? cat : null
   const [filter, setFilter] = useState<CatFilter>(() => ({ ...EMPTY_CAT_FILTER }))
   const [filterOpen, setFilterOpen] = useState(false)
+  const [ipMenu, setIpMenu] = useState<{ x: number; y: number; kind: 'marvel' | 'dc' } | null>(null)
+  const [mcuTlOpen, setMcuTlOpen] = useState(false)
+  const [dcTlOpen, setDcTlOpen] = useState(false)
+  useEffect(() => {
+    if (!ipMenu) return
+    const close = (): void => setIpMenu(null)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [ipMenu])
   const filterRef = useRef<CatFilter>({ ...EMPTY_CAT_FILTER })
   const filterWrapRef = useRef<HTMLDivElement>(null)
   const filterCount = filterCat ? catFilterCount(filter) : 0
@@ -787,6 +809,16 @@ export function Categories(): JSX.Element {
                   aria-label={title}
                   className={`chip-ip is-${c.key}${active ? ' active' : ''}`}
                   onClick={() => clickChip(c.key)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    const w = 236
+                    const h = 104
+                    setIpMenu({
+                      x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
+                      y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
+                      kind: c.key as 'marvel' | 'dc'
+                    })
+                  }}
                 >
                   {c.key === 'marvel' ? (
                     <img className="chip-ip-mark" src={marvelLogo} alt="" />
@@ -812,7 +844,7 @@ export function Categories(): JSX.Element {
             )
           })}
         </div>
-        <div className={`cat-tools${cat === 'picks' ? ' picks-tools' : ''}`}>
+        <div className={`cat-tools${cat === 'picks' ? ' picks-tools' : ''}${isIp(cat) ? ' ip-cat-tools' : ''}`}>
           {cat === 'picks' ? (
             <>
               {mix.length ? <span className="cat-count">{mix.length} 部</span> : null}
@@ -827,7 +859,9 @@ export function Categories(): JSX.Element {
                 {mixLoading ? (mix.length ? '换一批中…' : '正在加载…') : '换一批'}
               </button>
             </>
-          ) : isIp(cat) ? null : (
+          ) : isIp(cat) ? (
+            <div id="ip-catbar-slot" className="ip-catbar-slot" />
+          ) : (
             <>
               {items.length ? (
                 <span className="cat-count">
@@ -958,7 +992,7 @@ export function Categories(): JSX.Element {
         <div className="ip-panes">
           {(['marvel', 'dc'] as const).map((k) => (
             <div key={k} className={`ip-pane${cat === k ? '' : ' off'}`} aria-hidden={cat !== k}>
-              <IpCategory owner={k} />
+              <IpCategory owner={k} active={cat === k} barReady={!!barHost} />
             </div>
           ))}
         </div>
@@ -1093,6 +1127,76 @@ export function Categories(): JSX.Element {
           <div ref={sentinel} style={{ height: 1 }} />
         </>
       )}
+
+      {ipMenu
+        ? createPortal(
+            <div
+              className="ctx-menu ip-ctx-menu"
+              style={{ left: ipMenu.x, top: ipMenu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <div className="ip-ctx-title">
+                {ipMenu.kind === 'marvel' ? '漫威宇宙 · Marvel' : 'DC 宇宙 · DC'}
+              </div>
+              {ipMenu.kind === 'marvel' ? (
+                <>
+                  <button
+                    type="button"
+                    className="ctx-item ip-ctx-item"
+                    onClick={() => {
+                      setIpMenu(null)
+                      setMcuTlOpen(true)
+                    }}
+                  >
+                    <Icon name="globe" size={13} />
+                    官方时间线（中英对照）
+                  </button>
+                  <button
+                    type="button"
+                    className="ctx-item ip-ctx-item"
+                    onClick={() => {
+                      setIpMenu(null)
+                      void window.api.openExternal(MCU_TIMELINE_SOURCE_URL)
+                    }}
+                  >
+                    <Icon name="link" size={13} />
+                    打开官方原网页
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="ctx-item ip-ctx-item"
+                    onClick={() => {
+                      setIpMenu(null)
+                      setDcTlOpen(true)
+                    }}
+                  >
+                    <Icon name="globe" size={13} />
+                    DCU 时间线（粉丝整理版）
+                  </button>
+                  <button
+                    type="button"
+                    className="ctx-item ip-ctx-item"
+                    onClick={() => {
+                      setIpMenu(null)
+                      void window.api.openExternal(DC_TIMELINE_SOURCE_URL)
+                    }}
+                  >
+                    <Icon name="link" size={13} />
+                    查看来源报道
+                  </button>
+                </>
+              )}
+            </div>,
+            document.body
+          )
+        : null}
+
+      <McuTimelineDialog open={mcuTlOpen} onClose={() => setMcuTlOpen(false)} />
+      <DcTimelineDialog open={dcTlOpen} onClose={() => setDcTlOpen(false)} />
     </div>
   )
 }

@@ -17,10 +17,12 @@ import { openSecret, sealSecret } from './secrets'
 import { isVideoFile, mediaUrlOf } from './local'
 
 /**
- * D5 NAS 接入：SMB / WebDAV / Emby / Jellyfin / Plex。
+ * D5 NAS 接入：SMB / WebDAV / OpenList(AList) / Emby / Jellyfin / Plex。
  * - 连接配置存在 data/nas.json，密码/Token 用系统密钥环加密
  * - SMB 走 Windows 的 UNC 路径（net use 认证，本地文件协议直接播放）
- * - 其余四种走各自的 HTTP API，播放统一经 mxnas:// 代理（带认证头、支持 Range）
+ * - OpenList / AList 直接复用它的 WebDAV 接口（/dav/，账号密码与网页端一致），
+ *   网盘本身的挂载和登录都在 OpenList 后台完成，播放同样经 mxnas:// 代理
+ * - 其余几种走各自的 HTTP API，播放统一经 mxnas:// 代理（带认证头、支持 Range）
  */
 
 interface NasStored extends NasSource {
@@ -62,6 +64,9 @@ export function saveNas(input: NasSourceInput): NasSource {
     if (!share && rest) share = rest
   }
   const isSmb = kind === 'smb'
+  const rawUrl = isSmb ? '' : normalizeHttpUrl(input.url ?? old?.url ?? '')
+  const storedUrl = kind === 'openlist' && rawUrl ? openlistBaseFromUrl(rawUrl) : rawUrl
+  const username = (input.username ?? '').trim() || undefined
   const next: NasStored = {
     id,
     kind,
@@ -69,8 +74,8 @@ export function saveNas(input: NasSourceInput): NasSource {
     host: isSmb && host ? host : undefined,
     share: isSmb && share ? share : undefined,
     path: (input.path ?? '').trim() || undefined,
-    url: isSmb ? undefined : normalizeHttpUrl(input.url ?? old?.url ?? ''),
-    username: (input.username ?? '').trim() || undefined,
+    url: isSmb ? undefined : storedUrl,
+    username,
     hasSecret: false,
     secret: secretPlain ? sealSecret(secretPlain) : old?.secret,
     connected: old?.connected,
@@ -78,6 +83,10 @@ export function saveNas(input: NasSourceInput): NasSource {
     updatedAt: Date.now()
   }
   if (!next.url && kind !== 'smb') throw new Error('请填写服务地址')
+  if (kind === 'openlist') {
+    if (!next.username) throw new Error('请填写 OpenList 用户名')
+    if (!next.secret) throw new Error('请填写 OpenList 密码')
+  }
   if (kind === 'smb' && (!next.host || !next.share)) throw new Error('SMB 需要填写主机和共享文件夹名（不会填可以点「读取共享」）')
   store.update((list) => {
     const hit = list.some((s) => s.id === id)
@@ -93,10 +102,11 @@ export function removeNas(id: string): NasSource[] {
 
 function defaultName(input: NasSourceInput): string {
   if (input.kind === 'smb') return `SMB · ${input.host ?? ''}${input.share ? '\\' + input.share : ''}`
+  const label = input.kind === 'openlist' ? 'OpenList' : input.kind.toUpperCase()
   try {
-    return `${input.kind.toUpperCase()} · ${new URL(normalizeHttpUrl(input.url ?? '')).host}`
+    return `${label} · ${new URL(normalizeHttpUrl(input.url ?? '')).host}`
   } catch {
-    return input.kind.toUpperCase()
+    return label
   }
 }
 
@@ -105,6 +115,18 @@ function normalizeHttpUrl(raw: string): string {
   if (!u) return ''
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u
   return u.replace(/\/+$/, '')
+}
+
+/** OpenList / AList 后台地址：用户粘贴带 /dav 或 /dav/ 的地址时自动去掉 */
+function openlistBaseFromUrl(raw: string): string {
+  return normalizeHttpUrl(raw).replace(/\/dav\/?$/i, '')
+}
+
+/** OpenList / AList 的 WebDAV 根地址，账号密码和它的网页后台一致 */
+function webdavBaseOf(s: NasStored): string {
+  const base = normalizeHttpUrl(s.url ?? '')
+  if (!base) return ''
+  return s.kind === 'openlist' ? `${openlistBaseFromUrl(base)}/dav/` : base
 }
 
 /* ------------------------------------------------------------------ SMB */
@@ -335,20 +357,39 @@ function tagText(xml: string, tag: string): string {
 }
 
 async function webdavBrowse(s: NasStored, id: string): Promise<NasBrowseResult> {
-  const base = normalizeHttpUrl(s.url ?? '')
-  if (!base) return { ok: false, entries: [], error: 'WebDAV 地址为空' }
+  const base = webdavBaseOf(s)
+  const label = s.kind === 'openlist' ? 'OpenList' : 'WebDAV'
+  if (!base) return { ok: false, entries: [], error: `${label} 地址为空` }
   const folderUrl = id || base
-  const res = await fetchWithTimeout(folderUrl, {
-    method: 'PROPFIND',
-    headers: {
-      ...basicAuth(s),
-      depth: '1',
-      'content-type': 'application/xml; charset=utf-8'
-    },
-    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>'
-  })
+  let res: Response
+  try {
+    res = await fetchWithTimeout(folderUrl, {
+      method: 'PROPFIND',
+      headers: {
+        ...basicAuth(s),
+        depth: '1',
+        'content-type': 'application/xml; charset=utf-8'
+      },
+      body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>'
+    })
+  } catch (e) {
+    const msg = (e as Error)?.name === 'AbortError' ? '连接超时' : (e as Error)?.message || '网络不通'
+    return { ok: false, entries: [], error: `${label} 连接失败：${msg}` }
+  }
   if (!res.ok && res.status !== 207) {
-    return { ok: false, entries: [], error: `WebDAV 返回 HTTP ${res.status}` }
+    if (s.kind === 'openlist') {
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          entries: [],
+          error: `OpenList 登录失败（HTTP ${res.status}）：账号或密码不对，或该账号没开「WebDAV 读取」权限`
+        }
+      }
+      if (res.status === 404) {
+        return { ok: false, entries: [], error: 'OpenList 地址不对（HTTP 404）：填后台首页地址即可，例如 http://127.0.0.1:5244' }
+      }
+    }
+    return { ok: false, entries: [], error: `${label} 返回 HTTP ${res.status}` }
   }
   const xml = await res.text()
   const blocks = xml.match(/<[^>]*response[^>]*>[\s\S]*?<\/[^>]*response>/gi) ?? []
@@ -614,8 +655,8 @@ async function searchSmb(s: NasStored, q: string): Promise<NasSearchItem[]> {
 }
 
 async function searchWebdav(s: NasStored, q: string): Promise<NasSearchItem[]> {
-  const root = normalizeHttpUrl(s.url ?? '')
-  if (!root) throw new Error('WebDAV 地址为空')
+  const root = webdavBaseOf(s)
+  if (!root) throw new Error(s.kind === 'openlist' ? 'OpenList 地址为空' : 'WebDAV 地址为空')
   const start = s.path ? `${root.replace(/\/+$/, '')}/${s.path.replace(/^\/+|\/+$/g, '')}/` : root
   const results: NasSearchItem[] = []
   const queue: { id: string; depth: number }[] = [{ id: start, depth: 0 }]
@@ -741,7 +782,9 @@ export async function searchNas(query = ''): Promise<NasSearchResult> {
   const settled = await Promise.allSettled(
     list.map(async (s) => {
       if (s.kind === 'smb') return withTimeout(searchSmb(s, q), SEARCH_DEADLINE + 3000, '搜索超时')
-      if (s.kind === 'webdav') return withTimeout(searchWebdav(s, q), SEARCH_DEADLINE + 3000, '搜索超时')
+      if (s.kind === 'webdav' || s.kind === 'openlist') {
+        return withTimeout(searchWebdav(s, q), SEARCH_DEADLINE + 3000, '搜索超时')
+      }
       if (s.kind === 'emby' || s.kind === 'jellyfin') {
         return withTimeout(searchMedia(s, q), 15000, '搜索超时')
       }
@@ -783,7 +826,7 @@ export async function browseNas(sourceId: string, id = ''): Promise<NasBrowseRes
     if (s.kind === 'smb') {
       await smbAuth(s)
       res = await withTimeout(smbBrowseOnce(s, id), 20000, '读取 NAS 目录超时（网速太慢或连接已断开）')
-    } else if (s.kind === 'webdav') {
+    } else if (s.kind === 'webdav' || s.kind === 'openlist') {
       res = await webdavBrowse(s, id)
     } else if (s.kind === 'emby' || s.kind === 'jellyfin') {
       res = await mediaBrowse(s, id)
@@ -853,7 +896,7 @@ export function installNasProtocol(): void {
       const headers: Record<string, string> = {}
       const range = req.headers.get('range')
       if (range) headers.range = range
-      if (s.kind === 'webdav') Object.assign(headers, basicAuth(s))
+      if (s.kind === 'webdav' || s.kind === 'openlist') Object.assign(headers, basicAuth(s))
       if (s.kind === 'emby' || s.kind === 'jellyfin') {
         const token = openSecret(s.secret ?? '')
         if (s.username) {

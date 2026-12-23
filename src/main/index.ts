@@ -309,6 +309,10 @@ function installBiliReferer(): void {
   )
 }
 
+// 窗口最小尺寸：再小分类栏和顶栏会挤坏、露馅
+const MIN_WIN_W = 975
+const MIN_WIN_H = 660
+
 function createWindow(): void {
   // 上次的位置和大小；屏幕拔掉/分辨率变了就退回默认，别开到屏幕外
   const saved = winState().get()
@@ -320,11 +324,11 @@ function createWindow(): void {
     saved.x < 20000 &&
     saved.y < 20000
   win = new BrowserWindow({
-    width: Math.max(640, saved.width || 1280),
-    height: Math.max(400, saved.height || 800),
+    width: Math.max(MIN_WIN_W, saved.width || 1280),
+    height: Math.max(MIN_WIN_H, saved.height || 800),
     ...(onScreen ? { x: saved.x, y: saved.y } : {}),
-    minWidth: 640,
-    minHeight: 400,
+    minWidth: MIN_WIN_W,
+    minHeight: MIN_WIN_H,
     show: false,
     frame: false,
     icon: app.isPackaged

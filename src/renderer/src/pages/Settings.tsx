@@ -535,8 +535,8 @@ const SETTINGS_SECTIONS: {
     id: 'add-sub',
     group: 'source',
     title: '添加订阅',
-    desc: '支持 TVBox 整包 JSON、苹果CMS 单接口地址，或本机上的 .json 路径',
-    keywords: 'tvbox 订阅 片源 添加 地址 路径 json'
+    desc: '支持 TVBox 整包/多仓 JSON、苹果CMS 单接口、M3U 点播、猫源 .js.md5、JS 脚本，或本机路径',
+    keywords: 'tvbox 多仓 m3u 猫源 catpaw js 订阅 片源 添加 地址 路径 json'
   },
   {
     id: 'subs',
@@ -920,7 +920,7 @@ export function Settings(): JSX.Element {
           <section className={secClass('add-sub')}>
             <div className="section-head">
               <h3 className="section-title">添加订阅</h3>
-          <span className="section-more muted">支持 TVBox 整包 JSON、苹果CMS 单接口地址，或本机上的 .json 路径</span>
+          <span className="section-more muted">支持 TVBox 整包/多仓 JSON、苹果CMS 单接口、M3U 点播、猫源 .js.md5、JS 脚本或本机路径</span>
         </div>
         <div className="panel">
           <div className="form-row">
@@ -936,7 +936,7 @@ export function Settings(): JSX.Element {
               <span className="field-label">订阅地址 / 本地路径</span>
               <input
                 value={url}
-                placeholder="https://…/tvbox.json、https://…/api.php/provide/vod 或 E:\config\api.json"
+                placeholder="https://…/tvbox.json、…/index.js.md5、…/playlist.m3u 或 E:\config\api.json"
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void submit()
@@ -988,6 +988,10 @@ export function Settings(): JSX.Element {
                   <div className="sub-name">
                     {sub.name}
                     <span className="tag">{sub.sites.length} 站点</span>
+                    {sub.sourceType === 'catpaw' ? <span className="tag">猫源</span> : null}
+                    {sub.sourceType === 'm3u' ? <span className="tag">M3U</span> : null}
+                    {sub.sourceType === 'js' ? <span className="tag">JS</span> : null}
+                    {sub.sourceType === 'catpaw' && sub.sites.length === 0 ? <span className="tag">待配置</span> : null}
                     {sub.live.length ? <span className="tag">{sub.live.length} 直播</span> : null}
                     {sub.hidden ? <span className="tag">隐私隐藏</span> : null}
                     {sub.error ? <span className="tag tag-error">有错误</span> : null}
@@ -997,6 +1001,22 @@ export function Settings(): JSX.Element {
                   </div>
                 </div>
                 <div className="sub-actions">
+                  {sub.sourceType === 'catpaw' ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="在浏览器打开猫源配置页，添加或管理猫源里的片源，保存后点「同步」即可"
+                      onClick={() => {
+                        setBusy(sub.id)
+                        void window.api.subs
+                          .openCatPaw(sub.id)
+                          .catch((e: unknown) => window.alert(`打开猫源配置页失败：${String((e as Error)?.message || e)}`))
+                          .finally(() => setBusy(''))
+                      }}
+                    >
+                      <Icon name="globe" size={13} /> 配置
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={`btn btn-sm${sub.hidden ? ' btn-primary' : ''}`}

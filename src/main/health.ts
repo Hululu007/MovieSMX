@@ -51,11 +51,17 @@ export async function checkSourceHealth(): Promise<SourceHealthReport> {
   }).slice(0, 8)
 
   const siteProbes: SiteProbe[] = await Promise.all(
-    sites.map(async (site) => {
-      const sep = site.api.includes('?') ? '&' : '?'
-      const r = await timed(`${site.api}${sep}ac=videolist&pg=1`)
-      return { id: site.id, name: site.name || site.api, ok: r.ok, ms: r.ms, error: r.error }
-    })
+    sites
+      .filter((site) => !site.kind || site.kind === 'cms' || site.kind === 'bili')
+      .map(async (site) => {
+        if (site.kind === 'bili') {
+          const t0 = Date.now()
+          return { id: site.id, name: site.name || site.api, ok: true, ms: Date.now() - t0 }
+        }
+        const sep = site.api.includes('?') ? '&' : '?'
+        const r = await timed(`${site.api}${sep}ac=videolist&pg=1`)
+        return { id: site.id, name: site.name || site.api, ok: r.ok, ms: r.ms, error: r.error }
+      })
   )
 
   const ds = danmakuState()

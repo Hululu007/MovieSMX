@@ -5,6 +5,9 @@ import type { Vod } from '@shared/types'
 import { ipUniverseOf, type IpUniverse } from '@shared/ipdb'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
+import xmenLogo from '@/assets/ip-logos/xmen.png'
+import ffLogo from '@/assets/ip-logos/ff.png'
+import sonyLogo from '@/assets/ip-logos/sony.svg'
 
 export type ChronSort = 'release' | 'timeline' | 'series'
 export type ChronKind = 'all' | 'movie' | 'tv'
@@ -40,6 +43,12 @@ export const UNIVERSE_META: Record<IpUniverse, { label: string; color: string }>
 export const UNIVERSE_ORDER: Record<'marvel' | 'dc', IpUniverse[]> = {
   marvel: ['mcu', 'marvel-side', 'xmen', 'ff', 'sony', 'marvel-classic'],
   dc: ['dceu', 'dcu', 'batman', 'dc-indie', 'dc-tv']
+}
+
+const UNIVERSE_LOGO: Partial<Record<IpUniverse, { src: string; cls: string }>> = {
+  xmen: { src: xmenLogo, cls: 'is-xmen' },
+  ff: { src: ffLogo, cls: 'is-ff' },
+  sony: { src: sonyLogo, cls: 'is-sony' }
 }
 
 function yearOfVod(v: Vod): number {
@@ -96,20 +105,16 @@ function byReleaseDesc(a: ChronEntry, b: ChronEntry): number {
 
 function sortLane(list: ChronEntry[], sort: ChronSort, universe: IpUniverse): ChronEntry[] {
   const out = [...list]
-  // 剧情时间线只对 MCU 主宇宙有意义；倒序展示，最新剧情在最左。
-  // MCU 主线占 1~55（复联5 收尾），61+ 是并入主宇宙的 Netflix 街头线、特工卡特等，
-  // 统一排在主时间线后面，避免跑到最前面冒充“最新”；多元/旧 TV 支线已拆到单独泳道。
+  // 剧情时间线只对 MCU 主宇宙有意义；按 order 倒序展示，最新剧情在最左。
+  // 所有主宇宙条目（含 Netflix 街头线和特工卡特）都按官方时间线排进同一条队列；
+  // 多元/旧 TV 支线已拆到单独泳道。
   if (sort === 'timeline' && universe === 'mcu') {
-    out.sort((a, b) => {
-      const sideA = a.line > 60 ? 1 : 0
-      const sideB = b.line > 60 ? 1 : 0
-      if (sideA !== sideB) return sideA - sideB
-      return (
+    out.sort(
+      (a, b) =>
         b.line - a.line ||
         (b.year || 0) - (a.year || 0) ||
         b.no - a.no
-      )
-    })
+    )
     return out
   }
   if (sort === 'series') {
@@ -182,6 +187,8 @@ function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
   useEffect(() => {
     const el = railRef.current
     if (!el) return
+    /** 上一帧动画写下的 scrollLeft，用来识别用户是不是自己拖了底部滑轨 */
+    let lastApplied = 0
     const stop = (): void => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
       rafRef.current = 0
@@ -191,7 +198,14 @@ function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
       const max = Math.max(0, el.scrollWidth - el.clientWidth)
       targetRef.current = Math.max(0, Math.min(max, target))
       if (rafRef.current) return
+      lastApplied = el.scrollLeft
       const step = (): void => {
+        // 动画中途用户拖了底部滑轨 / 触控板：位置被外部改掉，立刻让出控制权，不要再拉回旧目标
+        if (Math.abs(el.scrollLeft - lastApplied) > 1.5) {
+          targetRef.current = null
+          rafRef.current = 0
+          return
+        }
         const goal = targetRef.current ?? el.scrollLeft
         const diff = goal - el.scrollLeft
         if (Math.abs(diff) < 0.6) {
@@ -201,6 +215,7 @@ function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
           return
         }
         el.scrollLeft += diff * 0.22
+        lastApplied = el.scrollLeft
         rafRef.current = requestAnimationFrame(step)
       }
       rafRef.current = requestAnimationFrame(step)
@@ -220,16 +235,34 @@ function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
       smoothTo(next)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
+    // 用户一旦按下（点卡片、拖原生底部滚动条），马上终止滚轮惯性动画
+    el.addEventListener('pointerdown', stop, true)
+    el.addEventListener('touchstart', stop, { passive: true, capture: true })
+    // 右侧渐隐只在还有内容可往右滑时出现，滑到尽头就恢复原样
+    const syncEdge = (): void => {
+      const max = Math.max(0, el.scrollWidth - el.clientWidth)
+      el.dataset.overflow = max > 2 ? '1' : '0'
+      el.dataset.atStart = el.scrollLeft > 2 ? '1' : '0'
+      el.dataset.atEnd = max <= 2 || el.scrollLeft >= max - 2 ? '1' : '0'
+    }
+    syncEdge()
+    el.addEventListener('scroll', syncEdge, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncEdge) : null
+    ro?.observe(el)
+    window.addEventListener('resize', syncEdge)
     return () => {
       el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('pointerdown', stop, true)
+      el.removeEventListener('touchstart', stop, true)
+      el.removeEventListener('scroll', syncEdge)
+      window.removeEventListener('resize', syncEdge)
+      ro?.disconnect()
       stop()
     }
   }, [])
 
   return (
-    <div className="ipc-track" role="list" ref={railRef}>
-      {children}
-    </div>
+    <div className="ipc-track" role="list" ref={railRef}>{children}</div>
   )
 }
 
@@ -239,6 +272,7 @@ interface Props {
   kind: ChronKind
   sort: ChronSort
   universe: IpUniverse | 'all'
+  bigPoster?: boolean
   loading: boolean
   scanRunning: boolean
   scanDone: number
@@ -251,31 +285,13 @@ export function IpChronicle({
   kind,
   sort,
   universe,
+  bigPoster = false,
   loading,
   scanRunning,
   scanDone,
   scanTotal
 }: Props): JSX.Element {
   const label = owner === 'marvel' ? '漫威' : 'DC'
-
-  const sortInfo = useMemo(() => {
-    if (sort === 'timeline') {
-      return {
-        title: '漫威剧情时间线（倒序）',
-        desc: 'MCU 主宇宙按剧情时间线从新到旧排列，左边最新；其他宇宙按上映年份倒序。'
-      }
-    }
-    if (sort === 'series') {
-      return {
-        title: '按系列（新→旧）',
-        desc: '同系列作品聚在一起，系列内新作在左、旧作在右。'
-      }
-    }
-    return {
-      title: '上映时间（新→旧）',
-      desc: '按现实上映 / 首播年份从新到旧排列，左边是最新，右边是以前。'
-    }
-  }, [sort])
 
   const lanes = useMemo(() => {
     const order = UNIVERSE_ORDER[owner]
@@ -289,13 +305,7 @@ export function IpChronicle({
         const min = years.length ? Math.min(...years) : 0
         const max = years.length ? Math.max(...years) : 0
         const range = min ? (min === max ? `${max}` : `${max} → ${min}`) : ''
-        const desc =
-          sort === 'timeline' && u === 'mcu'
-            ? '剧情时间线倒序 · 影剧混排'
-            : sort === 'series'
-              ? '同系列聚合 · 系列内新→旧'
-              : '上映时间倒序 · 影剧混排'
-        return { u, meta: UNIVERSE_META[u], items, range, desc, newest: max }
+        return { u, meta: UNIVERSE_META[u], items, range, newest: max }
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
   }, [entries, owner, kind, sort, universe])
@@ -327,24 +337,10 @@ export function IpChronicle({
   }
 
   return (
-    <div className="ipc-body">
-      <div className="ipc-summary">
-        <div className="ipc-summary-text">
-          <strong>当前排序：{sortInfo.title}</strong>
-          <span>{sortInfo.desc}</span>
-        </div>
-        <div className="ipc-legend" aria-hidden>
-          <span>
-            <i className="m" />
-            电影
-          </span>
-          <span>
-            <i className="t" />
-            剧集
-          </span>
-        </div>
-      </div>
-      {lanes.map((lane) => (
+    <div className={`ipc-body${bigPoster ? ' is-big' : ''}`}>
+      {lanes.map((lane) => {
+        const logo = UNIVERSE_LOGO[lane.u]
+        return (
         <section
           className="ipc-lane"
           key={lane.u}
@@ -354,11 +350,22 @@ export function IpChronicle({
           <div className="ipc-lane-head">
             <span className="ipc-lane-dot" />
             <div className="ipc-lane-title">
+              {logo ? (
+                <span
+                  className={`ipc-lane-logo ${logo.cls}`}
+                  style={
+                    {
+                      WebkitMaskImage: `url(${logo.src})`,
+                      maskImage: `url(${logo.src})`
+                    } as CSSProperties
+                  }
+                  aria-hidden="true"
+                />
+              ) : null}
               <h3 className="ipc-lane-name">{lane.meta.label}</h3>
               <span className="ipc-lane-sub">
                 {lane.items.length} 部{lane.range ? ` · ${lane.range}` : ''}
               </span>
-              <span className="ipc-lane-desc">{lane.desc}</span>
             </div>
           </div>
           <ChronTrack>
@@ -373,7 +380,8 @@ export function IpChronicle({
             </div>
           </ChronTrack>
         </section>
-      ))}
+        )
+      })}
     </div>
   )
 }

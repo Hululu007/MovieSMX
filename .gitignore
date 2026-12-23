@@ -1,7 +1,7 @@
 node_modules/
 out/
 release/
-data/
+/data/
 .dev-out.log
 .dev-err.log
 *.tsbuildinfo

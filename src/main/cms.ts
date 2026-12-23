@@ -55,7 +55,7 @@ export function buildApiUrl(api: string, params: Record<string, string | number 
   return u.toString()
 }
 
-interface RawVod {
+export interface RawVod {
   vod_id?: number | string
   vod_name?: string
   vod_sub?: string
@@ -185,7 +185,7 @@ export function normalizePicUrl(raw?: string): string {
   return /^https?:\/\//i.test(out) ? out : ''
 }
 
-function toVod(raw: RawVod, siteId: string, siteName: string): Vod {
+export function toVod(raw: RawVod, siteId: string, siteName: string): Vod {
   const picSlide = normalizePicUrl(raw.vod_pic_slide)
   // 缩略图没有就退到剧照截图；两者都是横版，适合垫 Hero
   const picThumb = normalizePicUrl(raw.vod_pic_thumb) || normalizePicUrl(raw.vod_pic_screenshot)

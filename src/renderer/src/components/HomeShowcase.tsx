@@ -354,6 +354,9 @@ function MiniRail({
  * 六张榜单（近期新片 / 新剧 / 新综艺 / 豆瓣高分电影 / 剧集 / 纪录片），
  * 整卡背景图 + 横滑竖版迷你海报；右上角「全部」打开排名弹层。
  */
+type SheetView = 'poster' | 'list'
+const SHEET_VIEW_KEY = 'moviesmx.hdcview'
+
 export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Element | null {
   const navigate = useNavigate()
   const ratings = useStore((s) => s.ratings)
@@ -362,6 +365,9 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
   const [feeds, setFeeds] = useState<Partial<Record<CatKey, Vod[]>>>(() => readFeedCache()?.feeds ?? {})
   const [loading, setLoading] = useState<boolean>(() => !cacheFresh(readFeedCache()))
   const [openId, setOpenId] = useState<string>('')
+  const [sheetView, setSheetView] = useState<SheetView>(() =>
+    localStorage.getItem(SHEET_VIEW_KEY) === 'list' ? 'list' : 'poster'
+  )
   const [backdrops, setBackdrops] = useState<Record<string, { url: string; referer?: string }>>({})
   const loadedAt = useRef<number>(readFeedCache()?.at ?? 0)
   const backdropTried = useRef<Set<string>>(new Set())
@@ -553,6 +559,11 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
     if (list.length) void primeRatings(list)
   }, [openView])
 
+  const setSheetViewAndStore = (next: SheetView): void => {
+    setSheetView(next)
+    localStorage.setItem(SHEET_VIEW_KEY, next)
+  }
+
   const openDetail = (v: Vod): void => {
     navigate(detailPath(v), { state: v })
   }
@@ -617,7 +628,12 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
                 if (e.target === e.currentTarget) setOpenId('')
               }}
             >
-              <div className="hdc-sheet" role="dialog" aria-modal="true" aria-label={`${openView.def.title}榜单`}>
+              <div
+                className={`hdc-sheet${sheetView === 'poster' ? ' is-poster' : ' is-list'}`}
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${openView.def.title}榜单`}
+              >
                 <header className="hdc-sheet-head">
                   <div className="hdc-sheet-titling">
                     <h3>{openView.def.title}</h3>
@@ -625,53 +641,116 @@ export function HomeShowcase({ children }: { children?: ReactNode }): JSX.Elemen
                       {openView.def.sub} · 共 {openView.all.length} 部
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="hdc-sheet-close"
-                    aria-label="关闭"
-                    onClick={() => setOpenId('')}
-                  >
-                    <Icon name="close" size={18} />
-                  </button>
-                </header>
-                <div className="hdc-sheet-list">
-                  {openView.all.slice(0, 80).map((v, i) => {
-                    const sc = scoreOf(v, ratings)
-                    return (
+                  <div className="hdc-sheet-actions">
+                    <div className="seg seg-sm hdc-sheet-viewseg" role="group" aria-label="弹层视图切换">
                       <button
-                        key={`${v.siteId}-${v.vodId}`}
                         type="button"
-                        className="hdc-rank-row"
-                        onContextMenu={(e) => openMenu(v, e)}
-                        onClick={() => {
-                          setOpenId('')
-                          openDetail(v)
-                        }}
+                        className={sheetView === 'poster' ? 'on' : ''}
+                        onClick={() => setSheetViewAndStore('poster')}
                       >
-                        <span className={`hdc-rank-no${i < 3 ? ' top' : ''}`}>{i + 1}</span>
-                        <Poster
-                          className="hdc-rank-thumb"
-                          src={v.pic}
-                          name={v.name}
-                          year={v.year}
-                          siteId={v.siteId}
-                          vodId={v.vodId}
-                          noBadge
-                          eager={i < 10}
-                        />
-                        <span className="hdc-row-text">
-                          <span className="hdc-row-name">{v.name}</span>
-                          <span className="hdc-row-meta">
-                            {cardMeta(v.remarks, v.year, v.siteName, v.area, v.typeName) || '暂无年份'}
-                          </span>
-                        </span>
-                        <span className={`hdc-rank-score${sc.score > 0 ? '' : ' muted'}`}>
-                          {sc.score > 0 ? `${sc.source === 'douban' ? '豆瓣' : '评分'} ${sc.score.toFixed(1)}` : '暂无评分'}
-                        </span>
+                        <Icon name="grid" size={12} /> 大海报
                       </button>
-                    )
-                  })}
-                </div>
+                      <button
+                        type="button"
+                        className={sheetView === 'list' ? 'on' : ''}
+                        onClick={() => setSheetViewAndStore('list')}
+                      >
+                        <Icon name="list" size={12} /> 列表
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="hdc-sheet-close"
+                      aria-label="关闭"
+                      onClick={() => setOpenId('')}
+                    >
+                      <Icon name="close" size={18} />
+                    </button>
+                  </div>
+                </header>
+                {sheetView === 'poster' ? (
+                  <div className="hdc-sheet-grid">
+                    {openView.all.slice(0, 80).map((v, i) => {
+                      const sc = scoreOf(v, ratings)
+                      const baseMeta = cardMeta(v.remarks, v.year, v.siteName, v.area, v.typeName) || '暂无年份'
+                      const meta = `${baseMeta}${
+                        sc.score > 0
+                          ? ` · ${sc.source === 'douban' ? '豆瓣' : '评分'} ${sc.score.toFixed(1)}`
+                          : ''
+                      }`.replace(/\s*·\s*/g, '·')
+                      return (
+                        <button
+                          key={`${v.siteId}-${v.vodId}`}
+                          type="button"
+                          className="hdc-poster-card"
+                          onContextMenu={(e) => openMenu(v, e)}
+                          onClick={() => {
+                            setOpenId('')
+                            openDetail(v)
+                          }}
+                        >
+                          <span className="hdc-poster-pic">
+                            <Poster
+                              src={v.pic}
+                              name={v.name}
+                              year={v.year}
+                              siteId={v.siteId}
+                              vodId={v.vodId}
+                              noBadge
+                              eager={i < 12}
+                            />
+                            <span className={`hdc-poster-no${i < 3 ? ' top' : ''}`}>{i + 1}</span>
+                          </span>
+                          <span className="hdc-poster-name" title={v.name}>
+                            {v.name}
+                          </span>
+                          <span className="hdc-poster-meta" title={meta}>
+                            {meta}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="hdc-sheet-list">
+                    {openView.all.slice(0, 80).map((v, i) => {
+                      const sc = scoreOf(v, ratings)
+                      return (
+                        <button
+                          key={`${v.siteId}-${v.vodId}`}
+                          type="button"
+                          className="hdc-rank-row"
+                          onContextMenu={(e) => openMenu(v, e)}
+                          onClick={() => {
+                            setOpenId('')
+                            openDetail(v)
+                          }}
+                        >
+                          <span className={`hdc-rank-no${i < 3 ? ' top' : ''}`}>{i + 1}</span>
+                          <Poster
+                            className="hdc-rank-thumb"
+                            src={v.pic}
+                            name={v.name}
+                            year={v.year}
+                            siteId={v.siteId}
+                            vodId={v.vodId}
+                            noBadge
+                            eager={i < 10}
+                          />
+                          <span className="hdc-row-text">
+                            <span className="hdc-row-name">{v.name}</span>
+                            <span className="hdc-row-meta">
+                              {cardMeta(v.remarks, v.year, v.siteName, v.area, v.typeName) || '暂无年份'}
+                            </span>
+                          </span>
+                          <span className={`hdc-rank-score${sc.score > 0 ? '' : ' muted'}`}>
+                            {sc.score > 0 ? `${sc.source === 'douban' ? '豆瓣' : '评分'} ${sc.score.toFixed(1)}` : '暂无评分'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>,
             document.body

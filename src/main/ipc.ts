@@ -18,6 +18,7 @@ import type {
   Vod
 } from '@shared/types'
 import { resolvePlayUrl } from './resolve'
+import { catPawWebsiteUrl } from './runtime'
 import { fetchDanmaku, fetchDanmakuFrom, forgetPick, searchDanmaku } from './danmaku'
 import {
   cancelUpdateDownload,
@@ -254,6 +255,13 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.subsHide, (_e, id: string, hidden: boolean) => svc.setSubHidden(id, Boolean(hidden)))
   ipcMain.handle(IPC.subsSync, (_e, id: string) => svc.syncSub(id))
   ipcMain.handle(IPC.subsSyncAll, () => svc.syncAll())
+  ipcMain.handle(IPC.subsOpenCatPaw, async (_e, id: string) => {
+    const sub = svc.listSubs().find((s) => s.id === id)
+    if (!sub) throw new Error('订阅不存在')
+    const url = await catPawWebsiteUrl(sub.url)
+    await shell.openExternal(url)
+    return url
+  })
 
   // ---- 内容
   ipcMain.handle(IPC.home, () => svc.home())
@@ -290,6 +298,7 @@ export function registerIpc(win: BrowserWindow): void {
       if (streamId && !win.isDestroyed()) win.webContents.send(IPC.searchChunk, streamId, bundles)
     })
   )
+  ipcMain.handle(IPC.suggest, (_e, wd: string) => svc.suggest(String(wd ?? '')))
   ipcMain.handle(IPC.detail, (_e, siteId: string, vodId: string) => svc.detail(siteId, vodId))
   ipcMain.handle(IPC.play, (_e, siteId: string, vodId: string) => svc.playPayload(siteId, vodId))
   ipcMain.handle(IPC.others, (_e, siteId: string, vodId: string, name: string) =>

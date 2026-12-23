@@ -2,12 +2,95 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import type { UpdateInfo } from '@shared/types'
+import { IP_RULES } from '@shared/ipdb'
 import { Icon } from './Icon'
 import { UpdateDialog } from './UpdateDialog'
 import { FeedbackDialog } from './FeedbackDialog'
 
 /** 距上次检查超过这么久，窗口重新获得焦点时就静默再查一遍 */
 const RECHECK_AFTER = 10 * 60_000
+
+let localPoolCache: { at: number; names: string[] } | null = null
+
+/** 首页/分类页的本地缓存里已经有一大批片名，先拿来秒出联想 */
+function readLocalSuggestPool(): string[] {
+  if (localPoolCache && Date.now() - localPoolCache.at < 15_000) return localPoolCache.names
+  const names = new Set<string>()
+  const addList = (list: unknown): void => {
+    if (!Array.isArray(list)) return
+    for (const v of list) {
+      const name = String((v as { name?: unknown })?.name ?? '').trim()
+      if (name) names.add(name)
+    }
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (!k || !k.startsWith('moviesmx.feed.')) continue
+      const db = JSON.parse(localStorage.getItem(k) || 'null') as { items?: unknown } | null
+      addList(db?.items)
+    }
+    const showcase = JSON.parse(localStorage.getItem('moviesmx.homeShowcase.feeds.v1') || 'null') as {
+      feeds?: Record<string, unknown>
+    } | null
+    for (const list of Object.values(showcase?.feeds ?? {})) addList(list)
+  } catch {
+    /* 本地缓存读坏就只靠接口联想 */
+  }
+  localPoolCache = { at: Date.now(), names: [...names] }
+  return localPoolCache.names
+}
+
+function rankSuggest(pool: string[], q: string, limit = 10): string[] {
+  const low = q.toLowerCase()
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const name of pool) {
+    if (!name || seen.has(name)) continue
+    if (!name.toLowerCase().includes(low)) continue
+    seen.add(name)
+    out.push(name)
+  }
+  return out
+    .sort((a, b) => {
+      const ap = a.toLowerCase().startsWith(low) ? 0 : 1
+      const bp = b.toLowerCase().startsWith(low) ? 0 : 1
+      return ap - bp || a.length - b.length || a.localeCompare(b, 'zh-CN', { numeric: true })
+    })
+    .slice(0, limit)
+}
+
+/** 内置漫威/DC 片单也参与联想，像「复仇者联盟」这种系列能整组带出来 */
+function ipSuggestTitles(q: string): string[] {
+  const low = q.toLowerCase()
+  const set = new Set<string>()
+  for (const r of IP_RULES) {
+    const base = String(r.series ?? '').trim()
+    if (!base) continue
+    const names = [base]
+    if (r.kind === 'movie' && r.no && r.no > 1) names.push(`${base}${r.no}`)
+    for (const name of names) {
+      if (name.toLowerCase().includes(low)) set.add(name)
+    }
+  }
+  return [...set].sort((a, b) => {
+    const ap = a.toLowerCase().startsWith(low) ? 0 : 1
+    const bp = b.toLowerCase().startsWith(low) ? 0 : 1
+    return ap - bp || a.length - b.length || a.localeCompare(b, 'zh-CN', { numeric: true })
+  })
+}
+
+function SuggestHit({ name, q }: { name: string; q: string }): JSX.Element {
+  const idx = q ? name.toLowerCase().indexOf(q.toLowerCase()) : -1
+  if (idx < 0) return <>{name}</>
+  return (
+    <>
+      {name.slice(0, idx)}
+      <mark className="search-sug-hit">{name.slice(idx, idx + q.length)}</mark>
+      {name.slice(idx + q.length)}
+    </>
+  )
+}
 
 export function TopBar(): JSX.Element {
   const navigate = useNavigate()
@@ -33,6 +116,12 @@ export function TopBar(): JSX.Element {
   const tipTimer = useRef<number | null>(null)
   const lastCheckAt = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
+  const [focused, setFocused] = useState(false)
+  const [sugs, setSugs] = useState<string[]>([])
+  const [sugOpen, setSugOpen] = useState(false)
+  const [sugLoading, setSugLoading] = useState(false)
+  const [sugActive, setSugActive] = useState(-1)
 
   const showTip = useCallback((text: string): void => {
     setTip(text)
@@ -139,6 +228,73 @@ export function TopBar(): JSX.Element {
     }
   }, [location])
 
+  // 输入联想：先用本地片单秒出，再等 260ms 去各站点补全
+  useEffect(() => {
+    const q = wd.trim()
+    if (!focused || !q) {
+      setSugs([])
+      setSugOpen(false)
+      setSugLoading(false)
+      setSugActive(-1)
+      return
+    }
+    let alive = true
+    const ipHits = ipSuggestTitles(q)
+    const localExtra = rankSuggest(readLocalSuggestPool(), q)
+    const local = [...new Set([...ipHits, ...localExtra])].slice(0, 10)
+    setSugs(local)
+    setSugOpen(true)
+    setSugActive(-1)
+    setSugLoading(local.length === 0)
+    const timer = window.setTimeout(() => {
+      window.api
+        .suggest(q)
+        .then((live) => {
+          if (!alive) return
+          const low = q.toLowerCase()
+          const seen = new Set<string>()
+          const merged: string[] = []
+          // 内置系列排前，其次是接口按来源热度排好的结果，本地缓存里的其余匹配补在后面
+          for (const name of [...ipHits, ...live, ...localExtra]) {
+            if (!name || seen.has(name) || !name.toLowerCase().includes(low)) continue
+            seen.add(name)
+            merged.push(name)
+            if (merged.length >= 10) break
+          }
+          setSugs(merged)
+          setSugLoading(false)
+          if (!merged.length) setSugOpen(false)
+        })
+        .catch(() => {
+          if (alive) setSugLoading(false)
+        })
+    }, 260)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [wd, focused])
+
+  // 点搜索区域外收起联想
+  useEffect(() => {
+    if (!sugOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setFocused(false)
+        setSugOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [sugOpen])
+
+  // 方向键选中项滚动到可见
+  useEffect(() => {
+    if (sugActive < 0) return
+    const el = searchWrapRef.current?.querySelector<HTMLElement>(`.search-sug-item[data-idx="${sugActive}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [sugActive])
+
   // / 直接进搜索框
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -153,10 +309,23 @@ export function TopBar(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  function goSearch(q: string): void {
+    const kw = q.trim()
+    if (!kw) return
+    setFocused(false)
+    setSugOpen(false)
+    setSugActive(-1)
+    inputRef.current?.blur()
+    navigate(`/search?wd=${encodeURIComponent(kw)}${nasSearch ? '&nas=1' : ''}`)
+  }
+
   function submit(): void {
-    const q = wd.trim()
-    if (!q) return
-    navigate(`/search?wd=${encodeURIComponent(q)}${nasSearch ? '&nas=1' : ''}`)
+    goSearch(wd)
+  }
+
+  function pickSuggestion(name: string): void {
+    setWd(name)
+    goSearch(name)
   }
 
   function toggleNasSearch(checked: boolean): void {
@@ -170,7 +339,20 @@ export function TopBar(): JSX.Element {
 
   return (
     <header className="topbar">
-      <div className="search-wrap">
+      {/* 顶栏空白处是窗口拖动区，点它时原生不派发 mousedown；铺一层透明遮罩，专门接住这类点击来收起联想 */}
+      {sugOpen && focused && (sugs.length > 0 || sugLoading) ? (
+        <div
+          className="search-sug-mask"
+          aria-hidden="true"
+          onMouseDown={() => {
+            setFocused(false)
+            setSugOpen(false)
+            setSugActive(-1)
+            inputRef.current?.blur()
+          }}
+        />
+      ) : null}
+      <div className="search-wrap" ref={searchWrapRef}>
         <div className="search-box">
           <span className="search-icon">
             <Icon name="search" size={15} />
@@ -180,10 +362,30 @@ export function TopBar(): JSX.Element {
             value={wd}
             placeholder="搜片名"
             onChange={(e) => setWd(e.target.value)}
+            onFocus={() => setFocused(true)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') submit()
+              if (sugOpen && sugs.length && e.key === 'ArrowDown') {
+                e.preventDefault()
+                setSugActive((i) => (i < sugs.length - 1 ? i + 1 : i))
+                return
+              }
+              if (sugOpen && sugs.length && e.key === 'ArrowUp') {
+                e.preventDefault()
+                setSugActive((i) => (i > 0 ? i - 1 : -1))
+                return
+              }
+              if (e.key === 'Enter') {
+                if (sugOpen && sugActive >= 0 && sugs[sugActive]) {
+                  e.preventDefault()
+                  pickSuggestion(sugs[sugActive])
+                } else {
+                  submit()
+                }
+              }
               if (e.key === 'Escape') {
                 setWd('')
+                setFocused(false)
+                setSugOpen(false)
                 e.currentTarget.blur()
               }
             }}
@@ -198,6 +400,32 @@ export function TopBar(): JSX.Element {
           >
             搜索
           </button>
+          {sugOpen && focused && (sugs.length > 0 || sugLoading) ? (
+            <div className="search-suggest" role="listbox" aria-label="搜索联想">
+              {sugs.map((name, i) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="option"
+                  aria-selected={i === sugActive}
+                  data-idx={i}
+                  className={`search-sug-item${i === sugActive ? ' is-active' : ''}`}
+                  title={name}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setSugActive(i)}
+                  onClick={() => pickSuggestion(name)}
+                >
+                  <span className="search-sug-ic" aria-hidden="true">
+                    <Icon name="search" size={12} />
+                  </span>
+                  <span className="search-sug-text">
+                    <SuggestHit name={name} q={wd.trim()} />
+                  </span>
+                </button>
+              ))}
+              {sugLoading && !sugs.length ? <div className="search-sug-state">正在联想…</div> : null}
+            </div>
+          ) : null}
         </div>
         <button
           type="button"

@@ -26,6 +26,16 @@ import type {
   VodDetail
 } from '@shared/types'
 import { detailSite, listClasses, listSite, searchSite, fetchText, normalizePicUrl } from './cms'
+import { clearM3uCache, looksLikeM3u, m3uClasses, m3uDetail, m3uList, m3uSearch, validateM3uText } from './m3u'
+import {
+  catPawSites,
+  prepareCatPawBundle,
+  runtimeClasses,
+  runtimeDetail,
+  runtimeList,
+  runtimePlay,
+  runtimeSearch
+} from './runtime'
 import { biliClasses, biliDetail, biliList, biliSearch } from './bili'
 import { isAdult } from '@shared/adult'
 import { curatedOf, CURATED, curatedRank } from '@shared/curated'
@@ -63,6 +73,8 @@ export interface Library {
 const DEFAULT_SETTINGS: AppSettings = {
   accent: '#3b82f6',
   bgColor: '#000000',
+  bgSwatches: [],
+  accentSwatches: [],
   bgImage: 'aurora',
   bgOn: true,
   bgBlur: 7,  bgStrength: 100,  bgBrightness: 26,
@@ -176,40 +188,157 @@ interface TvBoxSite {
   type?: number | string
   kind?: string
   enabled?: boolean
+  ext?: unknown
+  jar?: string
 }
 
 interface TvBoxConfig {
   sites?: TvBoxSite[]
   lives?: { name?: string; url?: string }[]
+  urls?: unknown
+  repos?: unknown
 }
 
 function newId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
-/** 第三方 TVBox 配置里 type 可以是数字；这里只认我们自己的 kind，以及 bili 这个特殊适配 */
+function shortHash(s: string): string {
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
+function cleanUrlText(s: string): string {
+  return s.replace(/^\uFEFF/, '').trim()
+}
+
+/** TVBox 配置经常带 // 注释、尾逗号，宽松解析一下，别一上来就判死 */
+function parseLooseJson(text: string): unknown {
+  const clean = cleanUrlText(text)
+  let out = ''
+  let inStr = false
+  let quote = ''
+  let esc = false
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i]
+    if (inStr) {
+      out += ch
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === quote) {
+        inStr = false
+        quote = ''
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = true
+      quote = ch
+      out += ch
+      continue
+    }
+    if (ch === '/' && clean[i + 1] === '/') {
+      while (i < clean.length && clean[i] !== '\n') i++
+      out += '\n'
+      continue
+    }
+    if (ch === '/' && clean[i + 1] === '*') {
+      i += 2
+      while (i < clean.length && !(clean[i] === '*' && clean[i + 1] === '/')) i++
+      i++
+      continue
+    }
+    out += ch
+  }
+  out = out.replace(/,\s*([}\]])/g, '$1')
+  return JSON.parse(out)
+}
+
+function extOf(s: TvBoxSite): string | undefined {
+  if (s.ext === undefined || s.ext === null || s.ext === '') return undefined
+  return typeof s.ext === 'string' ? s.ext : JSON.stringify(s.ext)
+}
+
+function resolveRefUrl(ref: string, base?: string): string {
+  const t = ref.trim()
+  if (/^https?:\/\//i.test(t) || !base) return t
+  if (/^[a-z]:[\\/]/i.test(t) || t.startsWith('/')) return t
+  try {
+    if (/^https?:\/\//i.test(base)) return new URL(t, base).toString()
+  } catch {
+    /* ignore */
+  }
+  return t
+}
+
+/** 第三方 TVBox 配置里的站点类型映射到 MovieSMX 的站点类型 */
 function siteKindOf(s: TvBoxSite, api: string): Site['kind'] {
-  const raw = `${s.kind ?? ''} ${s.type ?? ''}`.toLowerCase()
+  const raw = `${s.kind ?? ''} ${s.type ?? ''} ${api}`.toLowerCase()
   if (raw.includes('bili')) return 'bili'
   if (/bilibili\.com/i.test(api)) return 'bili'
+  if (/\.m3u8?(?:[?#]|$)/i.test(api)) return 'm3u'
+  if (/\.m?js(?:[?#]|$)/i.test(api)) return 'drpy'
   return undefined
 }
 
-function toSites(raw: TvBoxSite[] | undefined, stamp: number): Site[] {
-  return (raw ?? [])
-    .filter((s) => typeof s.api === 'string' && /^https?:\/\//i.test(s.api.trim()))
-    .map((s) => {
-      const api = (s.api ?? '').trim()
+function toSites(raw: TvBoxSite[] | undefined, stamp: number, baseUrl?: string): Site[] {
+  const out: Site[] = []
+  for (const s of raw ?? []) {
+    const apiRaw = String(s.api ?? '').trim()
+    const name = String(s.name ?? s.key ?? '').trim()
+    if (!name && !apiRaw) continue
+    const key = String(s.key ?? '').trim() || name || apiRaw
+    const ext = extOf(s)
+    const lower = `${s.kind ?? ''} ${s.type ?? ''} ${apiRaw} ${s.jar ?? ''}`.toLowerCase()
+    const siteBase = {
+      id: key || newId('s'),
+      name: name || '未命名站点',
+      enabled: s.enabled !== false,
+      ...(ext ? { ext } : {}),
+      syncedAt: stamp
+    }
+    // 1. HTTP(S) 直连：CMS / M3U / JS
+    if (/^https?:\/\//i.test(apiRaw)) {
+      const api = apiRaw
       const kind = siteKindOf(s, api)
-      return {
-        id: s.key?.trim() || newId('s'),
-        name: (s.name ?? '未命名站点').trim(),
-        api,
-        ...(kind ? { kind } : {}),
-        enabled: s.enabled !== false,
-        syncedAt: stamp
+      out.push({ ...siteBase, api, ...(kind ? { kind } : {}) })
+      continue
+    }
+    // 2. csp_*：XBPQ 配置 / drpy JS / CatPaw 服务包
+    if (/^(?:csp_|cat:|drpy|js:|xbpq)/i.test(apiRaw) || lower.includes('xbpq')) {
+      const extStr = typeof s.ext === 'string' ? resolveRefUrl(s.ext, baseUrl) : ext
+      if (lower.includes('xbpq') || lower.includes('xbiu')) {
+        out.push({ ...siteBase, api: `xbpq://${encodeURIComponent(key)}`, kind: 'xbpq', ...(extStr ? { ext: extStr } : {}) })
+        continue
       }
-    })
+      if (lower.includes('catpaw') || /cat:node/i.test(apiRaw)) {
+        if (extStr && /\.m?js(?:\.md5)?(?:[?#]|$)/i.test(extStr)) {
+          out.push({ ...siteBase, api: extStr, kind: 'drpy' })
+        }
+        continue
+      }
+      if (lower.includes('drpy') || lower.includes('hipy') || /\.m?js(?:[?#]|$)/i.test(extStr ?? '')) {
+        if (extStr && /^https?:\/\//i.test(extStr)) {
+          out.push({ ...siteBase, api: extStr, kind: 'drpy' })
+        }
+        continue
+      }
+      // 其它 jar / 专用 csp_ 类爬虫没有对应 Java/Dex 运行时，跳过不硬塞
+      continue
+    }
+    // 3. 相对脚本地址：按订阅所在地址补全
+    if (baseUrl && /\.m?js(?:[?#]|$)/i.test(apiRaw) && !/^[a-z]:[\\/]/i.test(apiRaw)) {
+      const api = resolveRefUrl(apiRaw, baseUrl)
+      if (/^https?:\/\//i.test(api)) out.push({ ...siteBase, api, kind: 'drpy' })
+      continue
+    }
+    // 4. M3U 虚拟站点（猫源生成的 catpaw:// 也可能从备份里恢复）
+    if (/^catpaw:\/\//i.test(apiRaw)) {
+      out.push({ ...siteBase, api: apiRaw, kind: 'catpaw' })
+    }
+  }
+  return out
 }
 
 export function listSubs(): Subscription[] {
@@ -245,21 +374,104 @@ function isSingleApiJson(json: unknown): boolean {
   return j.code === 1 && 'msg' in j && (typeof j.page === 'number' || typeof j.total === 'number')
 }
 
-/**
- * 订阅内容统一成站点清单：
- * 1. 标准 TVBox 配置 → 读 sites / lives
- * 2. 远程单接口地址（苹果 CMS 返回 code/list）→ 自动包成 1 个站点的订阅
- */
-function parseSubConfig(
+function repoEntries(json: TvBoxConfig): { url: string; name?: string }[] {
+  const out: { url: string; name?: string }[] = []
+  for (const key of ['urls', 'repos'] as const) {
+    const val = json[key]
+    const arr = Array.isArray(val) ? val : typeof val === 'string' ? [val] : []
+    for (const item of arr) {
+      if (typeof item === 'string' && item.trim()) out.push({ url: item.trim() })
+      else if (item && typeof item === 'object') {
+        const o = item as { url?: unknown; name?: unknown; title?: unknown }
+        if (typeof o.url === 'string' && o.url.trim()) {
+          out.push({ url: o.url.trim(), name: typeof o.name === 'string' ? o.name : typeof o.title === 'string' ? o.title : undefined })
+        }
+      }
+    }
+  }
+  return out
+}
+
+function detectJsKind(code: string): 'drpy' | 'catvod' {
+  if (/__jsEvalReturn|class\s+Spider\b|homeContent\s*[:(]/.test(code)) return 'catvod'
+  return 'drpy'
+}
+
+/** 解析一份配置文本：M3U / 单仓 / 多仓 / 单接口 */
+async function parseConfigBody(
   text: string,
   sourceUrl: string,
-  customName: string | undefined,
-  stamp: number
-): { sites: Site[]; live: { name: string; url: string }[]; singleApi: boolean } {
-  const json = JSON.parse(text) as TvBoxConfig
+  stamp: number,
+  depth: number,
+  visited: Set<string>,
+  repoName?: string
+): Promise<{ sites: Site[]; live: { name: string; url: string }[]; singleApi: boolean }> {
+  const body = cleanUrlText(text)
+  if (!body) {
+    throw new Error('这个地址返回的内容是空的，可能接口已经失效或需要验证，换一个接口地址试试')
+  }
+  if (looksLikeM3u(body)) {
+    validateM3uText(body)
+    return {
+      sites: [
+        {
+          id: `m3u_${shortHash(sourceUrl)}`,
+          name: repoName || 'M3U 点播源',
+          api: sourceUrl,
+          kind: 'm3u',
+          enabled: true,
+          syncedAt: stamp
+        }
+      ],
+      live: [],
+      singleApi: false
+    }
+  }
+  if (body.startsWith('<')) {
+    throw new Error('这个地址返回的是网页（HTML），不是订阅配置 JSON 或 M3U 播放列表；可能地址失效，或者把网站首页填进来了')
+  }
+  let json: TvBoxConfig
+  try {
+    json = parseLooseJson(body) as TvBoxConfig
+  } catch {
+    throw new Error('这个地址返回的内容不是有效的 JSON / M3U 配置，可能不是订阅接口，或者内容已经损坏')
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    throw new Error('这个配置格式不对：最外层应该是一个 JSON 对象')
+  }
+  // 多仓：{ urls: [...] } / { repos: [...] }，递归展开所有子仓
+  const repos = repoEntries(json)
+  if (repos.length) {
+    if (depth >= 6) throw new Error('多仓嵌套超过 6 层，可能配置写错了或者循环引用')
+    const sites: Site[] = []
+    const liveMap = new Map<string, { name: string; url: string }>()
+    const failed: string[] = []
+    for (const repo of repos) {
+      const childUrl = resolveRefUrl(repo.url, sourceUrl)
+      if (visited.has(childUrl)) continue
+      visited.add(childUrl)
+      try {
+        const isFile = !/^https?:\/\//i.test(childUrl)
+        const childText = await loadSubText(childUrl, isFile)
+        const child = await parseConfigBody(childText, childUrl, stamp, depth + 1, visited, repo.name)
+        const prefix = repo.name?.trim()
+        for (const s of child.sites) {
+          const site = prefix && !s.name.startsWith(prefix) ? { ...s, name: `${prefix} · ${s.name}` } : s
+          if (!sites.some((x) => x.api === site.api)) sites.push(site)
+        }
+        for (const l of child.live) if (!liveMap.has(l.url)) liveMap.set(l.url, l)
+      } catch (err) {
+        failed.push(`${repo.name || repo.url}: ${(err as Error).message}`)
+      }
+    }
+    if (!sites.length && !liveMap.size) {
+      throw new Error(`多仓里的子仓都读取失败${failed[0] ? `：${failed[0]}` : ''}`)
+    }
+    return { sites, live: [...liveMap.values()], singleApi: false }
+  }
   if (Array.isArray(json.sites) && json.sites.length > 0) {
     return {
-      sites: toSites(json.sites, stamp),
+      sites: toSites(json.sites, stamp, sourceUrl),
       live: (json.lives ?? [])
         .filter((l) => typeof l.url === 'string')
         .map((l) => ({ name: l.name ?? '直播源', url: l.url as string })),
@@ -267,7 +479,7 @@ function parseSubConfig(
     }
   }
   if (/^https?:\/\//i.test(sourceUrl) && isSingleApiJson(json)) {
-    const name = customName?.trim() || singleApiHost(sourceUrl)
+    const name = repoName?.trim() || singleApiHost(sourceUrl)
     return {
       sites: [
         {
@@ -282,27 +494,128 @@ function parseSubConfig(
       singleApi: true
     }
   }
-  throw new Error('这个配置里没有可用的站点（需要 sites 数组；单接口需要返回苹果CMS JSON）')
+  throw new Error('这个配置里没有可用的站点：支持 TVBox sites 配置、多仓 urls/repos、苹果CMS 单接口和 M3U 点播列表')
+}
+
+/** 把网络/文件读取的英文底层报错翻成人话 */
+function friendlySubFetchError(err: unknown, isFile: boolean): string {
+  const raw = String((err as Error)?.message || err || '').trim()
+  if (/abort|timed?\s*out|timeout/i.test(raw)) return '连接超时，请检查网络或代理后重试'
+  const http = raw.match(/HTTP\s+(\d{3})/i)
+  if (http) {
+    const code = http[1]
+    if (code === '401') return '接口返回 401：需要登录或授权后才能访问'
+    if (code === '403') return '接口返回 403：站点拒绝了访问，可能需要验证或防盗链'
+    if (code === '404') return '接口返回 404：地址不存在，可能接口已经失效或地址填错了'
+    if (code === '410') return '接口返回 410：这个地址已经永久失效，请更换新地址'
+    if (/^5\d\d$/.test(code)) return `接口服务器出错（HTTP ${code}），暂时不可用，请稍后再试`
+    return `接口返回 HTTP ${code}，无法获取配置`
+  }
+  if (/ENOENT|no such file/i.test(raw)) {
+    return isFile ? '找不到这个本地文件，请检查路径是否正确' : '地址无法访问，请检查网址是否正确'
+  }
+  if (/EACCES|permission denied|EPERM/i.test(raw)) return '没有权限读取这个文件，请检查文件权限'
+  if (/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|socket|network|net::ERR|failed to fetch/i.test(raw)) {
+    return isFile ? '读取本地文件失败，请检查路径和权限' : '连接不上这个地址，请检查网址是否正确、网络或代理是否正常'
+  }
+  return raw || '获取配置失败，请稍后重试'
+}
+
+async function loadSubText(clean: string, isFile: boolean): Promise<string> {
+  try {
+    return isFile ? readFileSync(clean, 'utf8') : await fetchText(clean)
+  } catch (err) {
+    throw new Error(friendlySubFetchError(err, isFile))
+  }
+}
+
+interface LoadedSub {
+  sites: Site[]
+  live: { name: string; url: string }[]
+  singleApi: boolean
+  sourceType: 'config' | 'single' | 'm3u' | 'catpaw' | 'js'
+}
+
+async function loadSubscription(clean: string, customName: string | undefined, stamp: number): Promise<LoadedSub> {
+  const isFile = !/^https?:\/\//i.test(clean)
+  // 猫源标准入口 .js.md5，或者直接填打包好的猫源 index.js
+  if (/\.js\.md5(?:[?#]|$)/i.test(clean)) {
+    const installed = await prepareCatPawBundle(clean)
+    if (!installed) throw new Error('猫源入口不是有效的 .js.md5 地址')
+    const sites = await catPawSites(clean)
+    return { sites, live: [], singleApi: false, sourceType: 'catpaw' }
+  }
+  if (/\.m?js(?:[?#]|$)/i.test(clean)) {
+    let bundle = null
+    try {
+      bundle = await prepareCatPawBundle(clean)
+    } catch (err) {
+      if (!/\.js\.md5/i.test(clean)) throw err
+    }
+    if (bundle) {
+      const sites = await catPawSites(clean)
+      return { sites, live: [], singleApi: false, sourceType: 'catpaw' }
+    }
+    const code = await loadSubText(clean, isFile)
+    if (!code.trim()) throw new Error('这个 JS 文件是空的')
+    const name = customName?.trim() || clean.split(/[\\/]/).pop()?.replace(/\.m?js$/i, '') || 'JS 片源'
+    return {
+      sites: [
+        {
+          id: `js_${shortHash(clean)}`,
+          name,
+          api: clean,
+          kind: detectJsKind(code),
+          enabled: true,
+          syncedAt: stamp
+        }
+      ],
+      live: [],
+      singleApi: false,
+      sourceType: 'js'
+    }
+  }
+  const text = await loadSubText(clean, isFile)
+  const parsed = await parseConfigBody(text, clean, stamp, 0, new Set())
+  const sourceType: LoadedSub['sourceType'] = parsed.singleApi
+    ? 'single'
+    : parsed.sites.length === 1 && parsed.sites[0].kind === 'm3u'
+      ? 'm3u'
+      : 'config'
+  return { ...parsed, sourceType }
+}
+
+function subDefaultName(clean: string, customName: string | undefined, loaded: LoadedSub): string {
+  if (customName?.trim()) return customName.trim()
+  if (loaded.sourceType === 'single') return singleApiHost(clean)
+  if (loaded.sourceType === 'catpaw') {
+    try {
+      return `猫源 · ${new URL(clean).hostname}`
+    } catch {
+      return '猫源'
+    }
+  }
+  return clean.split(/[\\/]/).pop()?.replace(/\.(?:json|m3u8?|txt|m?js|js\.md5)$/i, '') || '订阅'
 }
 
 export async function addSub(url: string, name?: string): Promise<Subscription> {
   const clean = url.trim()
   if (!clean) throw new Error('订阅地址不能为空')
   const isFile = !/^https?:\/\//i.test(clean)
-  const text = isFile ? readFileSync(clean, 'utf8') : await fetchText(clean)
+  if (isFile && /^[a-z0-9\u4e00-\u9fa5.-]+\.[a-z]{2,}(:\d+)?(\/|$)/i.test(clean)) {
+    throw new Error('网址需要以 http:// 或 https:// 开头，填完整地址再试')
+  }
   const stamp = Date.now()
-  const parsed = parseSubConfig(text, clean, name, stamp)
+  const loaded = await loadSubscription(clean, name, stamp)
   const sub: Subscription = {
     id: newId('sub'),
-    name:
-      name?.trim() ||
-      (parsed.singleApi ? singleApiHost(clean) : clean.split(/[\\/]/).pop()?.replace(/\.json$/i, '')) ||
-      '订阅',
+    name: subDefaultName(clean, name, loaded),
     url: clean,
     enabled: true,
-    sites: parsed.sites,
-    live: parsed.live,
-    syncedAt: stamp
+    sites: loaded.sites,
+    live: loaded.live,
+    syncedAt: stamp,
+    sourceType: loaded.sourceType
   }
   subStore.update((list) => [...list, sub])
   return sub
@@ -325,20 +638,32 @@ export async function syncSub(id: string): Promise<Subscription> {
   const sub = subStore.get().find((s) => s.id === id)
   if (!sub) throw new Error('订阅不存在')
   try {
-    const text = /^https?:\/\//i.test(sub.url) ? await fetchText(sub.url) : readFileSync(sub.url, 'utf8')
     const stamp = Date.now()
-    const parsed = parseSubConfig(text, sub.url, sub.name, stamp)
+    let loaded: LoadedSub
+    const isCatPaw =
+      /\.js\.md5(?:[?#]|$)/i.test(sub.url) ||
+      (sub.sites.length > 0 && sub.sites.every((s) => s.kind === 'catpaw'))
+    if (isCatPaw) {
+      // 每次同步都重新拉取并校验猫源包；本地路径没有 .md5 也直接重读 index.js
+      await prepareCatPawBundle(sub.url)
+      const sites = await catPawSites(sub.url)
+      loaded = { sites, live: [], singleApi: false, sourceType: 'catpaw' }
+    } else {
+      loaded = await loadSubscription(sub.url, sub.name, stamp)
+    }
     // 站点 id 按 api 复用，历史记录才不会对不上
     const old = new Map(sub.sites.map((s) => [s.api, s]))
-    const sites = parsed.sites.map((s) => ({ ...s, id: old.get(s.api)?.id ?? s.id }))
+    const sites = loaded.sites.map((s) => ({ ...s, id: old.get(s.api)?.id ?? s.id }))
     const next: Subscription = {
       ...sub,
       sites,
-      live: parsed.live,
+      live: loaded.live,
       syncedAt: stamp,
-      error: undefined
+      error: undefined,
+      sourceType: loaded.sourceType
     }
     subStore.update((list) => list.map((s) => (s.id === id ? next : s)))
+    clearM3uCache()
     return next
   } catch (err) {
     const msg = (err as Error).message
@@ -554,7 +879,11 @@ interface SiteClass {
   name: string
 }
 
-/** 站点分流：B站适配站点走本地 bili.ts，其余走苹果 CMS JSON 接口 */
+/** 站点分流：B站 / M3U / JS 脚本 / 猫源走各自适配，其余走苹果 CMS JSON 接口 */
+function isRuntimeKind(kind: Site['kind']): boolean {
+  return kind === 'catvod' || kind === 'drpy' || kind === 'xbpq' || kind === 'catpaw'
+}
+
 async function listSiteAny(
   site: Site,
   pg: number,
@@ -563,16 +892,22 @@ async function listSiteAny(
   extra?: { year?: string; area?: string }
 ): Promise<Vod[]> {
   if (site.kind === 'bili') return biliList(site, typeId ?? '', pg)
+  if (site.kind === 'm3u') return m3uList(site, pg, typeId, timeout)
+  if (isRuntimeKind(site.kind)) return runtimeList(site, pg, typeId, timeout)
   return listSite(site, pg, typeId, timeout, extra)
 }
 
 async function searchSiteAny(site: Site, keyword: string, timeout = 10000): Promise<Vod[]> {
   if (site.kind === 'bili') return biliSearch(site, keyword, 1)
+  if (site.kind === 'm3u') return m3uSearch(site, keyword, timeout)
+  if (isRuntimeKind(site.kind)) return runtimeSearch(site, keyword, timeout)
   return searchSite(site, keyword, timeout)
 }
 
 async function detailSiteAny(site: Site, vodId: string): Promise<VodDetail | null> {
   if (site.kind === 'bili') return biliDetail(site, vodId)
+  if (site.kind === 'm3u') return m3uDetail(site, vodId)
+  if (isRuntimeKind(site.kind)) return runtimeDetail(site, vodId)
   return detailSite(site, vodId)
 }
 
@@ -586,13 +921,25 @@ async function siteClasses(site: Site): Promise<SiteClass[]> {
     const types =
       site.kind === 'bili'
         ? (await biliClasses(site)).map((c) => ({ id: c.id, pid: '0', name: c.name }))
-        : await listClasses(site)
+        : site.kind === 'm3u'
+          ? await m3uClasses(site)
+          : isRuntimeKind(site.kind)
+            ? await runtimeClasses(site)
+            : await listClasses(site)
     classCache.set(site.id, { at: Date.now(), types })
     return types
   } catch {
     classCache.set(site.id, { at: Date.now(), types: [] })
     return []
   }
+}
+
+/** 脚本/猫源源在播放页选择的线路和集 id 交给运行时解析成真实地址 */
+export async function resolveRuntimePlay(siteId: string, flag: string, id: string): Promise<string> {
+  const site = usableSite(siteId)
+  if (!site) throw new Error('片源不存在或已停用')
+  if (!isRuntimeKind(site.kind)) throw new Error('这个片源不需要运行时解析')
+  return runtimePlay(site, flag, id)
 }
 
 /** 某站点里属于这个大类、且有片的分类 id（优先叶子分类，父分类通常取不到片） */
@@ -1911,6 +2258,76 @@ export async function search(wd: string, onChunk?: (bundles: VodBundle[]) => voi
     })
   )
   return bundleOf(all)
+}
+
+/* ------------------------------------------------------------ 搜索联想 */
+const suggestCache = new Map<string, { at: number; names: string[] }>()
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      }
+    )
+  })
+}
+
+/** 输入框联想：并发问各站点，短超时收口，只回片名列表并做缓存 */
+export async function suggest(wd: string, limit = 12): Promise<string[]> {
+  const keyword = wd.trim()
+  if (!keyword) return []
+  const cacheKey = keyword.toLowerCase()
+  const hit = suggestCache.get(cacheKey)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.names
+  const names = new Map<string, { name: string; count: number }>()
+  const collect = (list: Vod[]): void => {
+    for (const v of list) {
+      const name = String(v?.name ?? '').trim()
+      if (!name) continue
+      const k = nameKey(name)
+      const hit = names.get(k)
+      if (hit) hit.count++
+      else names.set(k, { name, count: 1 })
+    }
+  }
+  const sites = activeSites()
+  const work = Promise.allSettled(
+    sites.map(async (site) => {
+      try {
+        const list = await withTimeout(searchSiteAny(site, keyword, 2200), 2300)
+        collect(list)
+      } catch {
+        /* 单个站点超时/失败不影响联想 */
+      }
+    })
+  )
+  await Promise.race([work, new Promise<void>((r) => setTimeout(r, 2200))])
+  const low = keyword.toLowerCase()
+  const out = [...names.values()]
+    .sort((a, b) => {
+      const al = a.name.toLowerCase()
+      const bl = b.name.toLowerCase()
+      const ap = al.startsWith(low) ? 0 : 1
+      const bp = bl.startsWith(low) ? 0 : 1
+      return (
+        ap - bp ||
+        b.count - a.count ||
+        a.name.length - b.name.length ||
+        a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
+      )
+    })
+    .slice(0, Math.max(1, limit))
+    .map((x) => x.name)
+  if (suggestCache.size > 80) suggestCache.delete(suggestCache.keys().next().value as string)
+  suggestCache.set(cacheKey, { at: Date.now(), names: out })
+  return out
 }
 
 /* ------------------------------------------------------------ 详情 / 播放 */

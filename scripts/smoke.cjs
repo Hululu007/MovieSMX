@@ -170,7 +170,7 @@ const API = {
     await new Promise((r) => setTimeout(r, 1200))
     return [innerWidth, innerHeight]
   })()`,
-  /* 播放页四个弹出窗口都量一遍：显示设置（Artplayer 面板）、弹幕设置、选集抽屉、
+  /* 播放页四个弹出窗口都量一遍：播放设置面板、弹幕设置、选集抽屉、
      画面下移的右键菜单。只断言「整块都在窗口里」，不管它长什么样 ——
      Artplayer 会按「触发它的那个齿轮按钮」算 left，我们那排按钮是藏着的，
      一不小心就算成 -125 飞到屏幕外面；这条断言就是防这个。 */
@@ -192,14 +192,14 @@ const API = {
     const player = document.querySelector('.art-video-player')
     const out = { win: [innerWidth, innerHeight] }
 
-    /* 倍速菜单（原来那个 Artplayer「显示设置」面板已经拆掉了） */
-    const rateBtn = btn('播放速度')
-    if (rateBtn) { const k = Object.keys(rateBtn).find((x) => x.startsWith('__reactProps')); rateBtn[k].onClick() }
+    /* 倍速已经收进「播放设置」集中面板，不再有独立倍速菜单 */
+    clk('播放设置')
     await wait(500)
-    out.rate = box(document.querySelector('.rate-menu'))
-    out.rateItems = [...document.querySelectorAll('.rate-item')].map((e) => e.textContent.trim())
-    const closeRate = btn('播放速度')
-    if (closeRate) { const k = Object.keys(closeRate).find((x) => x.startsWith('__reactProps')); closeRate[k].onClick() }
+    out.rate = box(document.querySelector('.ps-panel'))
+    out.rateItems = [...document.querySelectorAll('.ps-rate-grid .ps-chip')].map((e) => e.textContent.trim())
+    const rateClose = document.querySelector('.ps-close')
+    if (rateClose) rateClose.click()
+    else clk('播放设置')
     await wait(400)
 
     if (!document.querySelector('.dmx-panel')) { clk('弹幕设置'); await wait(500) }
@@ -265,6 +265,8 @@ async function main() {
       await sleep(6000)
       st = await evalJS(API.state)
     }
+    await evalJS(API.restoreSize)
+    st = await evalJS(API.state)
     await evalJS(API.mute)
     await evalJS(API.wake)
     await sleep(300)
@@ -350,10 +352,10 @@ async function main() {
     // 6. 四个弹窗都不许出窗口（设置面板被 Artplayer 算到屏幕外就是这里抓出来的）
     const p = await evalJS(API.panels)
     const inWin = (r) => Array.isArray(r) && r[0] >= -1 && r[1] >= -1 && r[2] <= p.win[0] + 1 && r[3] <= p.win[1] + 1
-    check('倍速菜单在窗口内', inWin(p.rate), `rect=${JSON.stringify(p.rate)} win=${p.win}`)
+    check('播放设置面板在窗口内', inWin(p.rate), `rect=${JSON.stringify(p.rate)} win=${p.win}`)
     check(
-      '倍速档位 0.1×→3× 十档以上',
-      Array.isArray(p.rateItems) && p.rateItems.length >= 10 && p.rateItems[0] === '0.1×' && p.rateItems[p.rateItems.length - 1] === '3.0×',
+      '倍速档位 0.1×→5× 十三档',
+      Array.isArray(p.rateItems) && p.rateItems.length === 13 && p.rateItems[0] === '0.1×' && p.rateItems[p.rateItems.length - 1] === '5.0×',
       JSON.stringify(p.rateItems)
     )
     check('弹幕设置在窗口内', inWin(p.dmx), `rect=${JSON.stringify(p.dmx)} win=${p.win}`)

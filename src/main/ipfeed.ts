@@ -178,8 +178,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
 const deadSites = new Set<string>()
 
 function pickSites(): { id: string; name: string; api: string }[] {
-  // B站适配源只出美食/戏曲，和漫威/DC片池无关，不浪费它的请求
-  const all = activeSites().filter((s) => s.kind !== 'bili')
+  // B站 / M3U / 脚本 / 猫源这类片源字段差异大，漫威/DC 扫描只走 CMS 直连站
+  const all = activeSites().filter((s) => !s.kind || s.kind === 'cms')
   const alive = all.filter((s) => !deadSites.has(s.id))
   // 活着的站排前面，不够再用没响应的补齐；不能因为活站不到 2 个就退回前 4 个死站
   const ordered = [...alive, ...all.filter((s) => deadSites.has(s.id))]

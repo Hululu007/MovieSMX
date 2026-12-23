@@ -40,6 +40,8 @@ const initial: State = {
   settings: {
     accent: '#3b82f6',
     bgColor: '#000000',
+    bgSwatches: [],
+    accentSwatches: [],
     bgImage: 'aurora',
     bgOn: true,
     bgBlur: 7,
@@ -175,8 +177,22 @@ export async function loadSubs(): Promise<void> {
   set({ subs: await window.api.subs.list() })
 }
 
+/** 去掉 Electron IPC 的英文前后缀，只把主进程给的中文原因露给用户 */
+function cleanIpcError(err: unknown): Error {
+  const raw = String((err as Error)?.message || err || '未知错误')
+  const msg = raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+    .replace(/^(?:Error|SyntaxError|TypeError|RangeError):\s*/i, '')
+    .trim()
+  return new Error(msg || '操作失败，请稍后重试')
+}
+
 export async function addSub(url: string, name?: string): Promise<void> {
-  await window.api.subs.add(url, name)
+  try {
+    await window.api.subs.add(url, name)
+  } catch (err) {
+    throw cleanIpcError(err)
+  }
   await loadSubs()
   toast('订阅已添加，正在同步…')
   await syncAll()
@@ -201,7 +217,7 @@ export async function syncSub(id: string): Promise<void> {
     await loadSubs()
     toast('同步完成')
   } catch (err) {
-    toast(`同步失败：${(err as Error).message}`)
+    toast(`同步失败：${cleanIpcError(err).message}`)
   } finally {
     set({ syncing: false })
   }

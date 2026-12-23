@@ -117,6 +117,7 @@ declare global {
         hide: (id: string, hidden: boolean) => Promise<Subscription[]>
         sync: (id: string) => Promise<Subscription>
         syncAll: () => Promise<Subscription[]>
+        openCatPaw: (id: string) => Promise<string>
       }
       nas: {
         list: () => Promise<NasSource[]>
@@ -172,6 +173,7 @@ declare global {
       crashExport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
       crashClear: () => Promise<boolean>
       search: (wd: string, streamId?: string) => Promise<VodBundle[]>
+      suggest: (wd: string) => Promise<string[]>
       onSearchChunk: (fn: (streamId: string, bundles: VodBundle[]) => void) => () => void
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>
       play: (siteId: string, vodId: string) => Promise<PlayPayload>
