@@ -1,10 +1,18 @@
 # MovieSMX
 
+[![Telegram 飞机群](https://img.shields.io/badge/Telegram-飞机群%20·%20Bug%20反馈%20%2F%20使用体验-26A5E4?logo=telegram&logoColor=white)](https://t.me/+dwhnZiwRbHg3NDI9)
+
 用 AI 从头到尾搓出来的 Windows 桌面影视播放器。
 
 界面风格借鉴了不少常见 App，功能围绕「搜片、看片、追剧、管片库」展开：聚合搜片、在线与本地播放、弹幕、4K 超分、AI 找片、下载、追剧、NAS 片库和电视直播，都收在同一个窗口里。
 
 技术栈：Electron + React + TypeScript，播放器内核使用 ArtPlayer，HLS 使用 hls.js。业务代码全部自研，没有 fork 任何现成播放器项目。
+
+## 交流与反馈（Telegram 飞机群）
+
+欢迎加入 **Telegram（飞机）群**，反馈软件 Bug、说说使用体验、提改善建议，或者随便聊聊使用心得：
+
+👉 **群聊链接：** https://t.me/+dwhnZiwRbHg3NDI9
 
 ## 下载
 
