@@ -7,13 +7,15 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "dev": "electron-vite dev",
-    "dev:debug": "electron-vite dev --remoteDebuggingPort=9222",
+    "dev": "node scripts/run-internal.mjs electron-vite dev",
+    "dev:debug": "node scripts/run-internal.mjs electron-vite dev --remoteDebuggingPort=9222",
     "build": "electron-vite build",
+    "build:internal": "node scripts/run-internal.mjs electron-vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "build:win": "electron-vite build && electron-builder --win",
+    "build:win": "npm run build && node scripts/check-release-clean.cjs && electron-builder --win",
+    "build:internal:win": "npm run build:internal && electron-builder --win --config.directories.output=release-internal",
     "test:layout": "node scripts/test-stage.mjs",
     "smoke": "node scripts/smoke.cjs",
     "prebuild": "node scripts/patch-danmu-host.cjs && node scripts/build-brightness.cjs"

@@ -3512,3 +3512,40 @@ export function seedPreset(): void {
   ])
 }
 
+/**
+ * 工程版专属内置猫源：只有构建期通过 .internal-sources.json 注入了地址才生效。
+ * 公共发布构建里 __INTERNAL_CATPAW_URL__ 恒为空字符串，不会创建这个订阅。
+ */
+export async function ensureInternalCatPaw(): Promise<void> {
+  const url = __INTERNAL_CATPAW_URL__
+  if (!url) return
+  const existing = subStore.get().find((s) => s.url === url)
+  if (existing) {
+    if (existing.enabled && existing.sites.length === 0) {
+      try {
+        await syncSub(existing.id)
+      } catch {
+        /* 错误已写入订阅，后续手动同步或下次启动会重试 */
+      }
+    }
+    return
+  }
+  const stamp = Date.now()
+  const sub: Subscription = {
+    id: newId('sub'),
+    name: '内置猫源 · 工程版',
+    url,
+    enabled: true,
+    sites: [],
+    live: [],
+    syncedAt: stamp,
+    sourceType: 'catpaw'
+  }
+  subStore.update((list) => (list.some((s) => s.url === url) ? list : [...list, sub]))
+  try {
+    await syncSub(sub.id)
+  } catch {
+    /* syncSub 已把错误写进订阅，下次启动或手动同步会重试 */
+  }
+}
+

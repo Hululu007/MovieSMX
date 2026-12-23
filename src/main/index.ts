@@ -11,7 +11,7 @@ import { installLocalFiles, isVideoFile, registerLocalScheme } from './local'
 import { installNasProtocol, registerNasScheme } from './nas'
 import { dlState, initDownloads, setDlPush } from './downloads'
 import { ensureDanmakuService } from './danmakuService'
-import { checkFollows, ensurePresetTestSites, getSettings, listFollows, migrateOnce, repairLocalSubs, seedPreset, setFollowPush, warmFeeds } from './service'
+import { checkFollows, ensureInternalCatPaw, ensurePresetTestSites, getSettings, listFollows, migrateOnce, repairLocalSubs, seedPreset, setFollowPush, warmFeeds } from './service'
 import { notifyFollow, setFollowOpenHandler } from './followNotify'
 import { lastSync, setSyncPush, syncNow } from './sync'
 import * as meta from './meta'
@@ -484,6 +484,7 @@ if (!gotLock) {
     repairLocalSubs()
     ensurePresetTestSites()
     seedPreset()
+    void ensureInternalCatPaw()
     createWindow()
     createTray()
     registerIpc(win!)

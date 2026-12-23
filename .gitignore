@@ -1,7 +1,10 @@
 node_modules/
 out/
 release/
+release-internal/
 /data/
+# 仅本机工程版使用的内嵌源（绝不进仓库、不随发布包打包）
+.internal-sources.json
 .dev-out.log
 .dev-err.log
 *.tsbuildinfo
