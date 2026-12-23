@@ -13014,18 +13014,31 @@ select:focus {
 }
 
 .search-wrap .search-box {
-  width: min(380px, 31vw);
+  width: min(430px, 34vw);
   flex: 0 1 auto;
 }
 
+/* 搜索按钮嵌进搜索栏内部右侧 */
+.search-wrap .search-box input {
+  padding-right: 90px;
+}
+
+.search-wrap .search-kbd {
+  right: 64px;
+}
+
 .search-submit {
-  height: 38px;
-  padding: 0 15px;
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 2;
+  height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   backdrop-filter: blur(14px) saturate(1.2);

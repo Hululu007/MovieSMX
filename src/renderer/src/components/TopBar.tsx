@@ -189,16 +189,16 @@ export function TopBar(): JSX.Element {
             }}
           />
           <span className="search-kbd">/</span>
+          <button
+            type="button"
+            className="search-submit"
+            title="搜索"
+            aria-label="搜索"
+            onClick={submit}
+          >
+            搜索
+          </button>
         </div>
-        <button
-          type="button"
-          className="search-submit"
-          title="搜索"
-          aria-label="搜索"
-          onClick={submit}
-        >
-          搜索
-        </button>
         <button
           type="button"
           className={`search-nas${nasSearch ? ' is-on' : ''}`}
