@@ -72,6 +72,7 @@ interface RawVod {
   vod_content?: string
   vod_score?: string | number
   type_name?: string
+  vod_class?: string
   vod_play_from?: string
   vod_play_url?: string
 }
@@ -205,7 +206,10 @@ function toVod(raw: RawVod, siteId: string, siteName: string): Vod {
     director: raw.vod_director ?? '',
     content: stripTags(raw.vod_content ?? ''),
     score: raw.vod_score ? String(raw.vod_score) : '',
-    typeName: raw.type_name ?? ''
+    typeName: raw.type_name ?? '',
+    ...(raw.vod_class
+      ? { classes: stripTags(String(raw.vod_class)).replace(/\s+/g, ' ').trim().slice(0, 200) }
+      : {})
   }
 }
 
@@ -289,9 +293,16 @@ export async function listSite(
   site: { id: string; name: string; api: string },
   page = 1,
   typeId?: number | string,
-  timeout = 12000
+  timeout = 12000,
+  extra?: { year?: string; area?: string }
 ): Promise<Vod[]> {
-  const url = buildApiUrl(site.api, { ac: 'detail', pg: page, t: typeId })
+  const url = buildApiUrl(site.api, {
+    ac: 'detail',
+    pg: page,
+    t: typeId,
+    year: extra?.year,
+    area: extra?.area
+  })
   const text = await fetchText(url, undefined, timeout)
   const json = JSON.parse(text) as ApiPayload
   return (json.list ?? [])

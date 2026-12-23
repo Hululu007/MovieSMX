@@ -1,6 +1,7 @@
 import { BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { IPC } from '@shared/types'
+import type { CatFilter } from '@shared/catfilter'
 import type {
   AiConfigPatch,
   AiTurn,
@@ -257,7 +258,9 @@ export function registerIpc(win: BrowserWindow): void {
   // ---- 内容
   ipcMain.handle(IPC.home, () => svc.home())
   ipcMain.handle(IPC.homeCached, () => svc.homeCached())
-  ipcMain.handle(IPC.categoryFeed, (_e, bucket: CatKey, page: number) => svc.categoryFeed(bucket, page))
+  ipcMain.handle(IPC.categoryFeed, (_e, bucket: CatKey, page: number, filter?: Partial<CatFilter>) =>
+    svc.categoryFeed(bucket, page, filter)
+  )
   ipcMain.handle(IPC.categoryReseed, () => svc.reseedFeeds())
   ipcMain.handle(IPC.curated, (_e, bucket: CatKey, n: number, salt?: number) =>
     svc.curatedPicks(bucket, n, salt ?? 0)

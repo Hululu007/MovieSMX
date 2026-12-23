@@ -36,6 +36,16 @@ import { JsonFile, dataDir } from './store'
 import { followHasUpdate, parseEpisodeCount } from '@shared/follow'
 import { metaBackdrop } from './meta'
 import { cleanBackdropUrl, externalBackdrop } from './backdrop'
+import {
+  catFilterActive,
+  genreTextMatches,
+  isFilterCat,
+  matchCatFilter,
+  normalizeCatFilter,
+  regionIdOf,
+  regionServerValue
+} from '@shared/catfilter'
+import type { CatFilter, FilterCat } from '@shared/catfilter'
 
 /* ------------------------------------------------------------------ 存储 */
 
@@ -545,9 +555,15 @@ interface SiteClass {
 }
 
 /** 站点分流：B站适配站点走本地 bili.ts，其余走苹果 CMS JSON 接口 */
-async function listSiteAny(site: Site, pg: number, typeId?: string, timeout = 10000): Promise<Vod[]> {
+async function listSiteAny(
+  site: Site,
+  pg: number,
+  typeId?: string,
+  timeout = 10000,
+  extra?: { year?: string; area?: string }
+): Promise<Vod[]> {
   if (site.kind === 'bili') return biliList(site, typeId ?? '', pg)
-  return listSite(site, pg, typeId, timeout)
+  return listSite(site, pg, typeId, timeout, extra)
 }
 
 async function searchSiteAny(site: Site, keyword: string, timeout = 10000): Promise<Vod[]> {
@@ -639,7 +655,7 @@ function shuffled<T>(arr: T[], seed: number): T[] {
  * 分类流：把所有站点的（分类）组合排成一条长队，每页取 8 个组合并发拉。
  * 队列走完一轮后所有组合一起往后翻一页，所以能一直往下滚。
  */
-export async function categoryFeed(
+async function categoryBaseFeed(
   bucket: CatKey,
   page = 0
 ): Promise<{ items: Vod[]; hasMore: boolean }> {
@@ -721,6 +737,160 @@ export async function categoryFeed(
     }
   }
   return { items, hasMore: full && page < 60 }
+}
+
+/* ------------------------------------------------- 分类筛选（年份 / 地区 / 类型） */
+
+const FILTER_PAGE_SIZE = 36
+const FILTER_POOL_TARGET = 72
+const FILTER_POOL_PAGES = 2
+const FILTER_FETCH_TIMEOUT = 6500
+
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<(R | null)[]> {
+  const out: (R | null)[] = new Array(items.length).fill(null)
+  let idx = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = idx++
+      if (i >= items.length) return
+      try {
+        out[i] = await fn(items[i])
+      } catch {
+        out[i] = null
+      }
+    }
+  })
+  await Promise.all(workers)
+  return out
+}
+
+function filterServerParams(filter: CatFilter): { year?: string; area?: string } {
+  const out: { year?: string; area?: string } = {}
+  if (/^\d{4}$/.test(filter.year)) out.year = filter.year
+  const area = regionServerValue(filter.region)
+  if (area) out.area = area
+  return out
+}
+
+/** 先按站点分类名收窄请求范围：电影看类型，剧集/综艺/动漫看地区；收不到就退回全部 */
+function pickFilterTypes(bucket: FilterCat, types: SiteClass[], filter: CatFilter): string[] {
+  const ids: string[] = []
+  for (const t of types) {
+    if (catOf(t.name) !== bucket) continue
+    const hasChild = types.some((c) => c.pid === t.id)
+    if (!hasChild) ids.push(t.id)
+  }
+  if (!ids.length) {
+    for (const t of types) if (catOf(t.name) === bucket) ids.push(t.id)
+  }
+  if (!ids.length) return []
+  const nameById = new Map(types.map((t) => [t.id, t.name]))
+  if (bucket === 'movie' && filter.genre !== 'all') {
+    const narrowed = ids.filter((id) => genreTextMatches(nameById.get(id) ?? '', filter.genre))
+    if (narrowed.length) return narrowed
+  }
+  if (filter.region !== 'all' && (bucket === 'tv' || bucket === 'show' || bucket === 'anime')) {
+    const narrowed = ids.filter((id) => {
+      const rid = regionIdOf(nameById.get(id) ?? '')
+      return !rid || rid === 'other' || rid === filter.region
+    })
+    if (narrowed.length) return narrowed
+  }
+  return ids
+}
+
+async function buildFilteredPool(bucket: FilterCat, filter: CatFilter): Promise<Vod[]> {
+  const sites = activeSites().slice(0, 6)
+  if (!sites.length) return []
+  const infos = await Promise.all(
+    sites.map(async (site) => {
+      const types = await siteClasses(site).catch(() => [] as SiteClass[])
+      return { site, typeIds: pickFilterTypes(bucket, types, filter) }
+    })
+  )
+  const combos: { site: Site; typeId: string }[] = []
+  for (const info of infos) {
+    for (const typeId of info.typeIds) combos.push({ site: info.site, typeId })
+  }
+  if (!combos.length) return []
+
+  const extra = filterServerParams(filter)
+  const seenItem = new Set<string>()
+  const byName = new Map<string, Vod>()
+  const collected: Vod[] = []
+  const absorb = (vod: Vod): void => {
+    if (!vod.pic) return
+    if (isAdult(vod)) return
+    const ik = `${vod.siteId}-${vod.vodId}`
+    if (seenItem.has(ik)) return
+    let nk = nameKey(vod.name)
+    if (vod.year) nk += `#${vod.year}`
+    if (!nk) return
+    const kept = byName.get(nk)
+    if (kept) {
+      if (!kept.score && vod.score) kept.score = vod.score
+      if (!kept.year && vod.year) kept.year = vod.year
+      if (!kept.area && vod.area) kept.area = vod.area
+      if (!kept.classes && vod.classes) kept.classes = vod.classes
+      if (!kept.typeName && vod.typeName) kept.typeName = vod.typeName
+      if (!kept.remarks && vod.remarks) kept.remarks = vod.remarks
+      seenItem.add(ik)
+      return
+    }
+    seenItem.add(ik)
+    byName.set(nk, vod)
+    collected.push(vod)
+  }
+
+  const maxPages = bucket === 'doc' ? 3 : FILTER_POOL_PAGES
+  for (let pg = 1; pg <= maxPages; pg++) {
+    const wave = await mapLimit(combos, 10, (c) => {
+      const key = `catf:${c.site.id}:${c.typeId}:${pg}:${extra.year ?? ''}:${extra.area ?? ''}`
+      return cached(key, 5 * 60_000, () =>
+        listSiteAny(c.site, pg, c.typeId, FILTER_FETCH_TIMEOUT, extra)
+      )
+    })
+    for (const list of wave) {
+      if (!list) continue
+      for (const vod of list) absorb(vod)
+    }
+    const matched = collected.filter((v) => matchCatFilter(v, filter)).length
+    if (matched >= FILTER_POOL_TARGET) break
+  }
+  return collected.filter((v) => matchCatFilter(v, filter))
+}
+
+async function categoryFilteredFeed(
+  bucket: FilterCat,
+  page: number,
+  filter: CatFilter
+): Promise<{ items: Vod[]; hasMore: boolean }> {
+  const sig = `${filter.year}|${filter.region}|${filter.genre}`
+  const pool = await cached(`catfilter:${bucket}:${sig}`, 10 * 60_000, () =>
+    buildFilteredPool(bucket, filter)
+  )
+  const ordered = shuffled(pool, feedSeed)
+  const start = Math.max(0, page) * FILTER_PAGE_SIZE
+  return {
+    items: ordered.slice(start, start + FILTER_PAGE_SIZE),
+    hasMore: ordered.length > start + FILTER_PAGE_SIZE
+  }
+}
+
+export async function categoryFeed(
+  bucket: CatKey,
+  page = 0,
+  rawFilter?: Partial<CatFilter>
+): Promise<{ items: Vod[]; hasMore: boolean }> {
+  const filter = normalizeCatFilter(rawFilter)
+  if (isFilterCat(bucket) && catFilterActive(filter)) {
+    return categoryFilteredFeed(bucket, Math.max(0, Math.floor(page)), filter)
+  }
+  return categoryBaseFeed(bucket, page)
 }
 
 /* ------------------------------------------------- 精选：豆瓣高分/公认好片 */

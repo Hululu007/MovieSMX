@@ -2,6 +2,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { CatKey, RatingHint, SiteCatKey, TodayPicks, Vod } from '@shared/types'
+import {
+  EMPTY_CAT_FILTER,
+  REGION_FILTER_OPTIONS,
+  YEAR_FILTER_OPTIONS,
+  catFilterActive,
+  catFilterCount,
+  catFilterSummary,
+  genreFilterOptions,
+  isFilterCat
+} from '@shared/catfilter'
+import type { CatFilter } from '@shared/catfilter'
 import { isAdult } from '@shared/adult'
 import { curatedRank } from '@shared/curated'
 import { VodCard } from '@/components/VodCard'
@@ -303,6 +314,14 @@ export function Categories(): JSX.Element {
   const [busyShuffle, setBusyShuffle] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [err, setErr] = useState('')
+  const filterCat = isFilterCat(cat) ? cat : null
+  const [filter, setFilter] = useState<CatFilter>(() => ({ ...EMPTY_CAT_FILTER }))
+  const [filterOpen, setFilterOpen] = useState(false)
+  const filterRef = useRef<CatFilter>({ ...EMPTY_CAT_FILTER })
+  const filterWrapRef = useRef<HTMLDivElement>(null)
+  const filterCount = filterCat ? catFilterCount(filter) : 0
+  const filterOn = !!filterCat && catFilterActive(filter)
+  const filterSummary = filterCat ? catFilterSummary(filterCat, filter) : []
   const ratings = useStore((s) => s.ratings)
   const settings = useStore((s) => s.settings)
   const { active: hideWatched, isWatched } = useDoubanFilter()
@@ -389,11 +408,13 @@ export function Categories(): JSX.Element {
         setMixSalt((n) => n + 1)
         return
       }
-      FEED_CACHE.delete(cat)
-      try {
-        localStorage.removeItem(FEED_LS + cat)
-      } catch {
-        /* 删不掉也无所谓，内存里那份已经没了 */
+      if (!filterOn) {
+        FEED_CACHE.delete(cat)
+        try {
+          localStorage.removeItem(FEED_LS + cat)
+        } catch {
+          /* 删不掉也无所谓，内存里那份已经没了 */
+        }
       }
       setItems([])
       pageRef.current = 0
@@ -407,11 +428,14 @@ export function Categories(): JSX.Element {
   const load = useCallback(async (target: CatKey, next: number, reset: boolean): Promise<void> => {
     if (isIp(target) || (target as string) === 'picks') return
     const siteCat = target as SiteCatKey
+    const activeFilter =
+      isFilterCat(target) && catFilterActive(filterRef.current) ? filterRef.current : undefined
+    const filtered = !!activeFilter
     // 换分类时新请求直接顶掉旧的；同分类滚动时不允许并发
     if (!reset && busyRef.current) return
     if (!reset && !hasMoreRef.current) return
-    // 首屏有内存缓存：先把图铺上，再静默刷新第一页
-    if (reset) {
+    // 首屏有内存缓存：先把图铺上，再静默刷新第一页；筛选结果不进普通分类缓存
+    if (reset && !filtered) {
       const hit = FEED_CACHE.get(target)
       if (hit && Date.now() - hit.at < FEED_TTL && hit.items.length) {
         setItems(hit.items)
@@ -425,14 +449,23 @@ export function Categories(): JSX.Element {
     setLoading(true)
     setErr('')
     try {
-      const res = await window.api.categoryFeed(siteCat, next)
+      const res = await window.api.categoryFeed(siteCat, next, activeFilter)
       if (seq !== seqRef.current) return
       /*
        * 采集站偶尔整个回空（限流、抽风）。以前这里直接 setItems([])，
        * 屏幕上已经铺好的卡片会瞬间全清掉，看着就像「卡片全丢了、加载不出来」。
        * 现在只要有旧片单就留着，并自动再试两次，别让用户盯着空页。
+       * 带筛选条件时不自动重试：空结果就是当前条件下没有片，交给空状态引导重置。
        */
       if (reset && !res.items.length) {
+        if (filtered) {
+          emptyTries.current = 0
+          pageRef.current = 0
+          hasMoreRef.current = false
+          setHasMore(false)
+          setItems([])
+          return
+        }
         if (emptyTries.current < 2) {
           emptyTries.current += 1
           setErr('这个分类这会儿没返回片子，正在自动重试…')
@@ -446,7 +479,7 @@ export function Categories(): JSX.Element {
         return
       }
       emptyTries.current = 0
-      if (reset && res.items.length) {
+      if (reset && res.items.length && !filtered) {
         const entry: FeedEntry = { items: res.items, hasMore: res.hasMore, at: Date.now() }
         FEED_CACHE.set(target, entry)
         writeFeed(target, entry)
@@ -470,10 +503,59 @@ export function Categories(): JSX.Element {
     }
   }, [])
 
+  const applyFilter = (patch: Partial<CatFilter>): void => {
+    const next: CatFilter = { ...filterRef.current, ...patch }
+    if (
+      next.year === filterRef.current.year &&
+      next.region === filterRef.current.region &&
+      next.genre === filterRef.current.genre
+    ) {
+      return
+    }
+    filterRef.current = next
+    setFilter(next)
+    if (!isFilterCat(cat)) return
+    setErr('')
+    setItems([])
+    setHasMore(true)
+    setLoading(true)
+    pageRef.current = 0
+    hasMoreRef.current = true
+    emptyTries.current = 0
+    const box = document.querySelector('.app-content')
+    if (box) box.scrollTop = 0
+    void load(cat, 0, true)
+  }
+
+  const resetFilter = (): void => {
+    applyFilter({ ...EMPTY_CAT_FILTER })
+  }
+
+  useEffect(() => {
+    if (!filterOpen) return
+    const onDown = (e: PointerEvent): void => {
+      const wrap = filterWrapRef.current
+      if (wrap && e.target instanceof Node && !wrap.contains(e.target)) setFilterOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setFilterOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [filterOpen])
+
   // 换分类：有内存缓存就直接铺上（不闪骨架），没有才清空等新的一页
   useEffect(() => {
     catRef.current = cat
     localStorage.setItem(LAST_KEY, cat)
+    const emptyFilter = { ...EMPTY_CAT_FILTER }
+    filterRef.current = emptyFilter
+    setFilter(emptyFilter)
+    setFilterOpen(false)
     hasMoreRef.current = true
     pageRef.current = 0
     emptyTries.current = 0
@@ -803,8 +885,82 @@ export function Categories(): JSX.Element {
               </div>
               {items.length ? (
                 <span className="cat-count">
-                  {sort === 'rating' ? `${items.length} 部 · 已评分 ${ratedCount}` : `${items.length} 部`}
+                  {filterOn
+                    ? `已筛选 · ${items.length}${hasMore ? '+' : ''} 部`
+                    : sort === 'rating'
+                      ? `${items.length} 部 · 已评分 ${ratedCount}`
+                      : `${items.length} 部`}
                 </span>
+              ) : null}
+              {filterCat ? (
+                <div className="cf-wrap" ref={filterWrapRef}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm cf-btn${filterCount ? ' has-on' : ''}`}
+                    title={filterCount ? `筛选：${filterSummary.join(' / ')}` : '筛选年份、地区、类型'}
+                    aria-haspopup="dialog"
+                    aria-expanded={filterOpen}
+                    onClick={() => setFilterOpen((v) => !v)}
+                  >
+                    <Icon name="filter" size={12} /> 筛选
+                    {filterCount ? <span className="cf-badge">{filterCount}</span> : null}
+                  </button>
+                  {filterOpen ? (
+                    <div className="cf-pop" role="dialog" aria-label="筛选条件">
+                      <div className="cf-head">
+                        <span className="cf-title">筛选</span>
+                        <span className="cf-sub">
+                          {filterCount ? `已选 ${filterCount} 项` : '单选条件，可同时组合'}
+                        </span>
+                        <button
+                          type="button"
+                          className="cf-reset"
+                          disabled={!filterCount}
+                          onClick={resetFilter}
+                        >
+                          清空
+                        </button>
+                        <button
+                          type="button"
+                          className="cf-close"
+                          aria-label="关闭筛选"
+                          onClick={() => setFilterOpen(false)}
+                        >
+                          <Icon name="close" size={13} />
+                        </button>
+                      </div>
+                      {(
+                        [
+                          { key: 'year' as const, label: '年份', options: YEAR_FILTER_OPTIONS },
+                          { key: 'region' as const, label: '地区', options: REGION_FILTER_OPTIONS },
+                          {
+                            key: 'genre' as const,
+                            label: '类型',
+                            options: genreFilterOptions(filterCat)
+                          }
+                        ] as const
+                      ).map((row) => (
+                        <div className="cf-row" key={row.key}>
+                          <span className="cf-label">{row.label}</span>
+                          <div className="cf-opts">
+                            {row.options.map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={`cf-opt${filter[row.key] === opt.value ? ' on' : ''}`}
+                                onClick={() =>
+                                  applyFilter({ [row.key]: opt.value } as Partial<CatFilter>)
+                                }
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
               <button
                 type="button"
@@ -866,7 +1022,7 @@ export function Categories(): JSX.Element {
         </div>
       ) : null}
 
-      {!noSources && HERO_TABS.has(cat) ? (
+      {!noSources && HERO_TABS.has(cat) && !filterOn ? (
         visibleHero?.items.length ? (
           <TodayHero
           picks={visibleHero}
@@ -939,6 +1095,23 @@ export function Categories(): JSX.Element {
         <div className="cat-empty">
           <Icon name="star" size={24} />
           <p>当前页的片子都已在豆瓣标记为「看过」，已按设置隐藏。可在「豆瓣」页关闭自动隐藏。</p>
+        </div>
+      ) : null}
+
+      {!noSources &&
+      cat !== 'picks' &&
+      !isIp(cat) &&
+      !shown.length &&
+      !items.length &&
+      !loading &&
+      !err &&
+      filterOn ? (
+        <div className="cat-empty">
+          <Icon name="filter" size={24} />
+          <p>当前筛选条件下没找到片子，换个年份、地区或类型试试。</p>
+          <button type="button" className="btn btn-sm" onClick={resetFilter}>
+            <Icon name="refresh" size={13} /> 重置筛选
+          </button>
         </div>
       ) : null}
 

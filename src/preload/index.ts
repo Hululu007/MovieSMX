@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '@shared/types'
+import type { CatFilter } from '@shared/catfilter'
 
 const api = {
   info: () => ipcRenderer.invoke(IPC.info),
@@ -49,7 +50,8 @@ const api = {
   },
   home: () => ipcRenderer.invoke(IPC.home),
   homeCached: () => ipcRenderer.invoke(IPC.homeCached),
-  categoryFeed: (bucket: string, page: number) => ipcRenderer.invoke(IPC.categoryFeed, bucket, page),
+  categoryFeed: (bucket: string, page: number, filter?: Partial<CatFilter>) =>
+    ipcRenderer.invoke(IPC.categoryFeed, bucket, page, filter),
   categoryReseed: () => ipcRenderer.invoke(IPC.categoryReseed),
   curated: (bucket: string, n: number, salt?: number) =>
     ipcRenderer.invoke(IPC.curated, bucket, n, salt ?? 0),

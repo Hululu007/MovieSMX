@@ -53,6 +53,8 @@ export interface Vod {
   content: string
   score: string
   typeName: string
+  /** 采集站的 vod_class（逗号分隔的类型标签，如「动作,科幻,奇幻」），供分类筛选使用 */
+  classes?: string
 }
 
 export interface Episode {

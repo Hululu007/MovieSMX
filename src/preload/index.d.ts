@@ -1,3 +1,4 @@
+import type { CatFilter } from '@shared/catfilter'
 import type {
   AiChatResult,
   AiConfig,
@@ -152,7 +153,7 @@ declare global {
           force?: boolean
         ) => Promise<{ items: Vod[]; running: boolean; done: number; total: number; at: number }>
       }
-      categoryFeed: (bucket: CatKey, page: number) => Promise<CatFeed>
+      categoryFeed: (bucket: CatKey, page: number, filter?: Partial<CatFilter>) => Promise<CatFeed>
       categoryReseed: () => Promise<number>
       curated: (bucket: CatKey, n: number, salt?: number) => Promise<Vod[]>
       curatedMix: (n: number, salt?: number) => Promise<Vod[]>
