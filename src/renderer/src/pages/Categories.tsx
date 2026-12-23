@@ -74,15 +74,6 @@ const IP_KEYS = new Set<TabKey>(['marvel', 'dc'])
 const isIp = (k: TabKey): k is 'marvel' | 'dc' => IP_KEYS.has(k)
 const isEthicsKey = (k: TabKey): boolean => k === 'movie' || k === 'dc'
 
-type SortKey = 'default' | 'rating' | 'yearNew' | 'yearOld'
-
-const SORTS: { key: SortKey; label: string; tip: string }[] = [
-  { key: 'default', label: '推荐', tip: '评分高的在前面，同一档里每次打开换个顺序' },
-  { key: 'rating', label: '评分', tip: '豆瓣分优先，没有豆瓣就看烂番茄，评分高的在前' },
-  { key: 'yearNew', label: '新→旧', tip: '年份新的在前' },
-  { key: 'yearOld', label: '旧→新', tip: '年份老的在前' }
-]
-
 /**
  * 推荐档的会话种子：每次开软件换一个。
  * 片单本身由主进程打散（不同启动取队列的不同段），这里再把同一档里
@@ -100,7 +91,6 @@ function hashKey(s: string, seed: number): number {
 }
 
 const LAST_KEY = 'moviesmx.cat'
-const SORT_KEY = 'moviesmx.catsort'
 
 interface FeedEntry {
   items: Vod[]
@@ -251,12 +241,6 @@ export function warmCategoryFeeds(): void {
   })
 }
 
-/** 年份取片名后面的四位，取不到当 0 处理 */
-function yearOf(v: Vod): number {
-  const hit = /(\d{4})/.exec(String(v.year ?? ''))
-  return hit ? Number(hit[1]) : 0
-}
-
 /**
  * 排序只认豆瓣和烂番茄：豆瓣分优先，没有就按 10 分制折算烂番茄。
  * 片源自带的 score 不参与——各站打分口径混乱，会把莫名其妙的片顶到前排。
@@ -305,10 +289,6 @@ export function Categories(): JSX.Element {
     },
     [setSearchParams]
   )
-  const [sort, setSort] = useState<SortKey>(() => {
-    const saved = localStorage.getItem(SORT_KEY)
-    return (SORTS.find((s) => s.key === saved)?.key ?? 'default') as SortKey
-  })
   const [items, setItems] = useState<Vod[]>([])
   const [loading, setLoading] = useState(false)
   const [busyShuffle, setBusyShuffle] = useState(false)
@@ -688,7 +668,7 @@ export function Categories(): JSX.Element {
     void primeRatings(items.map((v) => ({ name: v.name, year: v.year ?? '', sub: v.sub ?? '' })))
   }, [items])
 
-  /* 排序在本地做：评分陆续回来会自己往前挪，不用重新抓片单 */
+  /* 分类页固定使用推荐排序：本地按评分分档，评分陆续回来会自己往前挪，不用重新抓片单 */
   const [seed, setSeed] = useState(SESSION_SEED)
   const visibleItems = useMemo(
     () => (hideWatched ? items.filter((v) => !isWatched(v)) : items),
@@ -707,44 +687,26 @@ export function Categories(): JSX.Element {
     }
   }, [hero, hideWatched, isWatched])
   const shown = useMemo(() => {
-    if (sort === 'default') {
-      /*
-       * 推荐档：前 72 条按豆瓣分分四档（≥7.5 / 6.5-7.5 / 有分但更低 / 没查到分），
-       * 档内用会话种子打散。所以「前排一定是好片」这件事是稳的，
-       * 但每次打开具体哪几部、什么顺序都不一样。之后的条目保持原序，滚动时不会乱跳。
-       */
-      const HEAD = 72
-      const head = visibleItems.slice(0, HEAD)
-      const tail = visibleItems.slice(HEAD)
-      const arr = head.map((v, i) => {
-        const s = scoreOf(v, ratings)
-        // 口碑片单里的片单列一档，永远压在其他片前面，档内按片单排名（越出名越靠前）
-        const cr = curatedRank(v.name)
-        if (cr >= 0) return { v, tier: -1, s: 10, k: cr }
-        const tier = s < 0 ? 3 : s >= 7.5 ? 0 : s >= 6.5 ? 1 : 2
-        return { v, tier, s, k: hashKey(`${v.siteId}-${v.vodId}`, seed + i) }
-      })
-      // 同档里评分高的在前；同分再用种子打散，所以每次打开顺序略有不同但前排都是高分
-      arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.s !== a.s ? b.s - a.s : a.k - b.k))
-      return [...arr.map((x) => x.v), ...tail]
-    }
-    const arr = [...visibleItems]
-    if (sort === 'rating') {
-      arr.sort((a, b) => scoreOf(b, ratings) - scoreOf(a, ratings))
-    } else if (sort === 'yearNew') {
-      arr.sort((a, b) => yearOf(b) - yearOf(a))
-    } else {
-      // 年份不知道的沉到最后，别把它顶在第一排
-      arr.sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999))
-    }
-    return arr
-  }, [visibleItems, sort, ratings, seed])
-
-  /* 评分这一档里有多少已经查到分了，让「评分」排序的进度看得见 */
-  const ratedCount = useMemo(() => {
-    if (sort !== 'rating') return 0
-    return visibleItems.reduce((n, v) => n + (scoreOf(v, ratings) > 0 ? 1 : 0), 0)
-  }, [visibleItems, sort, ratings])
+    /*
+     * 推荐档：前 72 条按豆瓣分分四档（≥7.5 / 6.5-7.5 / 有分但更低 / 没查到分），
+     * 档内用会话种子打散。所以「前排一定是好片」这件事是稳的，
+     * 但每次打开具体哪几部、什么顺序都不一样。之后的条目保持原序，滚动时不会乱跳。
+     */
+    const HEAD = 72
+    const head = visibleItems.slice(0, HEAD)
+    const tail = visibleItems.slice(HEAD)
+    const arr = head.map((v, i) => {
+      const s = scoreOf(v, ratings)
+      // 口碑片单里的片单列一档，永远压在其他片前面，档内按片单排名（越出名越靠前）
+      const cr = curatedRank(v.name)
+      if (cr >= 0) return { v, tier: -1, s: 10, k: cr }
+      const tier = s < 0 ? 3 : s >= 7.5 ? 0 : s >= 6.5 ? 1 : 2
+      return { v, tier, s, k: hashKey(`${v.siteId}-${v.vodId}`, seed + i) }
+    })
+    // 同档里评分高的在前；同分再用种子打散，所以每次打开顺序略有不同但前排都是高分
+    arr.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.s !== a.s ? b.s - a.s : a.k - b.k))
+    return [...arr.map((x) => x.v), ...tail]
+  }, [visibleItems, ratings, seed])
 
   // 触底再拉一页
   useEffect(() => {
@@ -867,29 +829,9 @@ export function Categories(): JSX.Element {
             </>
           ) : isIp(cat) ? null : (
             <>
-              <div className="seg seg-sm" role="group" aria-label="排序方式">
-                {SORTS.map((s) => (
-                  <button
-                    key={s.key}
-                    type="button"
-                    title={s.tip}
-                    className={sort === s.key ? 'on' : ''}
-                    onClick={() => {
-                      setSort(s.key)
-                      localStorage.setItem(SORT_KEY, s.key)
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
               {items.length ? (
                 <span className="cat-count">
-                  {filterOn
-                    ? `已筛选 · ${items.length}${hasMore ? '+' : ''} 部`
-                    : sort === 'rating'
-                      ? `${items.length} 部 · 已评分 ${ratedCount}`
-                      : `${items.length} 部`}
+                  {filterOn ? `已筛选 · ${items.length}${hasMore ? '+' : ''} 部` : `${items.length} 部`}
                 </span>
               ) : null}
               {filterCat ? (
