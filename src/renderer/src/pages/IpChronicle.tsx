@@ -25,6 +25,7 @@ export interface ChronEntry {
 
 export const UNIVERSE_META: Record<IpUniverse, { label: string; color: string }> = {
   mcu: { label: 'MCU 主宇宙', color: '#e23636' },
+  'marvel-side': { label: '漫威衍生支线', color: '#a855f7' },
   xmen: { label: 'X战警宇宙', color: '#f0a43c' },
   ff: { label: '神奇四侠宇宙', color: '#3b82f6' },
   sony: { label: '索尼蜘蛛侠宇宙', color: '#ec4899' },
@@ -37,7 +38,7 @@ export const UNIVERSE_META: Record<IpUniverse, { label: string; color: string }>
 }
 
 export const UNIVERSE_ORDER: Record<'marvel' | 'dc', IpUniverse[]> = {
-  marvel: ['mcu', 'xmen', 'ff', 'sony', 'marvel-classic'],
+  marvel: ['mcu', 'marvel-side', 'xmen', 'ff', 'sony', 'marvel-classic'],
   dc: ['dceu', 'dcu', 'batman', 'dc-indie', 'dc-tv']
 }
 
@@ -96,8 +97,8 @@ function byReleaseDesc(a: ChronEntry, b: ChronEntry): number {
 function sortLane(list: ChronEntry[], sort: ChronSort, universe: IpUniverse): ChronEntry[] {
   const out = [...list]
   // 剧情时间线只对 MCU 主宇宙有意义；倒序展示，最新剧情在最左。
-  // MCU 主线占 1~55（复联5 收尾），61+ 是派生剧/动画与 Netflix 街头线，
-  // 统一排在主时间线后面，避免跑到最前面冒充“最新”。
+  // MCU 主线占 1~55（复联5 收尾），61+ 是并入主宇宙的 Netflix 街头线、特工卡特等，
+  // 统一排在主时间线后面，避免跑到最前面冒充“最新”；多元/旧 TV 支线已拆到单独泳道。
   if (sort === 'timeline' && universe === 'mcu') {
     out.sort((a, b) => {
       const sideA = a.line > 60 ? 1 : 0
