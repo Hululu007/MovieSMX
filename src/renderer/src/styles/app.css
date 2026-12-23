@@ -10704,6 +10704,8 @@ select:focus {
 
 .page-cat {
   padding-top: var(--catbar-h, 52px);
+  /* 首页 / 分类页铺满窗口：大屏和全屏时不再用 1560px 上限把内容缩在中间 */
+  max-width: none;
 }
 
 .picks-page {
@@ -11668,7 +11670,8 @@ select:focus {
   left: 0;
   right: 0;
   z-index: 40;
-  max-width: 1560px;
+  /* 与全宽的分类内容对齐，避免全屏时分类栏还缩在 1560px 中间 */
+  max-width: none;
   margin: 0 auto;
   padding: 0 28px;
   pointer-events: none;
