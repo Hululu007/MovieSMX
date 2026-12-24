@@ -18,6 +18,7 @@ import { Categories, warmCategoryFeeds } from '@/pages/Categories'
 import { Continue } from '@/pages/Continue'
 import { Live } from '@/pages/Live'
 import { Local } from '@/pages/Local'
+import { LibraryHome } from '@/pages/LibraryHome'
 import { Nas } from '@/pages/Nas'
 import { Privacy } from '@/pages/Privacy'
 import { Downloads } from '@/pages/Downloads'
@@ -42,11 +43,28 @@ function clampNum(raw: unknown, fallback: number, min: number, max: number): num
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
 }
 
+function HomeRoute(): JSX.Element {
+  const libraryMode = useStore((s) => s.settings.libraryMode === true)
+  return libraryMode ? <LibraryHome /> : <Categories />
+}
+
+function LibraryRoute(): JSX.Element {
+  const libraryMode = useStore((s) => s.settings.libraryMode === true)
+  return libraryMode ? <LibraryHome /> : <Navigate to="/" replace />
+}
+
+/** 在线找片相关页面：自有片库模式下统一回「我的片库」 */
+function OnlineOnly({ children }: { children: JSX.Element }): JSX.Element {
+  const libraryMode = useStore((s) => s.settings.libraryMode === true)
+  return libraryMode ? <Navigate to="/" replace /> : children
+}
+
 function Layout(): JSX.Element {
   const location = useLocation()
   const navigate = useNavigate()
   const toastText = useStore((s) => s.toast)
   const settings = useStore((s) => s.settings)
+  const libraryMode = settings.libraryMode === true
   const inPlayer = /^\/play\//.test(location.pathname)
   const follows = useStore((s) => s.follows)
   const [followBannerClosed, setFollowBannerClosed] = useState(false)
@@ -66,10 +84,11 @@ function Layout(): JSX.Element {
     location.pathname === '/local' && Boolean(new URLSearchParams(location.search).get('p'))
   const bare = inPlayer || inLocalPlay
 
-  // 开机就把五个分类的首屏摸进内存，切过去不用等
+  // 开机就把五个分类的首屏摸进内存，切过去不用等；自有片库模式不碰在线源
   useEffect(() => {
+    if (libraryMode) return
     warmCategoryFeeds()
-  }, [])
+  }, [libraryMode])
 
   /*
    * 主题色 / 氛围光 / 毛玻璃：设置一改立刻落到 :root 上，
@@ -189,6 +208,7 @@ function Layout(): JSX.Element {
         {!bare ? <TopBar /> : null}
         {/* 开屏追剧更新提示：有更新才出现，不抢首页内容太多高度 */}
         {!bare &&
+        !libraryMode &&
         !followBannerClosed &&
         updatedFollows.length > 0 &&
         !(location.pathname === '/continue' && new URLSearchParams(location.search).get('tab') === 'follow') ? (
@@ -229,23 +249,23 @@ function Layout(): JSX.Element {
         <div className="app-content">
           <ErrorBoundary resetKey={location.pathname + location.search}>
             <Routes>
-              <Route path="/" element={<Categories />} />
-              <Route path="/categories" element={<Categories />} />
+              <Route path="/" element={<HomeRoute />} />
+              <Route path="/categories" element={<OnlineOnly><Categories /></OnlineOnly>} />
               <Route path="/continue" element={<Continue />} />
               <Route path="/follow" element={<Navigate to="/continue?tab=follow" replace />} />
-              <Route path="/search" element={<Search />} />
+              <Route path="/search" element={<OnlineOnly><Search /></OnlineOnly>} />
               <Route path="/detail/:siteId/:vodId" element={<Detail />} />
               <Route path="/play/:siteId/:vodId/:line/:ep" element={<Player />} />
-              <Route path="/live" element={<Live />} />
+              <Route path="/live" element={<OnlineOnly><Live /></OnlineOnly>} />
               <Route path="/local" element={<Local />} />
               <Route path="/nas" element={<Nas />} />
               <Route path="/privacy" element={<Privacy />} />
-              <Route path="/downloads" element={<Downloads />} />
-              <Route path="/library" element={<Navigate to="/continue?tab=fav" replace />} />
-              <Route path="/douban" element={<Douban />} />
-          <Route path="/bangumi" element={<Bangumi />} />
+              <Route path="/downloads" element={<OnlineOnly><Downloads /></OnlineOnly>} />
+              <Route path="/library" element={<LibraryRoute />} />
+              <Route path="/douban" element={<OnlineOnly><Douban /></OnlineOnly>} />
+              <Route path="/bangumi" element={<OnlineOnly><Bangumi /></OnlineOnly>} />
               <Route path="/settings" element={<Settings />} />
-              <Route path="/ai" element={<AiChat />} />
+              <Route path="/ai" element={<OnlineOnly><AiChat /></OnlineOnly>} />
               {/* 地址栏填了不认识的路径（旧书签、手敲 #/tv 之类）就别白屏，回首页 */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

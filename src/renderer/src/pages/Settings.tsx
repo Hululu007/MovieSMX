@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
 import { AiPanel } from '@/components/AiPanel'
@@ -27,6 +27,7 @@ import {
   syncSub,
   toggleSub,
   toggleSubHidden,
+  toast,
   updateSettings,
   useStore
 } from '@/store'
@@ -541,9 +542,10 @@ function MaintenancePanel(): JSX.Element {
   )
 }
 
-type SettingsGroupId = 'source' | 'play' | 'sync' | 'extend' | 'data'
+type SettingsGroupId = 'mode' | 'source' | 'play' | 'sync' | 'extend' | 'data'
 
 const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; sub: string; icon: string }[] = [
+  { id: 'mode', label: '模式', sub: '在线找片 · 自有片库', icon: 'home' },
   { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 评分 · 健康', icon: 'layers' },
   { id: 'play', label: '播放与界面', sub: '播放 · 首页 · 托盘', icon: 'play' },
   { id: 'sync', label: '同步与追剧', sub: '追剧 · Bangumi · 云同步', icon: 'repeat' },
@@ -558,6 +560,13 @@ const SETTINGS_SECTIONS: {
   desc: string
   keywords: string
 }[] = [
+  {
+    id: 'library-mode',
+    group: 'mode',
+    title: '自有片库模式',
+    desc: '隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库',
+    keywords: '自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
+  },
   {
     id: 'add-sub',
     group: 'source',
@@ -692,6 +701,125 @@ const SETTINGS_SECTIONS: {
     keywords: '关于 版本 项目 主页 github 数据目录 说明'
   }
 ]
+
+function LibraryModePanel(): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const navigate = useNavigate()
+  const [stage, setStage] = useState<0 | 1 | 2>(0)
+  const [busy, setBusy] = useState(false)
+  const on = settings.libraryMode === true
+
+  async function enterLibraryMode(): Promise<void> {
+    if (busy) return
+    setBusy(true)
+    try {
+      await updateSettings({ libraryMode: true })
+      setStage(0)
+      toast('已开启自有片库模式')
+      navigate('/')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function exitLibraryMode(): Promise<void> {
+    await updateSettings({ libraryMode: false })
+    toast('已退出自有片库模式，恢复在线找片')
+    navigate('/')
+  }
+
+  return (
+    <div className="panel">
+      <div className="kv">
+        <div className="kv-key">自有片库模式（仅自有片库）</div>
+        <div className="kv-value ai-cfg-row">
+          <span className="tag">{on ? '已开启' : '未开启'}</span>
+          {on ? (
+            <button type="button" className="btn btn-sm" onClick={() => void exitLibraryMode()}>
+              <Icon name="home" size={13} /> 退出自有片库模式
+            </button>
+          ) : (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => setStage(1)}>
+              <Icon name="layers" size={13} /> 开启自有片库模式
+            </button>
+          )}
+          <span className="muted kv-hint">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">当前状态</div>
+        <div className="kv-value muted">
+          {on
+            ? '首页已切换为「我的片库」，侧栏只保留本地视频、NAS 片库、继续观看、隐私空间和设置。退出后立即恢复在线首页。'
+            : '当前使用在线找片首页。开启后会切到「我的片库」，订阅、收藏、观看历史和设置都会原样保留，不会删除任何数据。'}
+        </div>
+      </div>
+
+      {stage
+        ? createPortal(
+            <div
+              className="confirm-mask"
+              role="dialog"
+              aria-modal="true"
+              aria-label={stage === 1 ? '开启自有片库模式' : '确认开启自有片库模式'}
+              onClick={() => {
+                if (!busy) setStage(0)
+              }}
+            >
+              <div className="confirm-box libmode-confirm-box" onClick={(e) => e.stopPropagation()}>
+                <div className="confirm-icon">
+                  <Icon name={stage === 1 ? 'layers' : 'alert'} size={18} />
+                </div>
+                <div className="confirm-copy">
+                  <h3 className="confirm-title">{stage === 1 ? '开启自有片库模式？' : '再确认一次'}</h3>
+                  {stage === 1 ? (
+                    <>
+                      <p className="confirm-sub">开启后，首页和侧栏会切换为自有片库界面：</p>
+                      <ul className="libmode-list">
+                        <li>首页换成「我的片库」，只显示本地视频和 NAS 片库</li>
+                        <li>侧栏隐藏在线找片、电视直播、豆瓣、Bangumi 等入口</li>
+                        <li>不会删除订阅、收藏、观看历史和其他设置，随时可以退出</li>
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="confirm-sub">
+                      确认后界面会立即切换到「我的片库」。之后可以在「设置 → 模式」点「退出自有片库模式」，恢复原来的在线首页。
+                    </p>
+                  )}
+                </div>
+                <div className="confirm-actions">
+                  {stage === 2 ? (
+                    <button type="button" className="btn" disabled={busy} onClick={() => setStage(1)}>
+                      返回
+                    </button>
+                  ) : (
+                    <button type="button" className="btn" disabled={busy} onClick={() => setStage(0)}>
+                      取消
+                    </button>
+                  )}
+                  {stage === 1 ? (
+                    <button type="button" className="btn btn-primary" onClick={() => setStage(2)}>
+                      下一步
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() => void enterLibraryMode()}
+                    >
+                      {busy ? '正在开启…' : '确认开启'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+    </div>
+  )
+}
 
 export function Settings(): JSX.Element {
   const subs = useStore((s) => s.subs)
@@ -951,6 +1079,14 @@ export function Settings(): JSX.Element {
               <p>没有找到相关设置，换个关键词试试。</p>
             </div>
           ) : null}
+
+          <section className={secClass('library-mode')}>
+            <div className="section-head">
+              <h3 className="section-title">自有片库模式</h3>
+              <span className="section-more muted">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
+            </div>
+            <LibraryModePanel />
+          </section>
 
           <section className={secClass('add-sub')}>
             <div className="section-head">

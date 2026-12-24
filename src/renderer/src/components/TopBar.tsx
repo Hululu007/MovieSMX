@@ -96,6 +96,7 @@ export function TopBar(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
   const info = useStore((s) => s.info)
+  const libraryMode = useStore((s) => s.settings.libraryMode === true)
   const [wd, setWd] = useState('')
   const [nasSearch, setNasSearch] = useState<boolean>(() => {
     try {
@@ -251,13 +252,15 @@ export function TopBar(): JSX.Element {
       const p = new URLSearchParams(location.search)
       setWd(p.get('wd') ?? '')
       setNasSearch(p.get('nas') === '1')
+    } else if (location.pathname === '/' || location.pathname === '/library') {
+      setWd(new URLSearchParams(location.search).get('q') ?? '')
     }
   }, [location])
 
   // 输入联想：先用本地片单秒出，再等 260ms 去各站点补全
   useEffect(() => {
     const q = wd.trim()
-    if (!focused || !q) {
+    if (!focused || !q || libraryMode) {
       setSugs([])
       setSugOpen(false)
       setSugLoading(false)
@@ -299,7 +302,7 @@ export function TopBar(): JSX.Element {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [wd, focused])
+  }, [wd, focused, libraryMode])
 
   // 点搜索区域外收起联想
   useEffect(() => {
@@ -367,6 +370,10 @@ export function TopBar(): JSX.Element {
     setSugOpen(false)
     setSugActive(-1)
     inputRef.current?.blur()
+    if (libraryMode) {
+      navigate(`/library?q=${encodeURIComponent(kw)}`)
+      return
+    }
     navigate(`/search?wd=${encodeURIComponent(kw)}${nasSearch ? '&nas=1' : ''}`)
   }
 
@@ -475,7 +482,7 @@ export function TopBar(): JSX.Element {
           <input
             ref={inputRef}
             value={wd}
-            placeholder="搜片名"
+            placeholder={libraryMode ? '搜本地视频 / NAS 片库' : '搜片名'}
             onChange={(e) => setWd(e.target.value)}
             onFocus={() => setFocused(true)}
             onContextMenu={openSearchCtx}
@@ -542,37 +549,53 @@ export function TopBar(): JSX.Element {
             </div>
           ) : null}
         </div>
-        <button
-          type="button"
-          className={`search-ai${aiReady ? ' is-ready' : ''}`}
-          title={
-            !aiReady
-              ? '未配置 API Key，点击去 AI 找片设置'
-              : wd.trim()
-                ? `用 AI 找「${wd.trim()}」`
-                : 'AI 找片'
-          }
-          onClick={goAiSearch}
-        >
-          <Icon name="sparkle" size={14} strokeWidth={1.8} />
-          <span className="search-ai-text">AI 搜索</span>
-        </button>
-        <button
-          type="button"
-          className={`search-nas${nasSearch ? ' is-on' : ''}`}
-          title={
-            nasSearch
-              ? '已开启：搜索时同时搜索 NAS 片库里的视频'
-              : '点击开启：搜索时同时搜索 NAS 片库里的视频'
-          }
-          aria-pressed={nasSearch}
-          onClick={() => toggleNasSearch(!nasSearch)}
-        >
-          <span className="search-nas-ic" aria-hidden="true">
-            <Icon name="nas" size={15} strokeWidth={1.8} />
-          </span>
-          <span className="search-nas-text">NAS 片库</span>
-        </button>
+        {!libraryMode ? (
+          <button
+            type="button"
+            className={`search-ai${aiReady ? ' is-ready' : ''}`}
+            title={
+              !aiReady
+                ? '未配置 API Key，点击去 AI 找片设置'
+                : wd.trim()
+                  ? `用 AI 找「${wd.trim()}」`
+                  : 'AI 找片'
+            }
+            onClick={goAiSearch}
+          >
+            <Icon name="sparkle" size={14} strokeWidth={1.8} />
+            <span className="search-ai-text">AI 搜索</span>
+          </button>
+        ) : null}
+        {libraryMode ? (
+          <button
+            type="button"
+            className="search-nas is-on"
+            title="打开 NAS 片库"
+            onClick={() => navigate('/nas')}
+          >
+            <span className="search-nas-ic" aria-hidden="true">
+              <Icon name="nas" size={15} strokeWidth={1.8} />
+            </span>
+            <span className="search-nas-text">NAS 片库</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`search-nas${nasSearch ? ' is-on' : ''}`}
+            title={
+              nasSearch
+                ? '已开启：搜索时同时搜索 NAS 片库里的视频'
+                : '点击开启：搜索时同时搜索 NAS 片库里的视频'
+            }
+            aria-pressed={nasSearch}
+            onClick={() => toggleNasSearch(!nasSearch)}
+          >
+            <span className="search-nas-ic" aria-hidden="true">
+              <Icon name="nas" size={15} strokeWidth={1.8} />
+            </span>
+            <span className="search-nas-text">NAS 片库</span>
+          </button>
+        )}
       </div>
       {ctxPos ? (
         <div

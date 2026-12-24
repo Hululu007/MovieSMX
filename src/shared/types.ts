@@ -687,6 +687,8 @@ export interface AppSettings {
   homeSub?: string
   /** 首页网格列数，0=按窗口自适应 */
   homeCols?: number
+  /** 自有片库模式：首页只显示本地视频和 NAS 片库，隐藏在线找片与推荐入口 */
+  libraryMode?: boolean
   /** 首页模块：精选口碑好片页签 */
   modPicks?: boolean
   /** 首页模块：漫威 / DC 页签 */
