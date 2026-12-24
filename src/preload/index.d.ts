@@ -23,6 +23,14 @@ import type {
   DoubanStatus,
   DoubanStatusResult,
   DoubanWatchedResult,
+  BangumiCardRef,
+  BangumiCardStatusResult,
+  BangumiEvent,
+  BangumiListResult,
+  BangumiStatus,
+  BangumiSyncResult,
+  BangumiSyncState,
+  BangumiTokenResult,
   FeedbackInput,
   FeedbackResult,
   FavoriteItem,
@@ -68,6 +76,7 @@ import type {
   VodDetail,
   NowPlaying,
   SyncResult,
+  RankBoard,
   TodayPicks,
   TrayCommand
 } from '@shared/types'
@@ -79,6 +88,8 @@ declare global {
       openExternal: (url: string) => Promise<void>
       /** 复制到剪贴板（主进程写，安卓 APK 直链用） */
       copyText: (text: string) => Promise<boolean>
+      /** 读取剪贴板文本（搜索框右键粘贴用） */
+      readClipboard: () => Promise<string>
       coverPrefetch: (urls: string[]) => Promise<void>
       pickBgImage: () => Promise<string>
       settings: {
@@ -105,6 +116,18 @@ declare global {
         ref: DoubanCardRef,
         status: DoubanStatus | 'none'
       ) => Promise<DoubanCardStatusResult>
+      bangumi: {
+        status: () => Promise<BangumiSyncState>
+        saveToken: (token: string) => Promise<BangumiTokenResult>
+        setEnabled: (enabled: boolean) => Promise<BangumiTokenResult>
+        setPriority: (priority: number) => Promise<BangumiSyncState>
+        logout: () => Promise<BangumiTokenResult>
+        list: () => Promise<BangumiListResult>
+        syncNow: () => Promise<BangumiSyncResult>
+        cardStatus: (ref: BangumiCardRef) => Promise<BangumiCardStatusResult>
+        cardMark: (ref: BangumiCardRef, status: BangumiStatus) => Promise<BangumiCardStatusResult>
+        onEvent: (fn: (event: BangumiEvent) => void) => () => void
+      }
       /** 提交意见反馈到 sunmanxu.cn */
       feedback: {
         submit: (input: FeedbackInput) => Promise<FeedbackResult>
@@ -160,6 +183,7 @@ declare global {
       curatedMix: (n: number, salt?: number) => Promise<Vod[]>
       todayPicks: () => Promise<TodayPicks | null>
       categoryHero: (cat: string) => Promise<TodayPicks | null>
+      categoryRankings: (cat: string) => Promise<RankBoard[]>
       heroDismiss: (name: string) => Promise<boolean>
       heroRefresh: (cat?: string) => Promise<TodayPicks | null>
       heroStillRetry: (name: string, year?: string, sub?: string) => Promise<{ ok: boolean; url?: string; source?: string }>

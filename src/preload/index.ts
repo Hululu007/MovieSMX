@@ -6,6 +6,7 @@ const api = {
   info: () => ipcRenderer.invoke(IPC.info),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   copyText: (text: string) => ipcRenderer.invoke(IPC.copyText, text),
+  readClipboard: () => ipcRenderer.invoke(IPC.readClipboard),
   coverPrefetch: (urls: string[]) => ipcRenderer.invoke(IPC.coverPrefetch, urls),
   pickBgImage: () => ipcRenderer.invoke(IPC.pickBgImage),
   settings: {
@@ -59,6 +60,7 @@ const api = {
   curatedMix: (n: number, salt?: number) => ipcRenderer.invoke(IPC.curatedMix, n, salt ?? 0),
   todayPicks: () => ipcRenderer.invoke(IPC.todayPicks),
   categoryHero: (cat: string) => ipcRenderer.invoke(IPC.categoryHero, cat),
+  categoryRankings: (cat: string) => ipcRenderer.invoke(IPC.categoryRankings, cat),
   /** 对今日精选/分类 Hero 当前主片点「不感兴趣」，之后不再推它 */
   heroDismiss: (name: string) => ipcRenderer.invoke(IPC.heroDismiss, name),
   /** 换一批：清掉今日/该分类的选片缓存重新挑 */
@@ -125,6 +127,23 @@ const api = {
   /** 卡片右键：直接标记/取消豆瓣状态，返回实际写入的条目 ID */
   doubanCardMark: (ref: unknown, status: 'doing' | 'mark' | 'done' | 'none') =>
     ipcRenderer.invoke(IPC.doubanCardMark, ref, status),
+  /** Bangumi 追番同步：账号 / 策略 / 列表 / 同步 / 卡片状态 */
+  bangumi: {
+    status: () => ipcRenderer.invoke(IPC.bangumiStatus),
+    saveToken: (token: string) => ipcRenderer.invoke(IPC.bangumiSaveToken, token),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC.bangumiSetEnabled, enabled),
+    setPriority: (priority: number) => ipcRenderer.invoke(IPC.bangumiSetPriority, priority),
+    logout: () => ipcRenderer.invoke(IPC.bangumiLogout),
+    list: () => ipcRenderer.invoke(IPC.bangumiList),
+    syncNow: () => ipcRenderer.invoke(IPC.bangumiSyncNow),
+    cardStatus: (ref: unknown) => ipcRenderer.invoke(IPC.bangumiCardStatus, ref),
+    cardMark: (ref: unknown, status: string) => ipcRenderer.invoke(IPC.bangumiCardMark, ref, status),
+    onEvent: (fn: (event: unknown) => void) => {
+      const handler = (_e: unknown, event: unknown): void => fn(event)
+      ipcRenderer.on(IPC.bangumiEvent, handler)
+      return () => ipcRenderer.off(IPC.bangumiEvent, handler)
+    }
+  },
   /** 提交意见反馈到 sunmanxu.cn */
   feedback: {
     submit: (input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>

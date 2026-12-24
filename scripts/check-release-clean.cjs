@@ -52,6 +52,41 @@ for (const target of targets) {
   }
 }
 
+// app.asar 也要拆开检查：不能把 .internal-sources.json、release-internal 等本机文件带进公共包
+const asarPath = path.join(root, 'release', 'win-unpacked', 'resources', 'app.asar')
+if (fs.existsSync(asarPath)) {
+  const asar = require('@electron/asar')
+  const files = asar.listPackage(asarPath)
+  for (const entry of files) {
+    const norm = entry.replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!norm) continue
+    if (
+      norm === '.internal-sources.json' ||
+      norm.endsWith('/.internal-sources.json') ||
+      norm === 'release-internal' ||
+      norm.startsWith('release-internal/') ||
+      norm === 'AGENTS.md' ||
+      norm.startsWith('docs/') ||
+      norm.startsWith('scripts/')
+    ) {
+      leaks.push(`app.asar/${norm} -> 不应进入公共发布包`)
+      continue
+    }
+    if (!/\.(?:js|cjs|mjs|json|html|css)$/i.test(norm) || norm.includes('node_modules/')) continue
+    if (files.some((x) => x === entry + path.sep)) continue
+    let text = ''
+    try {
+      text = asar.extractFile(asarPath, norm).toString('utf8')
+    } catch {
+      continue
+    }
+    for (const needle of needles) {
+      if (needle && text.includes(needle)) leaks.push(`app.asar/${norm} -> ${needle}`)
+    }
+  }
+  console.log(`[release-check] app.asar 已检查 ${files.length} 个条目`)
+}
+
 if (leaks.length) {
   console.error('[release-check] 发布产物中发现工程版内嵌源：')
   for (const line of leaks) console.error(`  - ${line}`)

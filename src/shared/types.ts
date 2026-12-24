@@ -159,6 +159,31 @@ export interface TodayPicks {
   items: TodayPick[]
 }
 
+/** 分类页外部榜单条目：优先带匹配到的本地片源，未匹配则点击按片名搜索 */
+export interface RankEntry {
+  id: string
+  name: string
+  /** 用于匹配本地片源的多语言别名（如 AniList 的英文/日文原名） */
+  aliases?: string[]
+  pic: string
+  /** 横版背景图（豆瓣等外部榜单自带的横图，没有时退回竖版海报） */
+  backdrop?: string
+  year?: string
+  remarks?: string
+  score?: string
+  vod?: Vod | null
+}
+
+/** 分类页热门榜单卡片（Bangumi / TMDB / 站内兜底） */
+export interface RankBoard {
+  id: string
+  title: string
+  sub: string
+  source: string
+  updatedAt: number
+  entries: RankEntry[]
+}
+
 export interface TomatoMeta {
   title: string
   year: string
@@ -346,13 +371,12 @@ export type CatKey =
   | 'show'
   | 'anime'
   | 'doc'
-  | 'opera'
   | 'ethics'
   | 'marvel'
   | 'dc'
 
 /** 站点分类接口只认这几个 */
-export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'opera' | 'ethics'
+export type SiteCatKey = 'movie' | 'tv' | 'show' | 'anime' | 'doc' | 'ethics'
 
 export interface CatFeed {
   items: Vod[]
@@ -478,6 +502,92 @@ export interface DoubanWatchedResult {
   needLogin?: boolean
 }
 
+/** Bangumi 追番状态（与 Bangumi 收藏类型一一对应） */
+export type BangumiStatus = 'want' | 'doing' | 'done' | 'hold' | 'drop'
+
+/** 本地保存的一条 Bangumi 追番条目 */
+export interface BangumiItem {
+  /** Bangumi 条目 id（subject_id） */
+  id: number
+  /** 展示片名，优先中文名 */
+  title: string
+  /** 原名 */
+  name: string
+  /** 中文名 */
+  nameCn: string
+  year: string
+  pic: string
+  /** Bangumi 评分 0~10，0 表示暂无 */
+  score: number
+  eps: number
+  status: BangumiStatus
+  /** 本地最近修改时间（毫秒时间戳） */
+  updatedAt: number
+  summary?: string
+}
+
+export interface BangumiListResult {
+  ok: boolean
+  items: BangumiItem[]
+  error?: string
+}
+
+/** 卡片右键查询 / 标记 Bangumi 状态用 */
+export interface BangumiCardRef {
+  name: string
+  year?: string
+  sub?: string
+  bangumiId?: number
+}
+
+export interface BangumiCardStatusResult {
+  ok: boolean
+  status: BangumiStatus | 'none'
+  /** 解析到的 Bangumi 条目 id */
+  id?: number
+  error?: string
+}
+
+/** Bangumi 同步冲突策略：0 本地优先 / 1 Bangumi 优先 / 2 最新优先 */
+export type BangumiSyncPriority = 0 | 1 | 2
+
+export interface BangumiSyncProgress {
+  message: string
+  current: number
+  total: number
+}
+
+export interface BangumiSyncState {
+  connected: boolean
+  username: string
+  enabled: boolean
+  priority: BangumiSyncPriority
+  syncing: boolean
+  lastSyncAt: number
+  lastError?: string
+  progress?: BangumiSyncProgress
+}
+
+export interface BangumiSyncResult {
+  ok: boolean
+  uploaded?: number
+  downloaded?: number
+  total?: number
+  error?: string
+  state?: BangumiSyncState
+}
+
+export interface BangumiTokenResult {
+  ok: boolean
+  username?: string
+  error?: string
+  state?: BangumiSyncState
+}
+
+export interface BangumiEvent {
+  state: BangumiSyncState
+}
+
 export type FeedbackKind = 'bug' | 'feature' | 'other'
 
 export interface FeedbackInput {
@@ -536,6 +646,16 @@ export interface AppSettings {
   doubanCookie?: string
   /** 首页自动隐藏豆瓣标记为「看过」的卡片（Hero + 首页片单，不影响搜索/收藏/追剧） */
   doubanHideWatched?: boolean
+  /** Bangumi Access Token（可选）：用于同步追番状态 */
+  bangumiAccessToken?: string
+  /** 已验证的 Bangumi 用户名 */
+  bangumiUsername?: string
+  /** 自动同步追番：修改追番状态时同步到 Bangumi */
+  bangumiSyncEnable?: boolean
+  /** Bangumi 同步冲突策略：0 本地优先 / 1 Bangumi 优先 / 2 最新优先 */
+  bangumiSyncPriority?: BangumiSyncPriority
+  /** 上次 Bangumi 同步成功时间 */
+  bangumiSyncAt?: number
   /** TMDB API Key（可选）：豆瓣/采集站都缺横版剧照时，用 TMDB backdrop 兜底 */
   tmdbApiKey?: string
   /**
@@ -1204,6 +1324,8 @@ export const IPC = {
   todayPicks: 'cat:todayPicks',
   /** 五个分类页的每日精选 Hero：按分类从对应口碑片单里抽 5 部 */
   categoryHero: 'cat:categoryHero',
+  /** 分类页热门榜单：动漫 / 电影 / 纪录片 / 综艺 */
+  categoryRankings: 'cat:rankings',
   /** Hero 推荐反馈：不感兴趣 / 换一批 / 换一张剧照 */
   heroDismiss: 'cat:hero-dismiss',
   heroRefresh: 'cat:hero-refresh',
@@ -1274,12 +1396,24 @@ export const IPC = {
   doubanWatched: 'douban:watched',
   doubanCardStatus: 'douban:card-status',
   doubanCardMark: 'douban:card-mark',
+  /** Bangumi 追番同步：状态 / 验证 Token / 开关 / 策略 / 列表 / 同步 / 卡片标记 / 事件 */
+  bangumiStatus: 'bangumi:status',
+  bangumiSaveToken: 'bangumi:save-token',
+  bangumiSetEnabled: 'bangumi:set-enabled',
+  bangumiSetPriority: 'bangumi:set-priority',
+  bangumiLogout: 'bangumi:logout',
+  bangumiList: 'bangumi:list',
+  bangumiSyncNow: 'bangumi:sync-now',
+  bangumiCardStatus: 'bangumi:card-status',
+  bangumiCardMark: 'bangumi:card-mark',
+  bangumiEvent: 'bangumi:event',
   feedbackSubmit: 'feedback:submit',
   /** 系统屏幕亮度：读取当前亮度 / 设置亮度 */
   displayBrightness: 'display:brightness',
   displayBrightnessSet: 'display:brightness-set',
   openExternal: 'app:open-external',
   copyText: 'app:copy-text',
+  readClipboard: 'app:read-clipboard',
   /** 站点健康度：读全部 / 记一次结果 */
   statsGet: 'stats:get',
   statsHit: 'stats:hit',

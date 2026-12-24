@@ -112,12 +112,13 @@ export function Poster({ src, name, year, sub, siteId, vodId, className, noBadge
   }, [near, noBadge, name, year, sub])
 
   // 链路：缓存版原图 → 直连原图 → 别站海报（走缓存）
+  const referer = src && /doubanio\.com/i.test(src) ? 'https://m.douban.com/' : undefined
   const chain: string[] = []
   if (src) {
-    chain.push(imgUrl(src, undefined, thumb))
+    chain.push(imgUrl(src, referer, thumb))
     if (isHttp(src)) chain.push(src)
   }
-  for (const a of alts) chain.push(imgUrl(a, undefined, thumb))
+  for (const a of alts) chain.push(imgUrl(a, referer, thumb))
   const finalSrc = chain[idx] ?? ''
 
   /** 往下退一级：链走完了再去捞别站海报，最后才认输显示首字 */

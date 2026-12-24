@@ -10,7 +10,7 @@ import {
   type ReactNode
 } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { DoubanStatus } from '@shared/types'
+import type { BangumiStatus, DoubanStatus } from '@shared/types'
 import { markDoubanCard, toast, useStore } from '@/store'
 
 export interface DoubanMarkCard {
@@ -18,8 +18,14 @@ export interface DoubanMarkCard {
   year?: string
   sub?: string
   doubanId?: string
-  /** 标记或取消成功后回报新状态，供当前页面即时更新列表 */
+  /** Bangumi 条目 id（从 Bangumi 追番页右键时带上，避免重新搜索） */
+  bangumiId?: number
+  /** 打开右键菜单时默认展示哪一栏 */
+  defaultTab?: 'douban' | 'bangumi'
+  /** 豆瓣标记或取消成功后回报新状态 */
   onChanged?: (status: DoubanStatus | 'none', id?: string) => void
+  /** Bangumi 标记成功后回报新状态 */
+  onBangumiChanged?: (status: BangumiStatus, id?: number) => void
 }
 
 export interface DoubanMarkExtra {
@@ -28,18 +34,35 @@ export interface DoubanMarkExtra {
   onClick: () => void
 }
 
-interface OpenMenu {
-  x: number
-  y: number
-  card: DoubanMarkCard
-  onChanged?: (status: DoubanStatus | 'none', id?: string) => void
-  extras: DoubanMarkExtra[]
+type MenuTab = 'douban' | 'bangumi'
+
+interface DoubanMenuState {
   loading: boolean
   saving: boolean
   error: string
   needLogin: boolean
   status: DoubanStatus | 'none'
   id?: string
+}
+
+interface BangumiMenuState {
+  loading: boolean
+  saving: boolean
+  error: string
+  status: BangumiStatus | 'none'
+  id?: number
+}
+
+interface OpenMenu {
+  x: number
+  y: number
+  card: DoubanMarkCard
+  onChanged?: (status: DoubanStatus | 'none', id?: string) => void
+  onBangumiChanged?: (status: BangumiStatus, id?: number) => void
+  extras: DoubanMarkExtra[]
+  tab: MenuTab
+  douban: DoubanMenuState
+  bangumi: BangumiMenuState
 }
 
 interface Api {
@@ -63,6 +86,29 @@ const OPTIONS: { key: DoubanStatus; label: string }[] = [
   { key: 'done', label: '看过' }
 ]
 
+const BG_OPTIONS: { key: BangumiStatus; label: string }[] = [
+  { key: 'want', label: '想看' },
+  { key: 'doing', label: '在看' },
+  { key: 'done', label: '看过' },
+  { key: 'hold', label: '搁置' },
+  { key: 'drop', label: '抛弃' }
+]
+
+const EMPTY_DOUBAN: DoubanMenuState = {
+  loading: true,
+  saving: false,
+  error: '',
+  needLogin: false,
+  status: 'none'
+}
+
+const EMPTY_BANGUMI: BangumiMenuState = {
+  loading: true,
+  saving: false,
+  error: '',
+  status: 'none'
+}
+
 export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.Element {
   const navigate = useNavigate()
   const hideWatched = useStore((s) => s.settings.doubanHideWatched === true)
@@ -74,25 +120,26 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
       e.preventDefault()
       e.stopPropagation()
       const token = ++seq.current
-      const { onChanged, ...cardFields } = card
+      const { onChanged, onBangumiChanged, defaultTab, ...cardFields } = card
       const ref: DoubanMarkCard = {
         name: cardFields.name,
         year: cardFields.year ?? '',
         sub: cardFields.sub ?? '',
-        doubanId: cardFields.doubanId
+        doubanId: cardFields.doubanId,
+        bangumiId: cardFields.bangumiId
       }
       setMenu({
         x: e.clientX,
         y: e.clientY,
         card: ref,
         onChanged,
+        onBangumiChanged,
         extras,
-        loading: true,
-        saving: false,
-        error: '',
-        needLogin: false,
-        status: 'none'
+        tab: defaultTab ?? 'douban',
+        douban: { ...EMPTY_DOUBAN },
+        bangumi: { ...EMPTY_BANGUMI }
       })
+
       void window.api
         .doubanCardStatus(ref)
         .then((r) => {
@@ -101,18 +148,65 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
             if (!m) return m
             return {
               ...m,
-              loading: false,
-              status: r.ok ? r.status : 'none',
-              id: r.id,
-              error: r.ok ? '' : r.error || '',
-              needLogin: Boolean(r.needLogin)
+              douban: {
+                ...m.douban,
+                loading: false,
+                status: r.ok ? r.status : 'none',
+                id: r.id,
+                error: r.ok ? '' : r.error || '',
+                needLogin: Boolean(r.needLogin)
+              }
             }
           })
         })
         .catch(() => {
           if (seq.current !== token) return
           setMenu((m) =>
-            m ? { ...m, loading: false, error: '读取豆瓣状态失败', needLogin: false } : m
+            m
+              ? {
+                  ...m,
+                  douban: {
+                    ...m.douban,
+                    loading: false,
+                    error: '读取豆瓣状态失败',
+                    needLogin: false
+                  }
+                }
+              : m
+          )
+        })
+
+      void window.api.bangumi
+        .cardStatus(ref)
+        .then((r) => {
+          if (seq.current !== token) return
+          setMenu((m) => {
+            if (!m) return m
+            return {
+              ...m,
+              bangumi: {
+                ...m.bangumi,
+                loading: false,
+                status: r.ok ? r.status : 'none',
+                id: r.id,
+                error: r.ok ? '' : r.error || ''
+              }
+            }
+          })
+        })
+        .catch(() => {
+          if (seq.current !== token) return
+          setMenu((m) =>
+            m
+              ? {
+                  ...m,
+                  bangumi: {
+                    ...m.bangumi,
+                    loading: false,
+                    error: '读取 Bangumi 状态失败'
+                  }
+                }
+              : m
           )
         })
     },
@@ -142,9 +236,9 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
   }, [menu])
 
   const choose = async (key: DoubanStatus): Promise<void> => {
-    if (!menu || menu.saving || menu.loading) return
-    const chosen: DoubanStatus | 'none' = menu.status === key ? 'none' : key
-    setMenu((m) => (m ? { ...m, saving: true, error: '' } : m))
+    if (!menu || menu.douban.saving || menu.douban.loading) return
+    const chosen: DoubanStatus | 'none' = menu.douban.status === key ? 'none' : key
+    setMenu((m) => (m ? { ...m, douban: { ...m.douban, saving: true, error: '' } } : m))
     try {
       const r = await markDoubanCard(menu.card, chosen)
       if (!r.ok) {
@@ -152,10 +246,13 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
           m
             ? {
                 ...m,
-                saving: false,
-                error: r.error || '同步豆瓣失败',
-                needLogin: Boolean(r.needLogin),
-                status: m.status
+                douban: {
+                  ...m.douban,
+                  saving: false,
+                  error: r.error || '同步豆瓣失败',
+                  needLogin: Boolean(r.needLogin),
+                  status: m.douban.status
+                }
               }
             : m
         )
@@ -168,18 +265,62 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
         const hidden = chosen === 'done' && hideWatched
         toast(`已标为豆瓣「${label}」${hidden ? '，首页已按设置隐藏' : ''}`)
       }
-      menu.onChanged?.(chosen, r.id ?? menu.id)
+      menu.onChanged?.(chosen, r.id ?? menu.douban.id)
       setMenu(null)
     } catch {
-      setMenu((m) => (m ? { ...m, saving: false, error: '同步豆瓣失败，请稍后再试' } : m))
+      setMenu((m) =>
+        m
+          ? { ...m, douban: { ...m.douban, saving: false, error: '同步豆瓣失败，请稍后再试' } }
+          : m
+      )
+    }
+  }
+
+  const chooseBangumi = async (key: BangumiStatus): Promise<void> => {
+    if (!menu || menu.bangumi.saving || menu.bangumi.loading) return
+    if (menu.bangumi.status === key) {
+      toast(`当前已是 Bangumi「${BG_OPTIONS.find((o) => o.key === key)?.label || ''}」`)
+      return
+    }
+    const prev = menu.bangumi.status
+    const prevId = menu.bangumi.id
+    const card = menu.card
+    const onBangumiChanged = menu.onBangumiChanged
+    // 先本地切状态并收起菜单，不等 Bangumi 写回接口（含节流等待）返回
+    onBangumiChanged?.(key, prevId)
+    setMenu(null)
+    try {
+      const r = await window.api.bangumi.cardMark(card, key)
+      if (!r.ok) {
+        if (prev !== 'none') onBangumiChanged?.(prev, r.id ?? prevId)
+        toast(r.error || '同步 Bangumi 失败')
+        return
+      }
+      const label = BG_OPTIONS.find((o) => o.key === key)?.label || ''
+      if (r.error) toast(r.error)
+      else toast(`已标为 Bangumi「${label}」`)
+    } catch {
+      if (prev !== 'none') onBangumiChanged?.(prev, prevId)
+      toast('同步 Bangumi 失败，请稍后再试')
     }
   }
 
   const api = useMemo<Api>(() => ({ openMenu }), [openMenu])
 
-  const width = 196
+  const width = 214
   const extraH = menu && menu.extras.length ? menu.extras.length * 34 + 11 : 0
-  const height = menu ? (menu.loading ? 118 : menu.needLogin ? 128 : 182) + extraH : 0
+  const bodyH = !menu
+    ? 0
+    : menu.tab === 'douban'
+      ? menu.douban.loading
+        ? 118
+        : menu.douban.needLogin
+          ? 128
+          : 182
+      : menu.bangumi.loading
+        ? 118
+        : 5 * 36 + 64
+  const height = menu ? 74 + bodyH + extraH : 0
   const left = menu ? Math.max(6, Math.min(menu.x, window.innerWidth - width - 8)) : 0
   const top = menu ? Math.max(6, Math.min(menu.y, window.innerHeight - height - 8)) : 0
 
@@ -189,9 +330,9 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
       {menu ? (
         <div
           className="ctx-menu dcm-menu"
-          style={{ left, top, width }}
+          style={{ left, top, width, maxHeight: 'calc(100vh - 12px)', overflowY: 'auto' }}
           role="menu"
-          aria-label={`豆瓣标记：${menu.card.name}`}
+          aria-label={`标记：${menu.card.name}`}
           onPointerDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => {
             e.preventDefault()
@@ -201,25 +342,84 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
           <div className="dcm-title" title={menu.card.name}>
             {menu.card.name}
           </div>
-          {menu.loading ? (
-            <div className="dcm-note">
-              <span className="spin" /> 正在读取豆瓣状态…
-            </div>
-          ) : menu.needLogin ? (
+          <div className="dcm-tabs" role="tablist" aria-label="标记来源">
             <button
               type="button"
-              className="ctx-item dcm-login"
-              onClick={() => {
-                setMenu(null)
-                navigate('/douban')
-              }}
+              role="tab"
+              aria-selected={menu.tab === 'douban'}
+              className={menu.tab === 'douban' ? 'on' : ''}
+              onClick={() => setMenu((m) => (m ? { ...m, tab: 'douban' } : m))}
             >
-              还没登录豆瓣，去登录
+              豆瓣
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={menu.tab === 'bangumi'}
+              className={menu.tab === 'bangumi' ? 'on' : ''}
+              onClick={() => setMenu((m) => (m ? { ...m, tab: 'bangumi' } : m))}
+            >
+              Bangumi
+            </button>
+          </div>
+
+          {menu.tab === 'douban' ? (
+            menu.douban.loading ? (
+              <div className="dcm-note">
+                <span className="spin" /> 正在读取豆瓣状态…
+              </div>
+            ) : menu.douban.needLogin ? (
+              <button
+                type="button"
+                className="ctx-item dcm-login"
+                onClick={() => {
+                  setMenu(null)
+                  navigate('/douban')
+                }}
+              >
+                还没登录豆瓣，去登录
+              </button>
+            ) : (
+              <>
+                {OPTIONS.map((o) => {
+                  const on = menu.douban.status === o.key
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={on}
+                      className={`ctx-item dcm-item${on ? ' active' : ''}`}
+                      disabled={menu.douban.saving}
+                      title={on ? `再点一次取消「${o.label}」` : `标为豆瓣「${o.label}」`}
+                      onClick={() => void choose(o.key)}
+                    >
+                      <span className="dcm-dot" aria-hidden>
+                        {on ? '✓' : ''}
+                      </span>
+                      <span>{o.label}</span>
+                      {menu.douban.saving && menu.douban.status === o.key ? (
+                        <span className="dcm-spin spin" />
+                      ) : null}
+                    </button>
+                  )
+                })}
+                <div className={`dcm-note${menu.douban.error ? ' is-error' : ''}`}>
+                  {menu.douban.error ||
+                    (menu.douban.status !== 'none'
+                      ? '再点一次已选中的可取消标记'
+                      : '右键卡片随时改豆瓣标记')}
+                </div>
+              </>
+            )
+          ) : menu.bangumi.loading ? (
+            <div className="dcm-note">
+              <span className="spin" /> 正在读取 Bangumi 状态…
+            </div>
           ) : (
             <>
-              {OPTIONS.map((o) => {
-                const on = menu.status === o.key
+              {BG_OPTIONS.map((o) => {
+                const on = menu.bangumi.status === o.key
                 return (
                   <button
                     key={o.key}
@@ -227,23 +427,29 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
                     role="menuitemradio"
                     aria-checked={on}
                     className={`ctx-item dcm-item${on ? ' active' : ''}`}
-                    disabled={menu.saving}
-                    title={on ? `再点一次取消「${o.label}」` : `标为豆瓣「${o.label}」`}
-                    onClick={() => void choose(o.key)}
+                    disabled={menu.bangumi.saving}
+                    title={on ? `当前已是 Bangumi「${o.label}」` : `标为 Bangumi「${o.label}」`}
+                    onClick={() => void chooseBangumi(o.key)}
                   >
                     <span className="dcm-dot" aria-hidden>
                       {on ? '✓' : ''}
                     </span>
                     <span>{o.label}</span>
-                    {menu.saving && menu.status === o.key ? <span className="dcm-spin spin" /> : null}
+                    {menu.bangumi.saving && menu.bangumi.status === o.key ? (
+                      <span className="dcm-spin spin" />
+                    ) : null}
                   </button>
                 )
               })}
-              <div className={`dcm-note${menu.error ? ' is-error' : ''}`}>
-                {menu.error || (menu.status !== 'none' ? '再点一次已选中的可取消标记' : '右键卡片随时改豆瓣标记')}
+              <div className={`dcm-note${menu.bangumi.error ? ' is-error' : ''}`}>
+                {menu.bangumi.error ||
+                  (menu.bangumi.status !== 'none'
+                    ? '点其他状态可修改；Bangumi 动画追番记录'
+                    : '标为 Bangumi 追番状态，开启自动同步后会写回账号')}
               </div>
             </>
           )}
+
           {menu.extras.length ? (
             <div className="dcm-extras">
               {menu.extras.map((ex) => (
@@ -251,7 +457,7 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
                   key={ex.label}
                   type="button"
                   className={`ctx-item${ex.danger ? ' danger' : ''}`}
-                  disabled={menu.saving}
+                  disabled={menu.douban.saving || menu.bangumi.saving}
                   onClick={() => {
                     setMenu(null)
                     ex.onClick()

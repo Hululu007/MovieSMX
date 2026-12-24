@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { AiChatResult, AiConfig, AiToolCall, AiTurn, Vod, VodBundle } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { Poster } from '@/components/Poster'
@@ -162,6 +162,7 @@ function brief(list: VodBundle[]): string {
 
 export function AiChat(): JSX.Element {
   const nav = useNavigate()
+  const location = useLocation()
   const [cfg, setCfg] = useState<AiConfig | null>(null)
   const [items, setItems] = useState<Item[]>(() => cache.items)
   const [input, setInput] = useState('')
@@ -356,6 +357,20 @@ export function AiChat(): JSX.Element {
     },
     [busy, cfg, push, runTool]
   )
+
+  const autoKeyRef = useRef('')
+
+  useEffect(() => {
+    if (!cfg) return
+    const q = new URLSearchParams(location.search).get('q')?.trim()
+    if (!q || busy) return
+    const sig = `${location.key}|${q}`
+    if (autoKeyRef.current === sig) return
+    autoKeyRef.current = sig
+    // 顶栏「AI 搜索」带词进来：自动发一次，并把地址还原成 /ai，刷新或重进不会重复发
+    void send(q)
+    nav('/ai', { replace: true })
+  }, [cfg, busy, location.search, location.key, nav, send])
 
   /** 结果卡片上的按钮：直接播 / 直接下，不走模型 */
   const playCard = useCallback(

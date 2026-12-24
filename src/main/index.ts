@@ -309,9 +309,9 @@ function installBiliReferer(): void {
   )
 }
 
-// 窗口最小尺寸：再小分类栏和顶栏会挤坏、露馅
-const MIN_WIN_W = 975
-const MIN_WIN_H = 660
+// 窗口最小尺寸：按当前常用窗口 1010×690 锁定，再小分类栏和顶栏会挤坏、露馅
+const MIN_WIN_W = 1010
+const MIN_WIN_H = 690
 
 function createWindow(): void {
   // 上次的位置和大小；屏幕拔掉/分辨率变了就退回默认，别开到屏幕外

@@ -6,6 +6,8 @@ import type {
   AiConfigPatch,
   AiTurn,
   AppSettings,
+  BangumiCardRef,
+  BangumiStatus,
   CatKey,
   DoubanCardRef,
   FavoriteItem,
@@ -75,6 +77,18 @@ import { checkSourceHealth } from './health'
 import { appendCrash, clearCrashLog, exportCrashLog, readCrashLog } from './crash'
 import { cacheUsage, clearAllCache } from './cacheManage'
 import { followSyncNow, followSyncStatus, setFollowSyncConfig } from './followSync'
+import {
+  bangumiCardMark,
+  bangumiCardStatus,
+  bangumiList,
+  bangumiState,
+  bangumiSyncNow,
+  logoutBangumi,
+  saveBangumiToken,
+  setBangumiEnabled,
+  setBangumiPriority,
+  setBangumiSink
+} from './bangumi'
 
 function stateOf(win: BrowserWindow): { maximized: boolean; fullScreen: boolean; pinned: boolean } {
   return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), pinned }
@@ -185,6 +199,8 @@ export function registerIpc(win: BrowserWindow): void {
     clipboard.writeText(text)
     return true
   })
+  // 读取剪贴板文本（搜索框右键粘贴用），同样走主进程，避免渲染层权限限制
+  ipcMain.handle(IPC.readClipboard, () => clipboard.readText())
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateDownload, (_e, info: UpdateInfo) => downloadUpdate(win, info))
   ipcMain.handle(IPC.updateInstall, (_e, file: string) => installUpdate(file))
@@ -239,6 +255,21 @@ export function registerIpc(win: BrowserWindow): void {
     IPC.doubanCardMark,
     (_e, ref: DoubanCardRef, status: 'doing' | 'mark' | 'done' | 'none') => doubanCardMark(ref, status)
   )
+  // Bangumi 追番同步
+  setBangumiSink((event) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.bangumiEvent, event)
+  })
+  ipcMain.handle(IPC.bangumiStatus, () => bangumiState())
+  ipcMain.handle(IPC.bangumiSaveToken, (_e, token: string) => saveBangumiToken(String(token ?? '')))
+  ipcMain.handle(IPC.bangumiSetEnabled, (_e, enabled: boolean) => setBangumiEnabled(Boolean(enabled)))
+  ipcMain.handle(IPC.bangumiSetPriority, (_e, priority: unknown) => setBangumiPriority(priority))
+  ipcMain.handle(IPC.bangumiLogout, () => logoutBangumi())
+  ipcMain.handle(IPC.bangumiList, () => bangumiList())
+  ipcMain.handle(IPC.bangumiSyncNow, () => bangumiSyncNow())
+  ipcMain.handle(IPC.bangumiCardStatus, (_e, ref: BangumiCardRef) => bangumiCardStatus(ref))
+  ipcMain.handle(IPC.bangumiCardMark, (_e, ref: BangumiCardRef, status: BangumiStatus) =>
+    bangumiCardMark(ref, status)
+  )
   // 意见反馈：提交到 sunmanxu.cn 的自建接口
   ipcMain.handle(IPC.feedbackSubmit, (_e, input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
     submitFeedback(input)
@@ -276,6 +307,7 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.curatedMix, (_e, n: number, salt?: number) => svc.curatedMixPicks(n, salt ?? 0))
   ipcMain.handle(IPC.todayPicks, () => svc.todayPicks())
   ipcMain.handle(IPC.categoryHero, (_e, cat: string) => svc.categoryHero(cat))
+  ipcMain.handle(IPC.categoryRankings, (_e, cat: string) => svc.categoryRankings(cat))
   ipcMain.handle(IPC.heroDismiss, (_e, name: string) => svc.heroDismiss(name))
   ipcMain.handle(IPC.heroRefresh, (_e, cat?: string) => svc.heroRefresh(cat || undefined))
   ipcMain.handle(IPC.heroStillRetry, (_e, name: string, year?: string, sub?: string) =>

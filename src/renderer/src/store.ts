@@ -103,6 +103,11 @@ export function useStore<T>(selector: (s: State) => T): T {
   )
 }
 
+/** 读取当前设置（非 React 场景，如取色面板关闭时恢复根节点样式） */
+export function getSettings(): AppSettings {
+  return state.settings
+}
+
 /* ------------------------------------------------------------------ 动作 */
 
 let toastTimer: number | undefined

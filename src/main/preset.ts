@@ -30,15 +30,7 @@ export const PRESET_SITES: PresetSite[] = [
   { key: 'bdzy', name: '百度采集', api: 'https://api.apibdzy.com/api.php/provide/vod/' },
   { key: 'sony', name: '索尼资源', api: 'https://suoniapi.com/api.php/provide/vod/' },
   { key: 'huya', name: '虎牙资源', api: 'https://www.huyaapi.com/api.php/provide/vod/from/hym3u8' },
-  { key: 'huohu', name: '火狐资源', api: 'https://hhzyapi.com/api.php/provide/vod/' },
-  // 测试阶段新增：D:\BaiduSyncdisk\订阅源 里戏曲大多是 TVBox 爬虫脚本，现有引擎吃不了；
-  // 这里接 B站公开接口，关键词挑的是播放量高、内容完整的戏曲视频。
-  {
-    key: 'bili_opera',
-    name: 'B站精选（戏曲）',
-    api: 'https://www.bilibili.com',
-    kind: 'bili'
-  }
+  { key: 'huohu', name: '火狐资源', api: 'https://hhzyapi.com/api.php/provide/vod/' }
 ]
 
 export const PRESET_LIVE: { name: string; url: string }[] = [

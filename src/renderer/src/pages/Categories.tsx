@@ -18,6 +18,7 @@ import { curatedRank } from '@shared/curated'
 import { VodCard } from '@/components/VodCard'
 import { TodayHero } from '@/components/TodayHero'
 import { HomeShowcase } from '@/components/HomeShowcase'
+import { RankBoards, hasRankBoards } from '@/components/RankBoards'
 import { Icon } from '@/components/Icon'
 import { McuTimelineDialog, MCU_TIMELINE_SOURCE_URL } from '@/components/McuTimelineDialog'
 import { DcTimelineDialog, DC_TIMELINE_SOURCE_URL } from '@/components/DcTimelineDialog'
@@ -38,7 +39,6 @@ const CHIPS: { key: TabKey; label: string }[] = [
   { key: 'show', label: '综艺' },
   { key: 'anime', label: '动漫' },
   { key: 'doc', label: '纪录片' },
-  { key: 'opera', label: '戏曲' },
   { key: 'marvel', label: '漫威' },
   { key: 'dc', label: 'DC' }
 ]
@@ -108,7 +108,7 @@ const FEED_CACHE = new Map<CatKey, FeedEntry>()
 /** 片单本身一天之内不会变多少，留 6 小时；过期也只是不直接铺，照样会重新拉 */
 const FEED_TTL = 6 * 60 * 60_000
 const FEED_LS = 'moviesmx.feed.'
-const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc', 'opera']
+const WARM_KEYS: CatKey[] = ['movie', 'tv', 'show', 'anime', 'doc']
 
 let warmStarted = false
 
@@ -953,6 +953,9 @@ export function Categories(): JSX.Element {
       </div>
   )
 
+  const showRankMosaic =
+    !noSources && cat !== 'picks' && !isIp(cat) && !filterOn && hasRankBoards(cat)
+
   return (
     <div
       className={`page page-cat${isIp(cat) ? ' is-ip' : ''}`}
@@ -1053,7 +1056,15 @@ export function Categories(): JSX.Element {
         </section>
       ) : null}
 
-      {!noSources && cat !== 'picks' && !isIp(cat) && shown.length ? (
+      {showRankMosaic ? (
+        <RankBoards cat={cat}>
+          {shown.map((vod) => (
+            <VodCard key={`${vod.siteId}-${vod.vodId}`} vod={vod} />
+          ))}
+        </RankBoards>
+      ) : null}
+
+      {!noSources && cat !== 'picks' && !isIp(cat) && !showRankMosaic && shown.length ? (
         <div className="home-grid cat-grid">
           {shown.map((vod) => (
             <VodCard key={`${vod.siteId}-${vod.vodId}`} vod={vod} />

@@ -187,7 +187,7 @@ export function Douban(): JSX.Element {
     const norm = (s: string): string =>
       s.replace(/[\s·・:：\-—()（）.\[\]【】]/g, '').toLowerCase()
     const t = norm(it.title)
-    const sameYear = it.year ? ok.filter((b) => (b.year || '').startsWith(it.year)) : []
+    const sameYear = it.year ? ok.filter((b) => String(b.year || '').startsWith(it.year)) : []
     const find = (arr: VodBundle[]): VodBundle | undefined =>
       arr.find((b) => norm(b.name) === t) ??
       arr.find((b) => {

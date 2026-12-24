@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { join, resolve } from 'node:path'
-import { app } from 'electron'
+import { app, session } from 'electron'
 import type {
   AllLineItem,
   AppInfo,
@@ -17,6 +17,8 @@ import type {
   LiveGroup,
   LiveSpeedItem,
   PlayPayload,
+  RankBoard,
+  RankEntry,
   Site,
   Subscription,
   TodayPick,
@@ -109,6 +111,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   followSyncUrl: '',
   followSyncCode: '',
   followSyncOn: true,
+  bangumiAccessToken: '',
+  bangumiUsername: '',
+  bangumiSyncEnable: false,
+  bangumiSyncPriority: 0,
+  bangumiSyncAt: 0,
   ambient: 1,
   glass: true,
   homeSub: '挑一部片，或者按口碑先看排在前面的那些',
@@ -850,17 +857,15 @@ export const CATS: { key: CatKey; title: string }[] = [
   { key: 'tv', title: '剧集' },
   { key: 'show', title: '综艺' },
   { key: 'anime', title: '动漫' },
-  { key: 'doc', title: '纪录片' },
-  { key: 'opera', title: '戏曲' }
+  { key: 'doc', title: '纪录片' }
 ]
 
 /**
  * 站点分类名 → 我们的大类。顺序有意义：
- * 戏曲先认，纪录片、动漫、综艺次之，剩下的按「剧」和「片」兜底（连续剧 / 动作片）。
+ * 纪录片、动漫、综艺次之，剩下的按「剧」和「片」兜底（连续剧 / 动作片）。
  */
 const CAT_RULES: { key: CatKey; test: RegExp }[] = [
   { key: 'ethics', test: /(伦理|倫理)/ },
-  { key: 'opera', test: /(戏曲|戲曲|京剧|越剧|黄梅戏|豫剧|评剧|昆曲|曲艺|相声|小品|梆子|二人转|梨园)/ },
   { key: 'doc', test: /(纪录|记录|紀録|紀錄)/ },
   { key: 'anime', test: /(动漫|动画|番剧|国漫|漫畫|漫画)/ },
   { key: 'show', test: /(综艺|真人秀|脱口秀|訪談|访谈)/ },
@@ -1007,11 +1012,7 @@ async function categoryBaseFeed(
   page = 0
 ): Promise<{ items: Vod[]; hasMore: boolean }> {
   const allActive = activeSites()
-  // 戏曲只有 B站适配源认识对应的分类，直接优先用 B站站点；其余分类继续用前 6 个普通站点
-  const sites =
-    bucket === 'opera'
-      ? allActive.filter((s) => s.kind === 'bili').slice(0, 2)
-      : allActive.slice(0, 6)
+  const sites = allActive.slice(0, 6)
   if (!sites.length) return { items: [], hasMore: false }
 
   const lists = await Promise.all(sites.map((s) => bucketTypes(s, bucket).catch(() => [] as string[])))
@@ -1264,6 +1265,669 @@ function nameHit(found: string, want: string): boolean {
   if (!rest) return true
   // 剩下那截只能是数字（沙丘2）、第X季/部/集，或者标点带出来的副标题（阿凡达：水之道）
   return /^([0-9]{1,2}|第[0-9一二三四五六七八九十百]{1,3}[季部集篇]|[：:\-—·（(【\[])/.test(rest)
+}
+
+/* ------------------------------------------------- 分类页热门榜单 */
+
+const RANK_CATS = new Set(['anime', 'movie', 'tv', 'doc', 'show'])
+const RANK_TTL = 30 * 60_000
+const RANK_DISK = 'rankings-cache.v10.json'
+const RANK_UA = 'MovieSMX/1.3.2 (https://github.com/sunmanxu/MovieSMX)'
+const rankMem = new Map<string, { at: number; boards: RankBoard[] }>()
+const rankInflight = new Map<string, Promise<RankBoard[]>>()
+
+function rankDiskRead(): Record<string, { at: number; boards: RankBoard[] }> {
+  try {
+    const raw = readFileSync(join(dataDir(), RANK_DISK), 'utf8')
+    const obj = JSON.parse(raw) as Record<string, { at: number; boards: RankBoard[] }>
+    return obj && typeof obj === 'object' ? obj : {}
+  } catch {
+    return {}
+  }
+}
+
+function rankDiskWrite(cat: string, value: { at: number; boards: RankBoard[] }): void {
+  try {
+    mkdirSync(dataDir(), { recursive: true })
+    const all = rankDiskRead()
+    all[cat] = value
+    writeFileSync(join(dataDir(), RANK_DISK), JSON.stringify(all), 'utf8')
+  } catch {
+    /* 缓存写不进去不影响展示 */
+  }
+}
+
+async function rankFetchJson(url: string, timeout = 9000, init?: RequestInit): Promise<any | null> {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeout)
+  try {
+    const res = await session.defaultSession.fetch(url, {
+      ...init,
+      signal: ctl.signal,
+      headers: {
+        'User-Agent': RANK_UA,
+        Accept: 'application/json',
+        ...((init?.headers as Record<string, string> | undefined) ?? {})
+      }
+    })
+    if (!res.ok) return null
+    return (await res.json()) as unknown
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function rankDate(offsetDays = 0): string {
+  return new Date(Date.now() + offsetDays * 86400_000).toISOString().slice(0, 10)
+}
+
+function bgmPlatform(platform?: string): string {
+  const p = String(platform ?? '').trim()
+  if (!p) return ''
+  if (/^TV$/i.test(p)) return 'TV动画'
+  if (/剧场|movie/i.test(p)) return '剧场版'
+  if (/OVA/i.test(p)) return 'OVA'
+  if (/WEB/i.test(p)) return 'WEB动画'
+  return p
+}
+
+function bgmEntry(raw: any): RankEntry {
+  const name = String(raw?.name_cn || raw?.name || '').trim()
+  const pic = String(raw?.images?.large || raw?.images?.common || raw?.images?.grid || raw?.image || '').trim()
+  const date = String(raw?.date || raw?.air_date || '').trim()
+  const score = Number(raw?.rating?.score ?? 0)
+  return {
+    id: `bgm:${raw?.id ?? name}`,
+    name,
+    pic,
+    year: date.slice(0, 4) || undefined,
+    remarks: bgmPlatform(raw?.platform),
+    score: Number.isFinite(score) && score > 0 ? score.toFixed(1) : undefined,
+    vod: null
+  }
+}
+
+async function bangumiRecent(): Promise<RankEntry[]> {
+  const body = {
+    sort: 'heat',
+    filter: {
+      type: [2],
+      air_date: [`>=${rankDate(-365)}`, `<${rankDate(60)}`],
+      nsfw: false
+    }
+  }
+  const data = await rankFetchJson('https://api.bgm.tv/v0/search/subjects?limit=30&offset=0', 15000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  return Array.isArray(data?.data) ? data.data.map(bgmEntry).filter((e: RankEntry) => e.name) : []
+}
+
+function currentSeasonStart(): Date {
+  const now = new Date()
+  const m = now.getMonth()
+  const month = m < 3 ? 0 : m < 6 ? 3 : m < 9 ? 6 : 9
+  return new Date(now.getFullYear(), month, 1)
+}
+
+async function bangumiSeasonSearch(): Promise<RankEntry[]> {
+  const startDate = currentSeasonStart()
+  const start = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-01`
+  const endDate = new Date(startDate.getFullYear(), startDate.getMonth() + 3, 1)
+  const end = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-01`
+  const body = {
+    sort: 'heat',
+    filter: { type: [2], air_date: [`>=${start}`, `<${end}`], nsfw: false }
+  }
+  const data = await rankFetchJson('https://api.bgm.tv/v0/search/subjects?limit=30&offset=0', 15000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  return Array.isArray(data?.data) ? data.data.map(bgmEntry).filter((e: RankEntry) => e.name) : []
+}
+
+async function bangumiSeason(): Promise<RankEntry[]> {
+  const cal = await rankFetchJson('https://api.bgm.tv/calendar', 9000)
+  if (Array.isArray(cal)) {
+    const map = new Map<number, any>()
+    for (const day of cal) {
+      const items = Array.isArray(day?.items) ? day.items : []
+      for (const it of items) {
+        if (it?.id && !map.has(Number(it.id))) map.set(Number(it.id), it)
+      }
+    }
+    const all = [...map.values()]
+    const cutoff = currentSeasonStart().getTime() - 30 * 86400_000
+    const fresh = all.filter((it) => {
+      const t = Date.parse(String(it?.air_date || it?.date || ''))
+      return Number.isFinite(t) && t >= cutoff
+    })
+    // 每日放送表里混着《航海王》《柯南》这种常驻老番，按开播日期筛掉，保持「当季新番」语义
+    const source = fresh.length >= 4 ? fresh : all
+    const list = source
+      .sort(
+        (a, b) =>
+          Number(b?.rating?.total ?? 0) - Number(a?.rating?.total ?? 0) ||
+          Number(b?.rating?.score ?? 0) - Number(a?.rating?.score ?? 0)
+      )
+      .slice(0, 30)
+      .map(bgmEntry)
+      .filter((e) => e.name)
+    if (list.length) return list
+  }
+  return bangumiSeasonSearch()
+}
+
+async function bangumiCnTitle(keyword: string): Promise<string> {
+  const key = String(keyword ?? '').trim()
+  if (!key) return ''
+  const data = await rankFetchJson('https://api.bgm.tv/v0/search/subjects?limit=3', 1600, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ keyword: key, filter: { type: [2], nsfw: false } })
+  })
+  const list: any[] = Array.isArray(data?.data) ? data.data : []
+  const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]/g, '')
+  const target = norm(key)
+  if (!target) return ''
+  for (const it of list) {
+    const cn = String(it?.name_cn ?? '').trim()
+    if (!cn) continue
+    const jp = norm(String(it?.name ?? ''))
+    const c = norm(cn)
+    if (jp === target || c === target || (target.length >= 4 && jp && (jp.includes(target) || target.includes(jp)))) {
+      return cn
+    }
+  }
+  return ''
+}
+
+async function anilistTrending(): Promise<RankEntry[]> {
+  const query = `query ($page: Int, $perPage: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, sort: TRENDING_DESC, isAdult: false) {
+        id
+        title { romaji native english }
+        synonyms
+        coverImage { extraLarge large }
+        averageScore
+        startDate { year }
+        seasonYear
+        format
+        episodes
+        popularity
+      }
+    }
+  }`
+  const data = await rankFetchJson('https://graphql.anilist.co', 12000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables: { page: 1, perPage: 50 } })
+  })
+  const list: any[] = Array.isArray(data?.data?.Page?.media) ? data.data.Page.media : []
+  const fmtMap: Record<string, string> = {
+    TV: 'TV',
+    TV_SHORT: 'TV',
+    MOVIE: '剧场版',
+    OVA: 'OVA',
+    ONA: '网络动画',
+    SPECIAL: '特别篇',
+    MUSIC: '音乐'
+  }
+  const hasCjk = (s: string): boolean => /[\u3040-\u30ff\u3400-\u9fff]/.test(s)
+  const out: RankEntry[] = []
+  for (const raw of list) {
+    if (!raw?.id) continue
+    const t = raw.title ?? {}
+    const romaji = String(t.romaji ?? '').trim()
+    const native = String(t.native ?? '').trim()
+    const english = String(t.english ?? '').trim()
+    const name = native && hasCjk(native) ? native : romaji || english || native
+    if (!name) continue
+    const aliases = Array.from(
+      new Set([native, romaji, english, ...(Array.isArray(raw.synonyms) ? raw.synonyms : [])].map((x) => String(x ?? '').trim()).filter(Boolean))
+    )
+    const score = Number(raw.averageScore) || 0
+    const year = Number(raw.seasonYear || raw.startDate?.year) || 0
+    const fmt = fmtMap[String(raw.format ?? '').toUpperCase()] || String(raw.format ?? '')
+    const eps = Number(raw.episodes) > 0 ? `${Number(raw.episodes)} 集` : ''
+    const remarks = [fmt, eps].filter(Boolean).join(' · ')
+    out.push({
+      id: `anilist:${raw.id}`,
+      name,
+      aliases,
+      pic: String(raw.coverImage?.extraLarge || raw.coverImage?.large || ''),
+      year: year > 0 ? String(year) : undefined,
+      remarks: remarks || undefined,
+      score: score > 0 ? String(score) : undefined,
+      vod: null
+    })
+  }
+  // AniList 只有日文/罗马音标题，前 12 条先去 Bangumi 补中文名，卡片和搜索都更好用
+  const targets = out.slice(0, 12)
+  let cursor = 0
+  await Promise.all(
+    Array.from({ length: Math.min(6, targets.length) }, async () => {
+      while (cursor < targets.length) {
+        const i = cursor++
+        const e = targets[i]
+        const keyword = (e.aliases ?? []).find((x) => /[\u3040-\u30ff\u3400-\u9fff]/.test(x)) || e.name
+        const cn = await bangumiCnTitle(keyword).catch(() => '')
+        if (cn && cn !== e.name) {
+          e.aliases = Array.from(new Set([cn, ...(e.aliases ?? [])]))
+          e.name = cn
+        }
+      }
+    })
+  )
+  return out
+}
+
+/* ------------------------------ 豆瓣移动端公开榜单（无需 TMDB Key） ------------------------------ */
+
+type DoubanScope = 'all' | 'domestic' | 'overseas'
+const DOUBAN_RANK_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+
+function doubanPicUrl(raw: any): string {
+  const pick = (v: any): string =>
+    (typeof v === 'string' ? v : String(v?.url || v?.large || v?.normal || v?.small || '')).trim()
+  const u = pick(raw?.pic) || pick(raw?.cover)
+  return u.replace(/^http:\/\//i, 'https://').replace(/img9\.doubanio\.com/gi, 'img3.doubanio.com')
+}
+
+function doubanBackdrop(raw: any): string | undefined {
+  const list = Array.isArray(raw?.photos) ? raw.photos : []
+  for (const item of list) {
+    const u = typeof item === 'string' ? item : String(item?.url || item?.large || '').trim()
+    if (!u) continue
+    return u
+      .replace(/^http:\/\//i, 'https://')
+      .replace(/\/view\/photo\/[^/]+\//, '/view/photo/l/')
+      .replace(/img9\.doubanio\.com/gi, 'img3.doubanio.com')
+  }
+  return undefined
+}
+
+function doubanMeta(raw: any): { year?: string; area: string; genre: string } {
+  const parts = String(raw?.card_subtitle ?? '')
+    .split('/')
+    .map((x) => x.trim())
+  let year = String(raw?.year ?? '').trim()
+  if (!year && /^(19|20)\d{2}$/.test(parts[0] || '')) year = parts[0]
+  return { year: year || undefined, area: parts[1] || '', genre: parts[2] || '' }
+}
+
+function doubanScopeOf(area: string): DoubanScope {
+  const a = String(area || '').trim()
+  if (!a) return 'all'
+  return /中国大陆|中国香港|中国台湾|中国澳门|香港|台湾|澳门|大陆|华语/.test(a) ? 'domestic' : 'overseas'
+}
+
+async function doubanRawItems(ids: string[]): Promise<any[]> {
+  const count = ids.length === 1 ? 50 : 30
+  const lists = await Promise.all(
+    ids.map(async (id) => {
+      const url = `https://m.douban.com/rexxar/api/v2/subject_collection/${encodeURIComponent(id)}/items?start=0&count=${count}`
+      const data = await rankFetchJson(url, 9000, {
+        headers: {
+          'User-Agent': DOUBAN_RANK_UA,
+          Referer: 'https://m.douban.com/',
+          Accept: 'application/json, text/plain, */*'
+        }
+      })
+      return Array.isArray(data?.subject_collection_items) ? data.subject_collection_items : []
+    })
+  )
+  return lists.flat()
+}
+
+function doubanEntries(raws: any[], scope: DoubanScope = 'all', limit = 30, sort: 'hot' | 'score' = 'hot'): RankEntry[] {
+  const seen = new Set<string>()
+  const out: RankEntry[] = []
+  for (const raw of raws) {
+    const name = String(raw?.title ?? '').trim()
+    if (!name) continue
+    const { year, area, genre } = doubanMeta(raw)
+    const sc = doubanScopeOf(area)
+    if (scope !== 'all' && sc !== scope) continue
+    const key = `${nameKey(name)}#${year ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const score = Number(raw?.rating?.value ?? 0)
+    const remarks = [area, genre].filter(Boolean).join(' · ')
+    out.push({
+      id: `douban:${String(raw?.id ?? name)}`,
+      name,
+      pic: doubanPicUrl(raw),
+      backdrop: doubanBackdrop(raw),
+      year,
+      remarks: remarks || undefined,
+      score: Number.isFinite(score) && score > 0 ? score.toFixed(1) : undefined,
+      vod: null
+    })
+  }
+  if (sort === 'score') out.sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+  return out.slice(0, limit)
+}
+
+function doubanBoard(
+  cat: string,
+  pool: Vod[],
+  id: string,
+  title: string,
+  sub: string,
+  source: string,
+  entries: RankEntry[]
+): RankBoard | null {
+  const matched = matchRankLocal(entries, pool)
+  if (!matched.length) return null
+  return { id: `${cat}-${id}`, title, sub, source, updatedAt: Date.now(), entries: matched }
+}
+
+/** 外部榜单接口失败时的地区兜底：站内片单里按 area 字段筛，筛不出来才退回热播避免空卡 */
+function localAreaBoard(
+  cat: string,
+  pool: Vod[],
+  title: string,
+  sub: string,
+  scope: DoubanScope,
+  mode: 'recent' | 'rated' = 'recent'
+): RankBoard | null {
+  const picked =
+    scope === 'all' ? pool : pool.filter((v) => doubanScopeOf(String(v.area ?? '')) === scope)
+  const b = localRankBoard(cat, picked.length >= 3 ? picked : pool, title, `${sub} · 站内片单`, mode)
+  return b.entries.length ? b : null
+}
+
+async function biliDomesticAnimeRank(): Promise<RankEntry[]> {
+  const data = await rankFetchJson('https://api.bilibili.com/pgc/web/rank/list?day=3&season_type=4', 9000, {
+    headers: {
+      'User-Agent': DOUBAN_RANK_UA,
+      Referer: 'https://www.bilibili.com/',
+      Accept: 'application/json, text/plain, */*'
+    }
+  })
+  const list = Array.isArray(data?.result?.list) ? data.result.list : []
+  return list
+    .slice(0, 30)
+    .map((it: any) => {
+      const name = String(it?.title ?? '').trim()
+      const score = parseFloat(String(it?.rating ?? '').replace(/[^\d.]/g, ''))
+      const eps = String(it?.new_ep?.index_show ?? '').trim()
+      return {
+        id: `bili:${String(it?.season_id ?? name)}`,
+        name,
+        pic: String(it?.cover ?? '').trim(),
+        backdrop: String(it?.ss_horizontal_cover ?? '').trim() || undefined,
+        remarks: eps ? `国产动画 · ${eps}` : '国产动画',
+        score: Number.isFinite(score) && score > 0 ? score.toFixed(1) : undefined,
+        vod: null
+      } as RankEntry
+    })
+    .filter((e: RankEntry) => e.name)
+}
+
+function rankYear(v: Vod): number {
+  const m = String(v.year ?? '').match(/(19|20)\d{2}/)
+  return m ? Number(m[0]) : 0
+}
+
+function aliasKey(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]/g, '')
+}
+
+function rankAliasHit(v: Vod, e: RankEntry): boolean {
+  const wants = [e.name, ...(e.aliases ?? [])].map((x) => String(x ?? '').trim()).filter(Boolean)
+  const have = [v.name, v.sub].map((x) => String(x ?? '').trim()).filter(Boolean)
+  for (const w of wants) {
+    const wk = nameKey(w)
+    const wa = aliasKey(w)
+    for (const h of have) {
+      if (nameKey(h) === wk || nameHit(h, w)) return true
+      const ha = aliasKey(h)
+      if (wa.length >= 4 && ha && (ha === wa || ha.includes(wa) || wa.includes(ha))) return true
+    }
+  }
+  return false
+}
+
+function matchRankLocal(entries: RankEntry[], pool: Vod[]): RankEntry[] {
+  if (!pool.length) return entries
+  return entries.map((e) => {
+    const hit = pool.find((v) => rankAliasHit(v, e))
+    if (!hit) return e
+    return { ...e, pic: e.pic || hit.pic, vod: hit }
+  })
+}
+
+function localRankBoard(
+  cat: string,
+  pool: Vod[],
+  title: string,
+  sub: string,
+  mode: 'recent' | 'rated' = 'recent'
+): RankBoard {
+  const base = pool.filter((v) => !/预告|花絮|解说|片段|速看/i.test(v.name))
+  const scored = base.filter((v) => Number(v.score) > 0)
+  const items = (mode === 'rated' && scored.length >= 6 ? scored : base)
+    .slice()
+    .sort((a, b) =>
+      mode === 'rated'
+        ? Number(b.score || 0) - Number(a.score || 0) || rankYear(b) - rankYear(a)
+        : rankYear(b) - rankYear(a) || Number(b.score || 0) - Number(a.score || 0)
+    )
+    .slice(0, 30)
+  return {
+    id: `${cat}-local-${title}`,
+    title,
+    sub,
+    source: mode === 'rated' ? '站内评分' : '站内片单',
+    updatedAt: Date.now(),
+    entries: items.map((v) => ({
+      id: `local:${v.siteId}:${v.vodId}`,
+      name: v.name,
+      pic: v.pic || '',
+      year: v.year,
+      remarks: v.remarks || v.typeName || '',
+      score: Number(v.score) > 0 ? String(v.score) : undefined,
+      vod: v
+    }))
+  }
+}
+
+async function buildRankBoards(cat: string): Promise<RankBoard[]> {
+  const pool = (await categoryFeed(cat as CatKey, 0).catch(() => ({ items: [], hasMore: false }))).items
+    .filter((v) => v && v.name && !isAdult(v))
+  const now = Date.now()
+
+  if (cat === 'anime') {
+    const [recent, season, trending] = await Promise.all([
+      bangumiRecent(),
+      bangumiSeason(),
+      anilistTrending().catch(() => [] as RankEntry[])
+    ])
+    const boards: RankBoard[] = []
+    if (recent.length) {
+      boards.push({
+        id: 'anime-recent',
+        title: 'Bangumi 热门排行',
+        sub: '近一年热度 · 番剧榜',
+        source: 'Bangumi 排行',
+        updatedAt: now,
+        entries: matchRankLocal(recent, pool)
+      })
+    } else {
+      boards.push(localRankBoard('anime', pool, 'Bangumi 热门排行', '近一年热度 · 站内热播'))
+    }
+    if (trending.length) {
+      boards.push({
+        id: 'anime-anilist',
+        title: 'AniList 当季热门',
+        sub: 'AniList 当前趋势动画',
+        source: 'AniList',
+        updatedAt: now,
+        entries: matchRankLocal(trending, pool)
+      })
+    }
+    if (season.length) {
+      boards.push({
+        id: 'anime-season',
+        title: '当季新番',
+        sub: '本季放送 · Bangumi 每日放送',
+        source: 'Bangumi 每日放送',
+        updatedAt: now,
+        entries: matchRankLocal(season, pool)
+      })
+    } else {
+      boards.push(localRankBoard('anime', pool, '当季新番', '本季放送 · 站内热播'))
+    }
+    const domestic = await biliDomesticAnimeRank().catch(() => [] as RankEntry[])
+    if (domestic.length) {
+      boards.push({
+        id: 'anime-domestic',
+        title: '国内热门动漫',
+        sub: '国创热门 · B站国创榜',
+        source: 'B站国创',
+        updatedAt: now,
+        entries: matchRankLocal(domestic, pool)
+      })
+    } else {
+      const fallback = localAreaBoard('anime', pool, '国内热门动漫', '国创热门', 'domestic')
+      if (fallback) boards.push(fallback)
+    }
+    return boards
+  }
+
+  const boards: RankBoard[] = []
+  const add = (b: RankBoard | null): void => {
+    if (b && b.entries.length) boards.push(b)
+  }
+
+  if (cat === 'movie') {
+    const raws = await doubanRawItems([
+      'movie_hot_gaia',
+      'movie_showing',
+      'movie_real_time_hotest',
+      'movie_weekly_best'
+    ])
+    add(
+      doubanBoard('movie', pool, 'douban-hot', '近期热门电影', '豆瓣热门 · 近期热度', '豆瓣热门', doubanEntries(raws, 'all', 30)) ??
+        localAreaBoard('movie', pool, '近期热门电影', '热门新片 · 近期热度', 'all')
+    )
+    add(
+      doubanBoard('movie', pool, 'douban-cn', '国内热门电影', '华语热门 · 近期热度', '豆瓣热门', doubanEntries(raws, 'domestic', 30)) ??
+        localAreaBoard('movie', pool, '国内热门电影', '华语热门 · 近期热度', 'domestic')
+    )
+    add(
+      doubanBoard('movie', pool, 'douban-intl', '海外热门电影', '欧美日韩 · 近期热度', '豆瓣热门', doubanEntries(raws, 'overseas', 30)) ??
+        localAreaBoard('movie', pool, '海外热门电影', '欧美日韩 · 近期热度', 'overseas')
+    )
+    const topRaw = await doubanRawItems(['movie_top250'])
+    add(
+      doubanBoard('movie', pool, 'douban-top250', '高分电影', '豆瓣 Top250 · 高分经典', '豆瓣 Top250', doubanEntries(topRaw, 'all', 30)) ??
+        localRankBoard('movie', pool, '高分电影', '口碑佳作 · 站内评分', 'rated')
+    )
+    return boards
+  }
+
+  if (cat === 'tv') {
+    const raws = await doubanRawItems([
+      'tv_hot',
+      'tv_domestic',
+      'tv_american',
+      'tv_korean',
+      'tv_japanese',
+      'tv_global_best_weekly'
+    ])
+    add(
+      doubanBoard('tv', pool, 'douban-hot', '近期热门剧集', '豆瓣热剧 · 近期热度', '豆瓣热门', doubanEntries(raws, 'all', 30)) ??
+        localAreaBoard('tv', pool, '近期热门剧集', '热门剧集 · 近期热度', 'all')
+    )
+    add(
+      doubanBoard('tv', pool, 'douban-cn', '国内热门剧集', '华语热剧 · 近期热度', '豆瓣热门', doubanEntries(raws, 'domestic', 30)) ??
+        localAreaBoard('tv', pool, '国内热门剧集', '华语热剧 · 近期热度', 'domestic')
+    )
+    add(
+      doubanBoard('tv', pool, 'douban-intl', '海外热门剧集', '欧美日韩 · 近期热度', '豆瓣热门', doubanEntries(raws, 'overseas', 30)) ??
+        localAreaBoard('tv', pool, '海外热门剧集', '欧美日韩 · 近期热度', 'overseas')
+    )
+    add(localRankBoard('tv', pool, '高分剧集', '高分好剧 · 站内评分', 'rated'))
+    return boards
+  }
+
+  if (cat === 'show') {
+    const raws = await doubanRawItems(['show_hot', 'show_domestic', 'show_foreign', 'show_global_best_weekly'])
+    add(
+      doubanBoard('show', pool, 'douban-hot', '近期热门综艺', '豆瓣热综 · 近期热度', '豆瓣热门', doubanEntries(raws, 'all', 30)) ??
+        localAreaBoard('show', pool, '近期热门综艺', '热门综艺 · 近期热度', 'all')
+    )
+    add(
+      doubanBoard('show', pool, 'douban-cn', '国内热播综艺', '内地综艺 · 近期热度', '豆瓣热门', doubanEntries(raws, 'domestic', 30)) ??
+        localAreaBoard('show', pool, '国内热播综艺', '内地综艺 · 近期热度', 'domestic')
+    )
+    add(
+      doubanBoard('show', pool, 'douban-intl', '海外热门综艺', '日韩欧美 · 近期热度', '豆瓣热门', doubanEntries(raws, 'overseas', 30)) ??
+        localAreaBoard('show', pool, '海外热门综艺', '日韩欧美 · 近期热度', 'overseas')
+    )
+    add(localRankBoard('show', pool, '高分综艺', '口碑综艺 · 站内评分', 'rated'))
+    return boards
+  }
+
+  if (cat === 'doc') {
+    const raws = await doubanRawItems(['tv_documentary'])
+    add(
+      doubanBoard('doc', pool, 'douban-cn', '国产纪录片', '国产佳片 · 近期热度', '豆瓣热门', doubanEntries(raws, 'domestic', 30)) ??
+        localAreaBoard('doc', pool, '国产纪录片', '国产佳片 · 近期热度', 'domestic')
+    )
+    add(
+      doubanBoard('doc', pool, 'douban-intl', '海外纪录片', '海外佳片 · 近期热度', '豆瓣热门', doubanEntries(raws, 'overseas', 30)) ??
+        localAreaBoard('doc', pool, '海外纪录片', '海外佳片 · 近期热度', 'overseas')
+    )
+    add(
+      doubanBoard('doc', pool, 'douban-score', '高分纪录片', '豆瓣高分 · 口碑排序', '豆瓣评分', doubanEntries(raws, 'all', 30, 'score')) ??
+        localRankBoard('doc', pool, '高分纪录片', '口碑纪录片 · 站内评分', 'rated')
+    )
+    return boards
+  }
+
+  return boards
+}
+
+export async function categoryRankings(cat: string): Promise<RankBoard[]> {
+  const key = RANK_CATS.has(cat) ? cat : ''
+  if (!key) return []
+  const hit = rankMem.get(key)
+  if (hit && Date.now() - hit.at < RANK_TTL) return hit.boards
+  const disk = rankDiskRead()[key]
+  if (disk && Date.now() - disk.at < RANK_TTL && Array.isArray(disk.boards) && disk.boards.length) {
+    rankMem.set(key, disk)
+    return disk.boards
+  }
+  const running = rankInflight.get(key)
+  if (running) return running
+  const task = buildRankBoards(key)
+    .then((boards) => {
+      if (boards.length && boards.some((b) => b.entries.length)) {
+        const val = { at: Date.now(), boards }
+        rankMem.set(key, val)
+        rankDiskWrite(key, val)
+        return boards
+      }
+      if (disk && Date.now() - disk.at < 24 * 3600_000 && disk.boards?.length) return disk.boards
+      return boards
+    })
+    .catch(() => (disk && Date.now() - disk.at < 24 * 3600_000 ? disk.boards : []))
+  rankInflight.set(key, task)
+  try {
+    return await task
+  } finally {
+    if (rankInflight.get(key) === task) rankInflight.delete(key)
+  }
 }
 
 /**

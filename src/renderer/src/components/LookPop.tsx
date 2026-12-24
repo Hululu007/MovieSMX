@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BG_THEMES, THEMES, hexToRgb, isHexColor } from '@/lib/themes'
-import { updateSettings, useStore } from '@/store'
+import { applyLookTheme } from '@/lib/lookTheme'
+import { getSettings, updateSettings, useStore } from '@/store'
 import { Icon } from '@/components/Icon'
 import bgStars from '@/assets/bg-stars.jpg'
 import bgMist from '@/assets/bg-mist.jpg'
@@ -91,11 +92,13 @@ function hsvToHex(h: number, s: number, v: number): string {
 function ColorAddPanel({
   title,
   initial,
+  onPreview,
   onCancel,
   onConfirm
 }: {
   title: string
   initial: string
+  onPreview: (color: string) => void
   onCancel: () => void
   onConfirm: (color: string) => void
 }): JSX.Element {
@@ -110,7 +113,9 @@ function ColorAddPanel({
     const r = el.getBoundingClientRect()
     const s = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)))
     const v = Math.max(0, Math.min(1, 1 - (clientY - r.top) / Math.max(1, r.height)))
-    setHsv((prev) => ({ ...prev, s, v }))
+    const next = { ...hsv, s, v }
+    setHsv(next)
+    onPreview(hsvToHex(next.h, next.s, next.v))
   }
 
   return (
@@ -156,7 +161,12 @@ function ColorAddPanel({
         max={360}
         step={1}
         value={Math.round(hsv.h)}
-        onChange={(e) => setHsv((prev) => ({ ...prev, h: Number(e.target.value) }))}
+        onChange={(e) => {
+          const h = Number(e.target.value)
+          const next = { ...hsv, h }
+          setHsv(next)
+          onPreview(hsvToHex(next.h, next.s, next.v))
+        }}
       />
       <div className="look-cp-foot">
         <button type="button" className="btn btn-sm" onClick={onCancel}>
@@ -181,6 +191,8 @@ export function LookPanel(): JSX.Element {
   const accentActive = accent === ACCENT_BASE.v.toLowerCase()
   const [picking, setPicking] = useState(false)
   const [adding, setAdding] = useState<'bg' | 'accent' | null>(null)
+  const [preview, setPreview] = useState<{ kind: 'bg' | 'accent'; color: string } | null>(null)
+  const previewingRef = useRef(false)
   const blur = clampNum(settings.bgBlur, 7, 0, 30)
   const strength = clampNum(settings.bgStrength, 100, 0, 100)
   const brightness = clampNum(settings.bgBrightness, 26, 0, 100)
@@ -201,24 +213,75 @@ export function LookPanel(): JSX.Element {
     }
   }
 
-  const confirmAdd = (color: string): void => {
-    const c = color.toLowerCase()
-    if (adding === 'bg') {
-      if (c === BG_BASE.color.toLowerCase()) {
-        void updateSettings({ bgColor: BG_BASE.color })
-      } else {
-        const next = bgSwatches.includes(c) ? bgSwatches : [...bgSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
-        void updateSettings({ bgColor: c, bgSwatches: next })
-      }
-    } else if (adding === 'accent') {
-      if (c === ACCENT_BASE.v.toLowerCase()) {
-        void updateSettings({ accent: ACCENT_BASE.v })
-      } else {
-        const next = accentSwatches.includes(c) ? accentSwatches : [...accentSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
-        void updateSettings({ accent: c, accentSwatches: next })
-      }
+  const initialFor = (kind: 'bg' | 'accent'): string =>
+    kind === 'bg'
+      ? bgColor !== BG_BASE.color.toLowerCase()
+        ? bgColor
+        : '#1e3a8a'
+      : accent !== ACCENT_BASE.v.toLowerCase()
+        ? accent
+        : '#8b5cf6'
+
+  // 打开取色面板后，拖动取色区 / 色相条时把候选颜色实时落到整站；
+  // 取消或关闭时按当前真实设置恢复，确认后直接沿用设置更新后的颜色。
+  useEffect(() => {
+    const root = document.documentElement
+    if (adding && preview?.kind === adding) {
+      applyLookTheme(
+        root,
+        adding === 'bg' ? { ...settings, bgColor: preview.color } : { ...settings, accent: preview.color }
+      )
+      previewingRef.current = true
+    } else if (previewingRef.current) {
+      applyLookTheme(root, getSettings())
+      previewingRef.current = false
     }
-    setAdding(null)
+  }, [adding, preview, settings])
+
+  useEffect(
+    () => () => {
+      if (previewingRef.current) {
+        applyLookTheme(document.documentElement, getSettings())
+        previewingRef.current = false
+      }
+    },
+    []
+  )
+
+  const toggleAdding = (kind: 'bg' | 'accent'): void => {
+    if (adding === kind) {
+      setAdding(null)
+      setPreview(null)
+      return
+    }
+    setAdding(kind)
+    setPreview({ kind, color: initialFor(kind) })
+  }
+
+  const confirmAdd = async (color: string): Promise<void> => {
+    const c = color.toLowerCase()
+    try {
+      if (adding === 'bg') {
+        if (c === BG_BASE.color.toLowerCase()) {
+          await updateSettings({ bgColor: BG_BASE.color })
+        } else {
+          const next = bgSwatches.includes(c) ? bgSwatches : [...bgSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
+          await updateSettings({ bgColor: c, bgSwatches: next })
+        }
+      } else if (adding === 'accent') {
+        if (c === ACCENT_BASE.v.toLowerCase()) {
+          await updateSettings({ accent: ACCENT_BASE.v })
+        } else {
+          const next = accentSwatches.includes(c)
+            ? accentSwatches
+            : [...accentSwatches, c].slice(0, MAX_CUSTOM_SWATCHES)
+          await updateSettings({ accent: c, accentSwatches: next })
+        }
+      }
+    } finally {
+      setAdding(null)
+      setPreview(null)
+    }
   }
 
   const removeBgSwatch = (color: string): void => {
@@ -234,15 +297,6 @@ export function LookPanel(): JSX.Element {
     if (accent === c) void updateSettings({ accent: ACCENT_BASE.v, accentSwatches: next })
     else void updateSettings({ accentSwatches: next })
   }
-
-  const pickerInitial =
-    adding === 'bg'
-      ? bgColor !== BG_BASE.color.toLowerCase()
-        ? bgColor
-        : '#1e3a8a'
-      : accent !== ACCENT_BASE.v.toLowerCase()
-        ? accent
-        : '#8b5cf6'
 
   return (
     <div className="panel look-panel">
@@ -295,7 +349,7 @@ export function LookPanel(): JSX.Element {
                 disabled={bgSwatches.length >= MAX_CUSTOM_SWATCHES}
                 title={bgSwatches.length >= MAX_CUSTOM_SWATCHES ? '最多保存 5 个自定义背景色' : '添加自定义背景色'}
                 aria-label="添加自定义背景色"
-                onClick={() => setAdding((cur) => (cur === 'bg' ? null : 'bg'))}
+                onClick={() => toggleAdding('bg')}
               >
                 <Icon name="plus" size={11} />
               </button>
@@ -349,7 +403,7 @@ export function LookPanel(): JSX.Element {
                 disabled={accentSwatches.length >= MAX_CUSTOM_SWATCHES}
                 title={accentSwatches.length >= MAX_CUSTOM_SWATCHES ? '最多保存 5 个自定义主题色' : '添加自定义主题色'}
                 aria-label="添加自定义主题色"
-                onClick={() => setAdding((cur) => (cur === 'accent' ? null : 'accent'))}
+                onClick={() => toggleAdding('accent')}
               >
                 <Icon name="plus" size={11} />
               </button>
@@ -360,9 +414,13 @@ export function LookPanel(): JSX.Element {
           <ColorAddPanel
             key={adding}
             title={adding === 'bg' ? '添加背景色' : '添加主题色'}
-            initial={pickerInitial}
-            onCancel={() => setAdding(null)}
-            onConfirm={confirmAdd}
+            initial={initialFor(adding)}
+            onPreview={(c) => setPreview({ kind: adding, color: c })}
+            onCancel={() => {
+              setAdding(null)
+              setPreview(null)
+            }}
+            onConfirm={(c) => void confirmAdd(c)}
           />
         ) : null}
       </div>

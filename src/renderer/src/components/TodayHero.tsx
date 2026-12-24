@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import type { TodayPick, TodayPicks, Vod, VodDetail } from '@shared/types'
 import { Icon } from './Icon'
@@ -81,6 +81,10 @@ export function TodayHero({
   /** 当前这部的详情接口结果（剧情简介 / 导演 / 主演），按站点+影片缓存 */
   const [detailCache, setDetailCache] = useState<Record<string, VodDetail>>({})
   const [detailLoading, setDetailLoading] = useState(false)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const copyRef = useRef<HTMLDivElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const miniRef = useRef<HTMLDivElement>(null)
   const ratings = useStore((s) => s.ratings)
   const { openMenu } = useDoubanMark()
   const safeActive = items.length ? Math.min(active, items.length - 1) : 0
@@ -234,6 +238,45 @@ export function TodayHero({
     return ratings[metaKeyOf(current.vod.name, current.vod.year)]?.douban ?? 0
   }, [current, ratings])
 
+  // 窄窗下 Hero 文案改为顶部排版后，右下角迷你卡片要与左侧操作按钮保持同一水平线
+  useLayoutEffect(() => {
+    const stage = stageRef.current
+    const copy = copyRef.current
+    const actions = actionsRef.current
+    const mini = miniRef.current
+    if (!stage || !copy || !actions || !mini) return
+    const align = (): void => {
+      const narrow = window.matchMedia('(max-width: 1160px) and (min-width: 641px)').matches
+      if (!narrow) {
+        stage.style.removeProperty('--hero-mini-top')
+        stage.style.removeProperty('--hero-stage-h')
+        return
+      }
+      const sr = stage.getBoundingClientRect()
+      const ar = actions.getBoundingClientRect()
+      const desired = Math.round(ar.top - sr.top)
+      const top = Math.max(12, desired)
+      stage.style.setProperty('--hero-mini-top', `${top}px`)
+      // 窄窗下 Hero 高度跟着内容走，底部只给迷你卡留一小段呼吸空间，不再固定 520px 留一大块空白
+      const cr = copy.getBoundingClientRect()
+      const mr = mini.getBoundingClientRect()
+      const contentBottom = Math.max(cr.bottom, mr.bottom) - sr.top
+      const height = Math.ceil(Math.max(320, contentBottom + 20))
+      stage.style.setProperty('--hero-stage-h', `${height}px`)
+    }
+    align()
+    const ro = new ResizeObserver(align)
+    ro.observe(stage)
+    ro.observe(copy)
+    ro.observe(actions)
+    ro.observe(mini)
+    window.addEventListener('resize', align)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', align)
+    }
+  }, [current?.vod.siteId, current?.vod.vodId, items.length])
+
   if (!current) return null
 
   const useStill = Boolean(current.still && !failed[current.still])
@@ -263,7 +306,7 @@ export function TodayHero({
       onPointerLeave={() => setPaused(false)}
       onContextMenu={(e) => openMenu({ ...current.vod, doubanId: current.doubanId }, e)}
     >
-      <div className="today-hero-stage">
+      <div className="today-hero-stage" ref={stageRef}>
         <div className="today-hero-bg">
           <img
             key={`${current.vod.siteId}-${current.vod.vodId}-${bgUrl}`}
@@ -280,7 +323,7 @@ export function TodayHero({
         </div>
         <div className="today-hero-scrim" aria-hidden />
 
-        <div className="today-hero-copy">
+        <div className="today-hero-copy" ref={copyRef}>
           <div className="today-hero-kicker">
             <span className="today-hero-dot" />
             <span>{eyebrow}</span>
@@ -331,7 +374,7 @@ export function TodayHero({
               </div>
             ) : null}
           </div>
-          <div className="today-hero-actions">
+          <div className="today-hero-actions" ref={actionsRef}>
             <Link className="today-hero-btn primary" to={detailPath(current.vod)} state={current.vod}>
               <Icon name="info" size={15} /> 查看详情
             </Link>
@@ -373,6 +416,7 @@ export function TodayHero({
 
         <div
           className="today-mini"
+          ref={miniRef}
           aria-label="今日精选片单"
           style={{ '--mini-shift': miniStart } as CSSProperties}
           onPointerLeave={resetMiniHover}

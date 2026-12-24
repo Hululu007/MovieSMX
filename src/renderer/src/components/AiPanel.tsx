@@ -58,6 +58,7 @@ export function AiPanel(): JSX.Element {
     setNote('')
     try {
       const c = await window.api.ai.setConfig({ activeId: id })
+      window.dispatchEvent(new Event('moviesmx:ai-config'))
       setAdding(false)
       fill(c, id)
       setNote(`已切换到「${c.profiles?.find((p) => p.id === id)?.name ?? id}」`)
@@ -91,6 +92,7 @@ export function AiPanel(): JSX.Element {
         apiKey: withKey && apiKey.trim() ? apiKey.trim() : undefined
       }
       const c = await window.api.ai.setConfig(patch)
+      window.dispatchEvent(new Event('moviesmx:ai-config'))
       setAdding(false)
       fill(c, c.activeId)
       setNote(apiKey.trim() ? '已保存，Key 加密存在本机' : '已保存')
@@ -107,6 +109,7 @@ export function AiPanel(): JSX.Element {
     setBusy('remove')
     try {
       const c = await window.api.ai.setConfig({ remove: true, id: editing.id })
+      window.dispatchEvent(new Event('moviesmx:ai-config'))
       setAdding(false)
       fill(c)
       setNote('已删除')

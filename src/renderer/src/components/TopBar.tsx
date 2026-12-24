@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useStore } from '@/store'
+import { toast, useStore } from '@/store'
 import type { UpdateInfo } from '@shared/types'
 import { IP_RULES } from '@shared/ipdb'
 import { Icon } from './Icon'
@@ -106,6 +106,7 @@ export function TopBar(): JSX.Element {
   })
   const [updOpen, setUpdOpen] = useState(false)
   const [fbOpen, setFbOpen] = useState(false)
+  const [aiReady, setAiReady] = useState(false)
   /** idle 还没查 / checking 查着 / new 有新版本 / latest 已经最新 / fail 查不到 */
   const [upd, setUpd] = useState<'idle' | 'checking' | 'new' | 'latest' | 'fail'>('idle')
   const [latest, setLatest] = useState('')
@@ -117,6 +118,9 @@ export function TopBar(): JSX.Element {
   const lastCheckAt = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const searchWrapRef = useRef<HTMLDivElement>(null)
+  const ctxRef = useRef<HTMLDivElement>(null)
+  /** 搜索框右键小气泡的位置；null 表示不显示 */
+  const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null)
   const [focused, setFocused] = useState(false)
   const [sugs, setSugs] = useState<string[]>([])
   const [sugOpen, setSugOpen] = useState(false)
@@ -190,6 +194,28 @@ export function TopBar(): JSX.Element {
     }
     showTip('已是最新版')
   }, [upd, runCheck, showTip])
+
+  useEffect(() => {
+    let alive = true
+    const refreshAi = (): void => {
+      window.api.ai
+        .config()
+        .then((c) => {
+          if (alive) setAiReady(Boolean(c?.hasKey))
+        })
+        .catch(() => {
+          if (alive) setAiReady(false)
+        })
+    }
+    refreshAi()
+    window.addEventListener('moviesmx:ai-config', refreshAi)
+    window.addEventListener('focus', refreshAi)
+    return () => {
+      alive = false
+      window.removeEventListener('moviesmx:ai-config', refreshAi)
+      window.removeEventListener('focus', refreshAi)
+    }
+  }, [])
 
   // 每次开软件都先查一遍，界面不用点
   useEffect(() => {
@@ -288,6 +314,31 @@ export function TopBar(): JSX.Element {
     return () => document.removeEventListener('mousedown', onDown)
   }, [sugOpen])
 
+  // 搜索框右键气泡：点空白 / Esc / 滚动 / 窗口失焦都收起
+  useEffect(() => {
+    if (!ctxPos) return
+    const onDown = (e: PointerEvent): void => {
+      if (ctxRef.current && ctxRef.current.contains(e.target as Node)) return
+      setCtxPos(null)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setCtxPos(null)
+    }
+    const onClose = (): void => setCtxPos(null)
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('blur', onClose)
+    document.querySelector('.app-content')?.addEventListener('scroll', onClose)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('blur', onClose)
+      document.querySelector('.app-content')?.removeEventListener('scroll', onClose)
+    }
+  }, [ctxPos])
+
   // 方向键选中项滚动到可见
   useEffect(() => {
     if (sugActive < 0) return
@@ -337,6 +388,70 @@ export function TopBar(): JSX.Element {
     }
   }
 
+  /** 顶栏 AI 搜索：搜索框有字就把关键词带到 AI 找片页，空着点直接进 */
+  function goAiSearch(): void {
+    const q = wd.trim()
+    setCtxPos(null)
+    setFocused(false)
+    setSugOpen(false)
+    setSugActive(-1)
+    inputRef.current?.blur()
+    navigate(q ? `/ai?q=${encodeURIComponent(q)}` : '/ai')
+  }
+
+  function openSearchCtx(e: ReactMouseEvent<HTMLInputElement>): void {
+    e.preventDefault()
+    e.stopPropagation()
+    const width = 116
+    const height = 82
+    setCtxPos({
+      x: Math.max(6, Math.min(e.clientX, window.innerWidth - width - 6)),
+      y: Math.max(6, Math.min(e.clientY, window.innerHeight - height - 6))
+    })
+  }
+
+  async function pasteToSearch(): Promise<void> {
+    const el = inputRef.current
+    const start = el?.selectionStart ?? wd.length
+    const end = el?.selectionEnd ?? wd.length
+    setCtxPos(null)
+    try {
+      const raw = await window.api.readClipboard()
+      const text = String(raw ?? '')
+        .replace(/\r?\n+/g, ' ')
+        .trim()
+      if (!text) {
+        toast('剪贴板里没有文字')
+        return
+      }
+      const next = wd.slice(0, start) + text + wd.slice(end)
+      setWd(next)
+      requestAnimationFrame(() => {
+        const cap = inputRef.current
+        if (!cap) return
+        cap.focus()
+        const pos = start + text.length
+        cap.setSelectionRange(pos, pos)
+        setFocused(true)
+      })
+    } catch {
+      toast('读取剪贴板失败')
+    }
+  }
+
+  function clearSearch(): void {
+    setCtxPos(null)
+    setWd('')
+    setSugOpen(false)
+    setSugActive(-1)
+    requestAnimationFrame(() => {
+      const cap = inputRef.current
+      if (!cap) return
+      cap.focus()
+      cap.setSelectionRange(0, 0)
+    })
+  }
+
   return (
     <header className="topbar">
       {/* 顶栏空白处是窗口拖动区，点它时原生不派发 mousedown；铺一层透明遮罩，专门接住这类点击来收起联想 */}
@@ -363,6 +478,7 @@ export function TopBar(): JSX.Element {
             placeholder="搜片名"
             onChange={(e) => setWd(e.target.value)}
             onFocus={() => setFocused(true)}
+            onContextMenu={openSearchCtx}
             onKeyDown={(e) => {
               if (sugOpen && sugs.length && e.key === 'ArrowDown') {
                 e.preventDefault()
@@ -390,7 +506,6 @@ export function TopBar(): JSX.Element {
               }
             }}
           />
-          <span className="search-kbd">/</span>
           <button
             type="button"
             className="search-submit"
@@ -429,6 +544,21 @@ export function TopBar(): JSX.Element {
         </div>
         <button
           type="button"
+          className={`search-ai${aiReady ? ' is-ready' : ''}`}
+          title={
+            !aiReady
+              ? '未配置 API Key，点击去 AI 找片设置'
+              : wd.trim()
+                ? `用 AI 找「${wd.trim()}」`
+                : 'AI 找片'
+          }
+          onClick={goAiSearch}
+        >
+          <Icon name="sparkle" size={14} strokeWidth={1.8} />
+          <span className="search-ai-text">AI 搜索</span>
+        </button>
+        <button
+          type="button"
           className={`search-nas${nasSearch ? ' is-on' : ''}`}
           title={
             nasSearch
@@ -444,6 +574,33 @@ export function TopBar(): JSX.Element {
           <span className="search-nas-text">NAS 片库</span>
         </button>
       </div>
+      {ctxPos ? (
+        <div
+          ref={ctxRef}
+          className="search-ctx"
+          role="menu"
+          aria-label="搜索框操作"
+          style={{ left: ctxPos.x, top: ctxPos.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        >
+          <button type="button" className="ctx-item search-ctx-item" role="menuitem" onClick={() => void pasteToSearch()}>
+            <Icon name="copy" size={13} /> 粘贴
+          </button>
+          <button
+            type="button"
+            className="ctx-item search-ctx-item danger"
+            role="menuitem"
+            disabled={!wd}
+            onClick={clearSearch}
+          >
+            <Icon name="trash" size={13} /> 清空
+          </button>
+        </div>
+      ) : null}
 
       <div className="topbar-spacer" />
 

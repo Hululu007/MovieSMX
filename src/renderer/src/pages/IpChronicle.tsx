@@ -238,25 +238,10 @@ function ChronTrack({ children }: { children: ReactNode }): JSX.Element {
     // 用户一旦按下（点卡片、拖原生底部滚动条），马上终止滚轮惯性动画
     el.addEventListener('pointerdown', stop, true)
     el.addEventListener('touchstart', stop, { passive: true, capture: true })
-    // 右侧渐隐只在还有内容可往右滑时出现，滑到尽头就恢复原样
-    const syncEdge = (): void => {
-      const max = Math.max(0, el.scrollWidth - el.clientWidth)
-      el.dataset.overflow = max > 2 ? '1' : '0'
-      el.dataset.atStart = el.scrollLeft > 2 ? '1' : '0'
-      el.dataset.atEnd = max <= 2 || el.scrollLeft >= max - 2 ? '1' : '0'
-    }
-    syncEdge()
-    el.addEventListener('scroll', syncEdge, { passive: true })
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncEdge) : null
-    ro?.observe(el)
-    window.addEventListener('resize', syncEdge)
     return () => {
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('pointerdown', stop, true)
       el.removeEventListener('touchstart', stop, true)
-      el.removeEventListener('scroll', syncEdge)
-      window.removeEventListener('resize', syncEdge)
-      ro?.disconnect()
       stop()
     }
   }, [])
