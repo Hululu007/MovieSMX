@@ -4,6 +4,20 @@ import { resolveBiliPage } from './bili'
 
 const MEDIA_EXT = /\.(m3u8|mp4|flv|mkv|ts)$/i
 
+/** 把解析阶段的网络错误归成人能看懂的失败原因，方便判断是源挂了还是 CDN 拒绝 */
+function describeResolveError(err: unknown): string {
+  const msg = String((err as Error)?.message ?? err ?? '')
+  if (/abort|timeout|ETIMEDOUT/i.test(msg)) return '播放页连接超时（15 秒无响应）'
+  const status = /HTTP\s+(\d{3})/i.exec(msg)?.[1]
+  if (status === '403') return '播放页返回 HTTP 403（可能被防盗链或 CDN 拒绝）'
+  if (status === '404' || status === '410') return `播放页返回 HTTP ${status}（地址已失效）`
+  if (status) return `播放页请求失败（HTTP ${status}）`
+  if (/fetch failed|ECONNRESET|ECONNREFUSED|ENOTFOUND|network/i.test(msg)) {
+    return '播放页网络请求失败（域名不可达或被拒绝）'
+  }
+  return msg || '播放页解析失败'
+}
+
 /** 地址本身就是可播的媒体文件（而不是一个网页） */
 export function isDirectMedia(url: string): boolean {
   try {
@@ -52,7 +66,7 @@ export async function resolvePlayUrl(raw: string, referer?: string): Promise<Res
       if (!site || !id) return { ok: false, error: '片源播放参数不完整' }
       const { resolveRuntimePlay } = await import('./service')
       const url = await resolveRuntimePlay(site, flag, id)
-      if (!url) return { ok: false, error: '片源没有返回播放地址' }
+      if (!url) return { ok: false, error: '解析为空：片源没有返回播放地址' }
       if (isDirectMedia(url)) return { ok: true, url, direct: true }
       // 有些蜘蛛返回的是解析页地址，再走一次页面抓直链
       return await resolvePlayUrl(url, referer)
@@ -73,11 +87,11 @@ export async function resolvePlayUrl(raw: string, referer?: string): Promise<Res
   try {
     const html = await fetchText(raw, referer, 15000)
     const found = extractFromHtml(html)
-    if (!found) return { ok: false, error: '页面里没找到 m3u8/mp4 地址' }
+    if (!found) return { ok: false, error: '解析为空：播放页里没找到 m3u8/mp4 地址' }
     // 有些播放页给的是 /2024/x/index.m3u8 这种相对地址，按播放页的域名补全
     return { ok: true, url: absoluteUrl(found, raw), direct: false }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: describeResolveError(err) }
   }
 }
 

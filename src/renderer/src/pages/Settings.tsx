@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
 import { AiPanel } from '@/components/AiPanel'
+import { healthLabel } from '@shared/health'
 import type {
   BangumiSyncPriority,
   BangumiSyncState,
@@ -340,13 +341,29 @@ function HealthPanel(): JSX.Element {
         <div className="kv-value health-list">
           {!report && busy ? <span className="muted">正在探测…</span> : null}
           {report && report.sites.length === 0 ? <span className="muted">没有启用的采集站</span> : null}
-          {report?.sites.map((s) => (
-            <span key={s.id} className={`health-chip${s.ok ? ' is-ok' : ' is-bad'}`} title={s.error || `响应 ${s.ms} ms`}>
-              <i className="health-dot" />
-              {s.name}
-              <em>{s.ok ? `${s.ms}ms` : s.error || '失败'}</em>
-            </span>
-          ))}
+          {report?.sites.map((s) => {
+            const stat = report.stats?.[s.id]
+            const sample = stat ? stat.ok + stat.fail : 0
+            const rate = sample > 0 ? Math.round(((stat?.ok ?? 0) / sample) * 100) : null
+            const playText = stat && sample > 0 ? healthLabel(stat).replace(/^成功率/, '播放') : ''
+            const probeAt = new Date(report.at).toLocaleString('zh-CN', { hour12: false })
+            return (
+              <span
+                key={s.id}
+                className={`health-chip${s.ok ? ' is-ok' : ' is-bad'}`}
+                title={`${s.name} · 最近测活 ${probeAt} · ${s.ok ? `接口正常 ${s.ms} ms` : `接口失败：${s.error || '无响应'}`}${playText ? ` · ${playText}` : ' · 暂无播放样本'}`}
+              >
+                <i className="health-dot" />
+                {s.name}
+                <em>{s.ok ? `${s.ms}ms` : s.error || '失败'}</em>
+                {rate !== null ? (
+                  <em className={`health-chip-stat${rate < 50 ? ' is-low' : ''}`}>播放 {playText.replace(/^播放 /, '')}</em>
+                ) : (
+                  <em className="health-chip-stat">暂无播放样本</em>
+                )}
+              </span>
+            )
+          })}
         </div>
       </div>
 
@@ -622,7 +639,7 @@ const SETTINGS_SECTIONS: {
     id: 'health',
     group: 'source',
     title: '数据源健康',
-    desc: '采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，哪个挂了或冷却一眼能看到',
+    desc: '采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，叠加历史播放命中率与首帧',
     keywords: '健康 探活 数据源 采集站 豆瓣 tmdb ai 冷却 节点'
   },
   {
@@ -1361,7 +1378,7 @@ export function Settings(): JSX.Element {
         <div className="section-head">
           <h3 className="section-title">数据源健康</h3>
           <span className="section-more muted">
-            采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，哪个挂了或冷却一眼能看到
+            采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，叠加历史播放命中率与首帧
           </span>
         </div>
         <HealthPanel />

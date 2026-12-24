@@ -13213,6 +13213,15 @@ select:focus {
   color: var(--muted);
 }
 
+.health-chip-stat {
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.health-chip-stat.is-low {
+  color: #f87171;
+}
+
 .health-chip.is-ok {
   border-color: rgba(74, 222, 128, 0.32);
   background: rgba(74, 222, 128, 0.08);

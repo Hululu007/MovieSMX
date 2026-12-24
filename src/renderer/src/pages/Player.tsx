@@ -50,8 +50,36 @@ function splitEpisodeTitle(name: string): { no: string; title: string } {
   return { no: raw, title: '' }
 }
 
+/** 把 HLS 致命错误归成人能看懂的失败原因，区分 CDN 拒绝、404 和媒体解码失败 */
+function hlsFatalReason(data: {
+  type?: string
+  details?: string
+  response?: { code?: number }
+}): string {
+  const code = data.response?.code
+  if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+    if (code === 403) return 'm3u8 加载失败（HTTP 403，CDN 拒绝访问）'
+    if (code === 404 || code === 410) return `m3u8 加载失败（HTTP ${code}，播放地址已失效）`
+    if (code) return `m3u8 加载失败（HTTP ${code}）`
+    return `m3u8/网络加载失败：${data.details || '连接异常'}`
+  }
+  if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+    return `播放器解码失败：${data.details || '媒体格式异常'}`
+  }
+  return `播放出错：${data.details || '未知错误'}`
+}
+
+function mediaErrorReason(video?: HTMLVideoElement): string {
+  const code = video?.error?.code
+  if (code === 1) return '视频加载被中止，换个片源试试'
+  if (code === 2) return '视频网络加载失败（地址不可达或连接被重置）'
+  if (code === 3) return '播放器解码失败（视频编码损坏或设备不支持）'
+  if (code === 4) return '视频格式不支持，或播放地址 403/404'
+  return '视频加载失败：地址可能失效、需要 Referer，或者需要解析接口'
+}
+
 /** m3u8 走 hls.js，并带上 Referer（不少 CDN 会校验来源） */
-function hlsLoader(referer?: string) {
+function hlsLoader(referer?: string, onFatal?: (reason: string) => void) {
   return function play(video: HTMLVideoElement, url: string, art: Artplayer): void {
     const host = art as Artplayer & { __hls?: Hls }
     if (host.__hls) {
@@ -115,7 +143,9 @@ function hlsLoader(referer?: string) {
           return
         }
       }
-      art.notice.show = `播放出错：${data.details}`
+      const reason = hlsFatalReason(data)
+      if (onFatal) onFatal(reason)
+      else art.notice.show = reason
     })
 
     art.on('destroy', () => hls.destroy())
@@ -1313,7 +1343,19 @@ export function Player(): JSX.Element {
       art = new Artplayer({
         container: stage,
         url,
-        ...(isHls ? { type: 'm3u8' as const, customType: { m3u8: hlsLoader(referer) } } : {}),
+        ...(isHls
+          ? {
+              type: 'm3u8' as const,
+              customType: {
+                m3u8: hlsLoader(referer, (reason) => {
+                  if (playingNow()) return
+                  void tryAutoSwap(reason).then((swapped) => {
+                    if (!swapped && alive && !playingNow()) setError(reason)
+                  })
+                })
+              }
+            }
+          : {}),
         autoplay: true,
         volume: Number(localStorage.getItem('smx.volume') ?? 0.8) || 0.8,
         pip: false,
@@ -1341,8 +1383,9 @@ export function Player(): JSX.Element {
       art.on('video:error', () => {
         // 已经在放了就别报错：HLS 掉一两片会自己补上，这时候弹红字纯属吓人
         if (playingNow()) return
-        void tryAutoSwap('本集视频加载失败').then((swapped) => {
-          if (!swapped && alive && !playingNow()) setError('视频加载失败：地址可能失效、需要 Referer，或者需要解析接口')
+        const reason = mediaErrorReason(art?.video)
+        void tryAutoSwap(reason).then((swapped) => {
+          if (!swapped && alive && !playingNow()) setError(reason)
         })
       })
       art.on('volumeChange', () => {
@@ -1657,15 +1700,19 @@ export function Player(): JSX.Element {
     }
 
     /* 起播前预检（设置里可开）：先探一下地址通不通，不通直接换源，省得干等转圈 */
-    const probe = async (url: string): Promise<boolean> => {
+    const probe = async (url: string): Promise<{ ok: boolean; reason?: string }> => {
       try {
         const ctl = new AbortController()
         const timer = window.setTimeout(() => ctl.abort(), 6000)
         const res = await fetch(url, { method: 'GET', signal: ctl.signal, cache: 'no-store' })
         window.clearTimeout(timer)
-        return res.ok || res.status === 206
-      } catch {
-        return false
+        if (res.ok || res.status === 206) return { ok: true }
+        if (res.status === 403) return { ok: false, reason: '地址预检失败（HTTP 403，CDN 拒绝访问）' }
+        if (res.status === 404 || res.status === 410) return { ok: false, reason: `地址预检失败（HTTP ${res.status}，播放地址已失效）` }
+        return { ok: false, reason: `地址预检失败（HTTP ${res.status}）` }
+      } catch (err) {
+        const name = (err as Error)?.name ?? ''
+        return { ok: false, reason: /abort/i.test(name) ? '地址预检超时（6 秒没响应）' : '地址预检失败（网络不可达）' }
       }
     }
 
@@ -1674,14 +1721,15 @@ export function Player(): JSX.Element {
         mount(url)
         return
       }
-      void probe(url).then((ok) => {
+      void probe(url).then((r) => {
         if (!alive) return
-        if (ok) {
+        if (r.ok) {
           mount(url)
           return
         }
-        void tryAutoSwap('地址预检没通').then((swapped) => {
-          if (!swapped && alive) setError('这个地址预检不通，换个片源试试')
+        const reason = r.reason ?? '地址预检不通'
+        void tryAutoSwap(reason).then((swapped) => {
+          if (!swapped && alive) setError(reason)
         })
       })
     }

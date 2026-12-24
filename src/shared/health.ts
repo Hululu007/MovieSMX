@@ -14,6 +14,9 @@ export function healthScore(map: SiteHealthMap | undefined, id: string): number 
   if (!h || h.ok + h.fail === 0) return 0.6
   // 拉普拉斯平滑：一次成功不算封神，一次失败也不打入冷宫
   let s = (h.ok + 0.5) / (h.ok + h.fail + 1)
+  const sample = h.ok + h.fail
+  // 连续多用几次仍明显播不成：不再只靠 10 分钟冷却，长期沉底，换源时自动排到最后
+  if (sample >= 3 && h.ok / sample < 0.35 && h.failAt >= h.okAt) s = Math.min(s, 0.08)
   if (h.ms > 0) {
     if (h.ms <= 2500) s += 0.12
     else if (h.ms <= 6000) s += 0.05

@@ -48,7 +48,7 @@ export async function checkSourceHealth(): Promise<SourceHealthReport> {
     if (!x.api || seen.has(x.api)) return false
     seen.add(x.api)
     return true
-  }).slice(0, 8)
+  })
 
   const siteProbes: SiteProbe[] = await Promise.all(
     sites
