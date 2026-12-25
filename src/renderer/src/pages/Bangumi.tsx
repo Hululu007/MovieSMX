@@ -104,6 +104,7 @@ export function Bangumi(): JSX.Element {
   const [syncState, setSyncState] = useState<BangumiSyncState | null>(null)
   const [note, setNote] = useState('')
   const wasSyncing = useRef(false)
+  const removedRef = useRef(new Map<number, BangumiItem>())
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -209,7 +210,25 @@ export function Bangumi(): JSX.Element {
     await searchAndOpen(it)
   }
 
-  const applyStatus = (id: number, status: BangumiStatus): void => {
+  const applyStatus = (id: number, status: BangumiStatus | 'none'): void => {
+    if (status === 'none') {
+      setItems((list) => {
+        const hit = list.find((it) => it.id === id)
+        if (hit) removedRef.current.set(id, hit)
+        return list.filter((it) => it.id !== id)
+      })
+      return
+    }
+    const removed = removedRef.current.get(id)
+    if (removed) {
+      removedRef.current.delete(id)
+      setItems((list) =>
+        list.some((it) => it.id === id)
+          ? list.map((it) => (it.id === id ? { ...it, status, updatedAt: Date.now() } : it))
+          : [...list, { ...removed, status, updatedAt: Date.now() }]
+      )
+      return
+    }
     setItems((list) =>
       list.map((it) => (it.id === id ? { ...it, status, updatedAt: Date.now() } : it))
     )

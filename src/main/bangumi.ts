@@ -482,17 +482,50 @@ export async function updateCollection(subjectId: number, status: BangumiStatus,
   )
 }
 
+export async function removeCollection(subjectId: number, token: string): Promise<void> {
+  if (!subjectId) throw new Error('Bangumi 条目无效')
+  await pace(260, true)
+  await bgmFetch(`/v0/users/-/collections/${subjectId}`, { method: 'DELETE' }, token)
+}
+
+function removeLocal(id: number): void {
+  const list = readLocal()
+  const next = list.filter((x) => x.id !== id)
+  if (next.length !== list.length) writeLocal(next)
+}
+
 export async function bangumiCardMark(
   ref: BangumiCardRef,
-  status: BangumiStatus
+  status: BangumiStatus | 'none'
 ): Promise<BangumiCardStatusResult> {
   const name = String(ref?.name ?? '').trim()
   const refId = Number(ref?.bangumiId ?? 0) || undefined
   if (!name && !refId) return { ok: false, status: 'none', error: '片名为空' }
-  if (!(status in STATUS_TO_API)) return { ok: false, status: 'none', error: 'Bangumi 状态无效' }
 
   const settings = getSettings()
   const token = (settings.bangumiAccessToken ?? '').trim()
+
+  if (status === 'none') {
+    const hit = localMatch(ref)
+    const id = hit?.id ?? refId
+    if (!id) return { ok: true, status: 'none' }
+    removeLocal(id)
+    if (settings.bangumiSyncEnable === true && token && !syncing) {
+      try {
+        await removeCollection(id, token)
+      } catch (err) {
+        return {
+          ok: true,
+          status: 'none',
+          id,
+          error: `已取消本地标记，Bangumi 同步取消失败：${errorMessage(err)}`
+        }
+      }
+    }
+    return { ok: true, status: 'none', id }
+  }
+
+  if (!(status in STATUS_TO_API)) return { ok: false, status: 'none', error: 'Bangumi 状态无效' }
   let item = localMatch(ref)
   if (!item) {
     let base: Omit<BangumiItem, 'status' | 'updatedAt'> | null = null

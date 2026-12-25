@@ -24,8 +24,8 @@ export interface DoubanMarkCard {
   defaultTab?: 'douban' | 'bangumi'
   /** 豆瓣标记或取消成功后回报新状态 */
   onChanged?: (status: DoubanStatus | 'none', id?: string) => void
-  /** Bangumi 标记成功后回报新状态 */
-  onBangumiChanged?: (status: BangumiStatus, id?: number) => void
+  /** Bangumi 标记或取消成功后回报新状态 */
+  onBangumiChanged?: (status: BangumiStatus | 'none', id?: number) => void
 }
 
 export interface DoubanMarkExtra {
@@ -58,7 +58,7 @@ interface OpenMenu {
   y: number
   card: DoubanMarkCard
   onChanged?: (status: DoubanStatus | 'none', id?: string) => void
-  onBangumiChanged?: (status: BangumiStatus, id?: number) => void
+  onBangumiChanged?: (status: BangumiStatus | 'none', id?: number) => void
   extras: DoubanMarkExtra[]
   tab: MenuTab
   douban: DoubanMenuState
@@ -278,19 +278,16 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
 
   const chooseBangumi = async (key: BangumiStatus): Promise<void> => {
     if (!menu || menu.bangumi.saving || menu.bangumi.loading) return
-    if (menu.bangumi.status === key) {
-      toast(`当前已是 Bangumi「${BG_OPTIONS.find((o) => o.key === key)?.label || ''}」`)
-      return
-    }
     const prev = menu.bangumi.status
     const prevId = menu.bangumi.id
+    const chosen: BangumiStatus | 'none' = prev === key ? 'none' : key
     const card = menu.card
     const onBangumiChanged = menu.onBangumiChanged
     // 先本地切状态并收起菜单，不等 Bangumi 写回接口（含节流等待）返回
-    onBangumiChanged?.(key, prevId)
+    onBangumiChanged?.(chosen, prevId)
     setMenu(null)
     try {
-      const r = await window.api.bangumi.cardMark(card, key)
+      const r = await window.api.bangumi.cardMark(card, chosen)
       if (!r.ok) {
         if (prev !== 'none') onBangumiChanged?.(prev, r.id ?? prevId)
         toast(r.error || '同步 Bangumi 失败')
@@ -298,6 +295,7 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
       }
       const label = BG_OPTIONS.find((o) => o.key === key)?.label || ''
       if (r.error) toast(r.error)
+      else if (chosen === 'none') toast(`已取消 Bangumi「${label}」`)
       else toast(`已标为 Bangumi「${label}」`)
     } catch {
       if (prev !== 'none') onBangumiChanged?.(prev, prevId)
@@ -428,7 +426,7 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
                     aria-checked={on}
                     className={`ctx-item dcm-item${on ? ' active' : ''}`}
                     disabled={menu.bangumi.saving}
-                    title={on ? `当前已是 Bangumi「${o.label}」` : `标为 Bangumi「${o.label}」`}
+                    title={on ? `再点一次取消「${o.label}」` : `标为 Bangumi「${o.label}」`}
                     onClick={() => void chooseBangumi(o.key)}
                   >
                     <span className="dcm-dot" aria-hidden>
@@ -444,7 +442,7 @@ export function DoubanMarkProvider({ children }: { children: ReactNode }): JSX.E
               <div className={`dcm-note${menu.bangumi.error ? ' is-error' : ''}`}>
                 {menu.bangumi.error ||
                   (menu.bangumi.status !== 'none'
-                    ? '点其他状态可修改；Bangumi 动画追番记录'
+                    ? '再点一次已选中的可取消；Bangumi 动画追番记录'
                     : '标为 Bangumi 追番状态，开启自动同步后会写回账号')}
               </div>
             </>

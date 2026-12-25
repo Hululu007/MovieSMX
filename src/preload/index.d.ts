@@ -123,7 +123,7 @@ declare global {
         list: () => Promise<BangumiListResult>
         syncNow: () => Promise<BangumiSyncResult>
         cardStatus: (ref: BangumiCardRef) => Promise<BangumiCardStatusResult>
-        cardMark: (ref: BangumiCardRef, status: BangumiStatus) => Promise<BangumiCardStatusResult>
+        cardMark: (ref: BangumiCardRef, status: BangumiStatus | 'none') => Promise<BangumiCardStatusResult>
         onEvent: (fn: (event: BangumiEvent) => void) => () => void
       }
       subs: {
