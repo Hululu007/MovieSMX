@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type Artplayer from 'artplayer'
 import type { UpscaleTier } from '@shared/types'
 import { Anime4kEngine } from './renderer'
-import { upscaleLabel } from './options'
+import { normalizeUpscaleTier } from './options'
 
 /**
  * 4K 超分的页面接线：在线播放页和本地播放页共用。
@@ -13,10 +13,11 @@ export function useAnime4kUpscale(
   tierRaw: UpscaleTier | undefined,
   showTip: (text: string) => void
 ): { busy: boolean; error: string } {
-  const tier = tierRaw ?? 'off'
+  const tier = normalizeUpscaleTier(tierRaw)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const engRef = useRef<Anime4kEngine | null>(null)
+  const activeRef = useRef(false)
 
   useEffect(() => {
     if (!art) return
@@ -32,15 +33,18 @@ export function useAnime4kUpscale(
     const eng = engRef.current
     if (!eng) return
     if (tier === 'off') {
+      const wasOn = activeRef.current
+      activeRef.current = false
       void eng.setTier('off')
       setBusy(false)
       setError('')
+      if (wasOn) showTip('4K 超分已关闭')
       return
     }
     let cancelled = false
     setError('')
     setBusy(true)
-    showTip(`正在切换画质档位 · ${upscaleLabel(tier)}…`)
+    showTip('正在开启 4K 超分 · FSR…')
     const run = async (): Promise<void> => {
       // 先让「编译中」的界面画出来，再去编译
       await new Promise<void>((r) => window.setTimeout(r, 60))
@@ -54,7 +58,8 @@ export function useAnime4kUpscale(
           }
         })
         if (cancelled) return
-        showTip(`4K 超分已开启 · ${upscaleLabel(tier)}`)
+        activeRef.current = true
+        showTip('4K 超分已开启 · FSR')
       } catch (e) {
         if (cancelled) return
         const msg = e instanceof Error ? e.message : '超分开启失败，请稍后再试'

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
-import type { LocalFolder, LocalVideo, UpscaleTier } from '@shared/types'
+import type { LocalFolder, LocalVideo } from '@shared/types'
 import { Icon } from '@/components/Icon'
 import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime } from '@/lib/format'
 import { useAnime4kUpscale } from '@/lib/anime4k/useUpscale'
+import { normalizeUpscaleTier } from '@/lib/anime4k/options'
 import { useAiUpscale } from '@/lib/anime4k/useAiUpscale'
 import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
 import { updateSettings, useStore } from '@/store'
@@ -65,6 +66,7 @@ export function Local(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
   const settings = useStore((s) => s.settings)
+  const upscaleTier = normalizeUpscaleTier(settings.upscale)
   const paramPath = useMemo(() => {
     const raw = new URLSearchParams(location.search).get('p') ?? ''
     return raw
@@ -328,11 +330,7 @@ export function Local(): JSX.Element {
   }, [])
 
   /* 本地视频同样支持 4K 超分（和在线播放共用一套引擎与档位设置） */
-  const { busy: upscaleBusy, error: upscaleError } = useAnime4kUpscale(
-    art,
-    (settings.upscale ?? 'off') as UpscaleTier,
-    flash
-  )
+  const { busy: upscaleBusy } = useAnime4kUpscale(art, upscaleTier, flash)
 
   /* 本地视频同样支持当前帧 AI 超分 */
   const aiUpscale = useAiUpscale(art, flash)
@@ -658,9 +656,8 @@ export function Local(): JSX.Element {
           if (f) pick(f.path)
         }}
         onOpenEp={() => setRail((v) => !v)}
-        upscale={(settings.upscale ?? 'off') as UpscaleTier}
+        upscale={upscaleTier}
         upscaleBusy={upscaleBusy}
-        upscaleError={upscaleError}
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}

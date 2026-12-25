@@ -144,7 +144,10 @@ let privacyUnlocked = false
 
 export function getSettings(): AppSettings {
   // 老存档里没有后加的字段：读的时候用默认值补齐，别让界面拿到 undefined
-  return { ...DEFAULT_SETTINGS, ...settingsStore.get() }
+  const s = { ...DEFAULT_SETTINGS, ...settingsStore.get() }
+  // 旧版 Anime4K 多档已下线，4K 超分只保留 FSR，老配置里开着的档位统一迁到 fsr
+  if (s.upscale && s.upscale !== 'off' && s.upscale !== 'fsr') s.upscale = 'fsr'
+  return s
 }
 
 export function setSettings(patch: Partial<AppSettings>): AppSettings {

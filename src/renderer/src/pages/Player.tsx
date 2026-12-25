@@ -10,7 +10,6 @@ import type {
   DanmakuSourceStat,
   PlayPayload,
   SiteHealthMap,
-  UpscaleTier,
   Vod
 } from '@shared/types'
 import { healthLabel, rankByHealth } from '@shared/health'
@@ -23,6 +22,7 @@ import { fmtTime, lineLabel } from '@/lib/format'
 import { dmAreaPct } from '@/lib/danmaku'
 import { computeStage, dockPad } from '@/lib/stageLayout'
 import { useAnime4kUpscale } from '@/lib/anime4k/useUpscale'
+import { normalizeUpscaleTier } from '@/lib/anime4k/options'
 import { useAiUpscale } from '@/lib/anime4k/useAiUpscale'
 import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
 import { recordHistory, updateSettings, useStore } from '@/store'
@@ -215,6 +215,7 @@ export function Player(): JSX.Element {
   const history = useStore((s) => s.history)
   const subs = useStore((s) => s.subs)
   const settings = useStore((s) => s.settings)
+  const upscaleTier = normalizeUpscaleTier(settings.upscale)
   const autoNext = settings.autoNext
   const dmOn = settings.danmaku
   const dmOnlyDandan = settings.danmakuOnlyDandan === true
@@ -426,11 +427,7 @@ export function Player(): JSX.Element {
   }, [])
 
   /* 4K 超分：绑定当前 Artplayer 实例；切换档位复用同一个 WebGL 引擎和已编译的着色器 */
-  const { busy: upscaleBusy, error: upscaleError } = useAnime4kUpscale(
-    art,
-    (settings.upscale ?? 'off') as UpscaleTier,
-    showDlTip
-  )
+  const { busy: upscaleBusy } = useAnime4kUpscale(art, upscaleTier, showDlTip)
 
   /* 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）：暂停截帧 → 主进程推理 → 浮层预览 */
   const aiUpscale = useAiUpscale(art, showDlTip)
@@ -1943,9 +1940,8 @@ export function Player(): JSX.Element {
         dlEp={episode?.name ?? ''}
         onOpenDl={() => setDlOpen((v) => !v)}
         onNotice={showDlTip}
-        upscale={(settings.upscale ?? 'off') as UpscaleTier}
+        upscale={upscaleTier}
         upscaleBusy={upscaleBusy}
-        upscaleError={upscaleError}
         onUpscale={(tier) => updateSettings({ upscale: tier })}
         onAiUpscale={(model) => void aiUpscale.run(model)}
         aiUpscaleBusy={aiUpscale.busy}

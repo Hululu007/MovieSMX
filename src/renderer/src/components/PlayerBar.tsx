@@ -5,7 +5,6 @@ import type Artplayer from 'artplayer'
 import Hls from 'hls.js'
 import type { AiUpscaleModel, DecodeMode, UpscaleTier, VideoZoomMode } from '@shared/types'
 import { fmtTime } from '@/lib/format'
-import { UPSCALE_OPTIONS } from '@/lib/anime4k/options'
 import { DlControls } from './DlControls'
 import { Icon } from './Icon'
 
@@ -340,10 +339,9 @@ export interface PlayerBarProps {
   onOpenDl?: () => void
   /** 下载按钮切换状态时给用户一句话提示 */
   onNotice?: (text: string) => void
-  /** 4K 超分当前实时档位（关闭 / 性能 / 平衡 / 质量 / 真人 FSR1）；不传则不显示该按钮 */
+  /** 4K 超分实时开关（off 关闭 / fsr FSR1）；不传则不显示该按钮 */
   upscale?: UpscaleTier
   upscaleBusy?: boolean
-  upscaleError?: string
   onUpscale?: (tier: UpscaleTier) => void
   /** 画面缩放/比例；不传则设置面板不显示画面缩放区 */
   zoom?: VideoZoomMode
@@ -377,7 +375,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [dragging, setDragging] = useState(false)
   /** 当前倍速（0.1×–3×），点按钮弹小菜单自己选 */
   const [rate, setRate] = useState(1)
-  /** 统一的播放设置面板：倍速、画面缩放、解码方式、4K/AI 超分都收在这里 */
+  /** 统一的播放设置面板：倍速、画面缩放、解码方式和当前帧 AI 超分都收在这里 */
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [skipOpen, setSkipOpen] = useState(false)
   const [skipNote, setSkipNote] = useState('')
@@ -894,6 +892,23 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           </button>
         ) : null}
 
+        {p.onUpscale ? (
+          <button
+            type="button"
+            className={`pb-btn pb-upscale${p.upscale === 'fsr' ? ' is-on' : ''}${p.upscaleBusy ? ' is-busy' : ''}`}
+            disabled={Boolean(p.upscaleBusy)}
+            onClick={() => {
+              if (p.upscaleBusy) return
+              setSkipOpen(false)
+              setSettingsOpen(false)
+              p.onUpscale?.(p.upscale === 'fsr' ? 'off' : 'fsr')
+            }}
+            {...tip('采用 AMD FSR 实时超分')}
+          >
+            4K
+          </button>
+        ) : null}
+
         <button
           type="button"
           className={`pb-btn pb-settings${settingsOpen ? ' is-on' : ''}`}
@@ -945,7 +960,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         </button>
       </div>
 
-      {/* 集中播放设置面板：倍速 / 画面缩放 / 解码方式 / 4K 超分都在这里，避免全屏退出再进设置 */}
+      {/* 集中播放设置面板：倍速 / 画面缩放 / 解码方式 / 当前帧 AI 超分 */}
       {settingsOpen ? (
         <>
           <div className="rate-mask" onMouseDown={() => setSettingsOpen(false)} />
@@ -1028,68 +1043,38 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                 </section>
               ) : null}
 
-              {p.onUpscale ? (
+              {p.onAiUpscale ? (
                 <section className="ps-sec">
                   <div className="ps-title">
-                    4K 超分
-                    <span className="ps-cur">
-                      {UPSCALE_OPTIONS.find((o) => o.id === (p.upscale ?? 'off'))?.name ?? '关闭'}
-                    </span>
+                    AI 超分 <span className="ps-cur">当前帧</span>
                   </div>
-                  <div className="ps-chips">
-                    {UPSCALE_OPTIONS.map((o) => (
-                      <button
-                        key={o.id}
-                        type="button"
-                        className={`ps-chip${(p.upscale ?? 'off') === o.id ? ' on' : ''}`}
-                        disabled={Boolean(p.upscaleBusy) && o.id !== 'off'}
-                        title={o.desc}
-                        onClick={() => p.onUpscale?.(o.id)}
-                      >
-                        {o.name}
-                      </button>
-                    ))}
+                  <div className="ps-ai-grid">
+                    <button
+                      type="button"
+                      className="ps-ai-btn"
+                      disabled={Boolean(p.aiUpscaleBusy)}
+                      onClick={() => {
+                        p.onAiUpscale?.('realcugan')
+                        setSettingsOpen(false)
+                      }}
+                    >
+                      <span>Real-CUGAN</span>
+                      <em>动画</em>
+                    </button>
+                    <button
+                      type="button"
+                      className="ps-ai-btn"
+                      disabled={Boolean(p.aiUpscaleBusy)}
+                      onClick={() => {
+                        p.onAiUpscale?.('realesrgan')
+                        setSettingsOpen(false)
+                      }}
+                    >
+                      <span>Real-ESRGAN</span>
+                      <em>通用</em>
+                    </button>
                   </div>
-                  <div className="ps-desc">
-                    {UPSCALE_OPTIONS.find((o) => o.id === (p.upscale ?? 'off'))?.desc ?? ''}
-                  </div>
-
-                  {p.onAiUpscale ? (
-                    <>
-                      <div className="ps-sub">AI 超分 · 当前帧</div>
-                      <div className="ps-ai-grid">
-                        <button
-                          type="button"
-                          className="ps-ai-btn"
-                          disabled={Boolean(p.aiUpscaleBusy)}
-                          onClick={() => {
-                            p.onAiUpscale?.('realcugan')
-                            setSettingsOpen(false)
-                          }}
-                        >
-                          <span>Real-CUGAN</span>
-                          <em>动画</em>
-                        </button>
-                        <button
-                          type="button"
-                          className="ps-ai-btn"
-                          disabled={Boolean(p.aiUpscaleBusy)}
-                          onClick={() => {
-                            p.onAiUpscale?.('realesrgan')
-                            setSettingsOpen(false)
-                          }}
-                        >
-                          <span>Real-ESRGAN</span>
-                          <em>通用</em>
-                        </button>
-                      </div>
-                      <div className="ps-desc">只处理暂停后的当前帧，输出 2 倍 PNG，不影响播放进度</div>
-                    </>
-                  ) : null}
-
-                  {p.upscaleBusy ? <div className="upscale-busy">正在准备该档位的画面效果…</div> : null}
-                  {p.upscaleError ? <div className="upscale-err">{p.upscaleError}</div> : null}
-                  <div className="ps-foot">画质增强基于 Anime4K 与 AMD FSR 1（MIT 协议）</div>
+                  <div className="ps-desc">只处理暂停后的当前帧，输出 2 倍 PNG，不影响播放进度</div>
                 </section>
               ) : null}
             </div>
