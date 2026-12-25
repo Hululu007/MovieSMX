@@ -275,12 +275,32 @@ export function registerIpc(win: BrowserWindow): void {
 
   // ---- 订阅
   ipcMain.handle(IPC.subsList, () => svc.listSubs())
-  ipcMain.handle(IPC.subsAdd, (_e, url: string, name?: string) => svc.addSub(url, name))
-  ipcMain.handle(IPC.subsRemove, (_e, id: string) => svc.removeSub(id))
-  ipcMain.handle(IPC.subsToggle, (_e, id: string, enabled: boolean) => svc.toggleSub(id, enabled))
+  ipcMain.handle(IPC.subsAdd, async (_e, url: string, name?: string) => {
+    const r = await svc.addSub(url, name)
+    notifyLocalFollowChange()
+    return r
+  })
+  ipcMain.handle(IPC.subsRemove, (_e, id: string) => {
+    const r = svc.removeSub(id)
+    notifyLocalFollowChange()
+    return r
+  })
+  ipcMain.handle(IPC.subsToggle, (_e, id: string, enabled: boolean) => {
+    const r = svc.toggleSub(id, enabled)
+    notifyLocalFollowChange()
+    return r
+  })
   ipcMain.handle(IPC.subsHide, (_e, id: string, hidden: boolean) => svc.setSubHidden(id, Boolean(hidden)))
-  ipcMain.handle(IPC.subsSync, (_e, id: string) => svc.syncSub(id))
-  ipcMain.handle(IPC.subsSyncAll, () => svc.syncAll())
+  ipcMain.handle(IPC.subsSync, async (_e, id: string) => {
+    const r = await svc.syncSub(id)
+    notifyLocalFollowChange()
+    return r
+  })
+  ipcMain.handle(IPC.subsSyncAll, async () => {
+    const r = await svc.syncAll()
+    notifyLocalFollowChange()
+    return r
+  })
   ipcMain.handle(IPC.subsOpenCatPaw, async (_e, id: string) => {
     const sub = svc.listSubs().find((s) => s.id === id)
     if (!sub) throw new Error('订阅不存在')

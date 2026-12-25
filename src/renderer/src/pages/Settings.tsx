@@ -612,8 +612,8 @@ const SETTINGS_SECTIONS: {
     id: 'follow-sync',
     group: 'sync',
     title: '同步进度',
-    desc: '手机、平板、PC 填同一个同步码，播放历史和追剧进度自动对齐',
-    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 内测 手机 平板 pc'
+    desc: '手机、平板、PC 填同一个同步码，播放历史、追剧进度和订阅源自动对齐',
+    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 视频源 订阅 订阅源 片源 内测 手机 平板 pc'
   },
   {
     id: 'bangumi-sync',
@@ -1312,7 +1312,7 @@ export function Settings(): JSX.Element {
       <section className={secClass('follow-sync')}>
         <div className="section-head">
           <h3 className="section-title">同步进度</h3>
-          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史和追剧进度自动对齐</span>
+          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史、追剧进度和订阅源自动对齐</span>
         </div>
         <FollowSyncPanel />
       </section>
@@ -2028,7 +2028,8 @@ function FollowSyncPanel(): JSX.Element {
       } else {
         await loadFollows()
         await loadLibrary()
-        setNote(`同步完成 · 本机共 ${r.total ?? r.pushed ?? 0} 条追剧/进度记录`)
+        await loadSubs()
+        setNote(`同步完成 · 本机共 ${r.total ?? r.pushed ?? 0} 条追剧/进度/订阅记录`)
       }
       await refresh()
     } catch (e) {
@@ -2044,7 +2045,7 @@ function FollowSyncPanel(): JSX.Element {
       ? stat.enabled
         ? `自动同步已开启 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
         : `自动同步已关闭 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
-      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用播放历史和追剧列表'
+      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用播放历史、追剧列表和订阅源'
 
   return (
     <div className="panel">
@@ -2079,14 +2080,14 @@ function FollowSyncPanel(): JSX.Element {
             type="button"
             role="switch"
             aria-checked={enabled}
-            aria-label="追剧与进度自动同步"
+            aria-label="追剧、进度与视频源自动同步"
             className={`switch${enabled ? ' on' : ''}`}
             onClick={() => void save({ on: !enabled })}
           >
             <span />
           </button>
           <span className="muted kv-hint">
-            开机、回到软件、播放进度或追剧列表有改动时自动同步，平时每 5 分钟看一次；也可以随时点「立即同步」。
+            开机、回到软件、播放进度、追剧列表或订阅源有改动时自动同步，平时每 5 分钟看一次；也可以随时点「立即同步」。
           </span>
         </div>
       </div>
@@ -2100,7 +2101,7 @@ function FollowSyncPanel(): JSX.Element {
           </div>
           <span className={`muted kv-hint${stat?.error ? ' sync-error' : ''}`}>{statusText}</span>
           <span className="muted kv-hint">
-            同步播放历史（看到哪一集、播放到哪一秒，即「继续观看」）和追剧列表、已看集数、暂停状态、删除记录；收藏、下载不受影响。手机、平板、PC 填同一个同步码就是同一份进度。
+            同步播放历史（看到哪一集、播放到哪一秒，即「继续观看」）、追剧列表与已看集数、暂停状态、删除记录，以及新增或删除的订阅源（视频源）。内置源各端自带，隐私空间的隐藏订阅不上传；收藏、下载不受影响。
           </span>
         </div>
       </div>

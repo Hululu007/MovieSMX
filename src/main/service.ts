@@ -131,6 +131,7 @@ const subStore = new JsonFile<Subscription[]>('subs.json', [])
 const libStore = new JsonFile<Library>('library.json', { history: [], favorites: [] })
 const followStore = new JsonFile<FollowItem[]>('follows.json', [])
 const followTombStore = new JsonFile<Record<string, number>>('follow-tombs.json', {})
+const subTombStore = new JsonFile<Record<string, number>>('sub-tombs.json', {})
 
 interface PrivacyStore {
   salt?: string
@@ -181,10 +182,33 @@ export function applySubs(list: Subscription[]): void {
   subStore.set(list)
 }
 
+/** 订阅源在同步里的唯一键：按 URL（去掉首尾空白、忽略大小写）去重 */
+export function subUrlKey(url: string): string {
+  return `s|${String(url ?? '').trim().toLowerCase()}`
+}
+
+export function getSubTombs(): Record<string, number> {
+  return { ...subTombStore.get() }
+}
+
+/** 应用合并后的订阅源与墓碑；由同步模块调用，不触发循环同步 */
+export function applySubSyncState(list: Subscription[], tombs: Record<string, number>): void {
+  const now = Date.now()
+  const ttl = 90 * 24 * 60 * 60 * 1000
+  const nextTombs: Record<string, number> = {}
+  for (const [k, v] of Object.entries(tombs || {})) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > now - ttl) nextTombs[k] = v
+  }
+  subTombStore.set(nextTombs)
+  subStore.set((Array.isArray(list) ? list : []).filter((s) => s && s.id))
+}
+
 export function flushStores(): void {
   libStore.flush()
   followStore.flush()
+  followTombStore.flush()
   subStore.flush()
+  subTombStore.flush()
   settingsStore.flush()
   privacyStore.flush()
 }
@@ -632,6 +656,12 @@ export async function addSub(url: string, name?: string): Promise<Subscription> 
 }
 
 export function removeSub(id: string): Subscription[] {
+  const target = subStore.get().find((s) => s.id === id)
+  // 有远程 URL 的订阅删掉时留墓碑，避免别的设备下一次同步又把它加回来
+  if (target?.url && /^https?:\/\//i.test(target.url)) {
+    const k = subUrlKey(target.url)
+    subTombStore.update((t) => ({ ...t, [k]: Date.now() }))
+  }
   return subStore.update((list) => list.filter((s) => s.id !== id))
 }
 

@@ -2,26 +2,30 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { FollowItem, FollowSyncResult, FollowSyncStatus, HistoryItem } from '@shared/types'
+import type { FollowItem, FollowSyncResult, FollowSyncStatus, HistoryItem, Subscription } from '@shared/types'
 import { dataDir } from './store'
 import {
   applyFollowSyncState,
   applyLibrary,
+  applySubSyncState,
   followKeyOf,
   getFollowTombs,
   getFollowsRaw,
   getLibrary,
   getSettings,
+  getSubsRaw,
+  getSubTombs,
   setSettings,
+  subUrlKey,
   type Library
 } from './service'
 
 /**
- * 追剧记录跨设备同步：
+ * 追剧 / 进度 / 订阅源跨设备同步：
  * 手机 / 平板 / PC 都填同一个「同步服务地址 + 同步码」，
  * 每次上传本地列表 + 删除墓碑，服务端返回合并后的全量结果。
  *
- * 不在本机直接删掉别人的记录：删除靠墓碑（follow-tombs.json），
+ * 不在本机直接删掉别人的记录：删除靠墓碑（follow-tombs.json / library.tombstones / sub-tombs.json），
  * 否则 A 端删了，B 端的旧列表下一次同步又会被加回来。
  */
 
@@ -134,6 +138,61 @@ function mergeHistory(
   }
 }
 
+const SUB_TOMB_TTL = 90 * 24 * 60 * 60 * 1000
+/** 只有 http(s) 订阅地址才参与跨设备同步：本机文件路径（预置 JSON 等）和内置源各端自己维护 */
+const isSyncedSubUrl = (url?: string): boolean => /^https?:\/\//i.test(String(url ?? '').trim())
+
+function mergeSubs(
+  localSubs: Subscription[],
+  localTombs: Record<string, number>,
+  remoteSubs: Subscription[],
+  remoteTombs: Record<string, number>,
+  now: number
+): { subs: Subscription[]; tombs: Record<string, number> } {
+  const tombs: Record<string, number> = {}
+  const addTombs = (src: Record<string, number>): void => {
+    for (const [k, v] of Object.entries(src || {})) {
+      if (!k.startsWith('s|')) continue
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+      if (v <= now - SUB_TOMB_TTL) continue
+      tombs[k] = Math.max(tombs[k] || 0, v)
+    }
+  }
+  addTombs(localTombs)
+  addTombs(remoteTombs)
+
+  // 空 URL（内置源）、本地文件路径和隐私空间隐藏订阅只在本地维护，不参与跨设备同步
+  const untouched = localSubs.filter((s) => !s || !isSyncedSubUrl(s.url) || s.hidden === true)
+  const map = new Map<string, Subscription>()
+  for (const s of localSubs) {
+    if (!s || !isSyncedSubUrl(s.url) || s.hidden === true) continue
+    map.set(subUrlKey(s.url), s)
+  }
+  for (const s of remoteSubs) {
+    if (!s || !isSyncedSubUrl(s.url) || s.hidden === true) continue
+    const k = subUrlKey(s.url)
+    if ((tombs[k] || 0) >= (s.syncedAt || 0)) continue
+    const old = map.get(k)
+    if (!old) {
+      map.set(k, { ...s })
+      continue
+    }
+    // 同 URL 内容取 syncedAt 较新的那份，但保留本机的开关状态、隐私标记和 id
+    if ((s.syncedAt || 0) > (old.syncedAt || 0)) {
+      map.set(k, { ...s, id: old.id, enabled: old.enabled, hidden: old.hidden })
+    }
+  }
+  for (const [k, s] of map) {
+    const tombAt = tombs[k] || 0
+    if (tombAt >= (s.syncedAt || 0)) map.delete(k)
+    else if (tombAt) delete tombs[k]
+  }
+  return {
+    subs: [...untouched, ...map.values()],
+    tombs
+  }
+}
+
 export function followSyncStatus(): FollowSyncStatus {
   const st = getSettings()
   return {
@@ -183,6 +242,10 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
   for (const [k, v] of Object.entries(localLib.tombstones ?? {})) {
     if (k.startsWith('h|')) historyTombs[k] = v
   }
+  const localSubs = getSubsRaw()
+  const localSubTombs = getSubTombs()
+  // 只上传 http(s) 订阅：内置源、本机文件路径各端自己维护，隐藏订阅属于隐私空间
+  const subsUpload = localSubs.filter((s) => s && isSyncedSubUrl(s.url) && s.hidden !== true)
   const startedAt = Date.now()
 
   running = (async (): Promise<FollowSyncResult> => {
@@ -204,6 +267,8 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
             tombs: localTombs,
             history: localLib.history ?? [],
             historyTombs,
+            subs: subsUpload,
+            subsTombs: localSubTombs,
             at: startedAt
           }),
           signal: ctrl.signal
@@ -221,6 +286,8 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
         tombs?: Record<string, number>
         history?: HistoryItem[]
         historyTombs?: Record<string, number>
+        subs?: Subscription[]
+        subsTombs?: Record<string, number>
         at?: number
         error?: string
       }
@@ -254,10 +321,26 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
       const beforeHistKeys = new Set((curLib.history ?? []).map(histKey))
       const pulledHistory = mergedHistory.history.filter((x) => !beforeHistKeys.has(histKey(x))).length
 
+      const curSubs = getSubsRaw()
+      const curSubTombs = getSubTombs()
+      const mergedSubs = mergeSubs(
+        curSubs,
+        curSubTombs,
+        Array.isArray(data.subs) ? data.subs : [],
+        data.subsTombs && typeof data.subsTombs === 'object' ? data.subsTombs : {},
+        now
+      )
+      const beforeSubKeys = new Set(curSubs.filter((s) => isSyncedSubUrl(s.url)).map((s) => subUrlKey(s.url)))
+      const pulledSubs = mergedSubs.subs.filter(
+        (s) => isSyncedSubUrl(s.url) && s.hidden !== true && !beforeSubKeys.has(subUrlKey(s.url))
+      ).length
+      const syncableSubCount = mergedSubs.subs.filter((s) => isSyncedSubUrl(s.url) && s.hidden !== true).length
+
       applyingRemote = true
       try {
         applyFollowSyncState(merged.items, merged.tombs)
         applyLibrary({ ...curLib, history: mergedHistory.history, tombstones: mergedHistory.tombstones })
+        applySubSyncState(mergedSubs.subs, mergedSubs.tombs)
       } finally {
         applyingRemote = false
       }
@@ -265,9 +348,9 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
       return {
         ok: true,
         at: now,
-        pulled: pulled + pulledHistory,
-        pushed: merged.items.length + mergedHistory.history.length,
-        total: merged.items.length + mergedHistory.history.length
+        pulled: pulled + pulledHistory + pulledSubs,
+        pushed: merged.items.length + mergedHistory.history.length + syncableSubCount,
+        total: merged.items.length + mergedHistory.history.length + syncableSubCount
       }
     } catch (err) {
       const msg =
