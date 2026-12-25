@@ -310,6 +310,75 @@ function SeekPreview(props: {
   )
 }
 
+type StatKey = 'fps' | 'res' | 'buffer' | 'speed' | 'state' | 'live'
+
+type StatPrefs = Record<StatKey, boolean>
+
+const EMPTY_STAT_PREFS: StatPrefs = {
+  fps: false,
+  res: false,
+  buffer: false,
+  speed: false,
+  state: false,
+  live: false
+}
+
+const STAT_OPTIONS: { key: StatKey; label: string; desc: string }[] = [
+  { key: 'fps', label: '帧率与码率', desc: '实时 FPS 和当前清晰度档位码率' },
+  { key: 'res', label: '分辨率与档位', desc: '当前画面分辨率，HLS 多档时附档位序号' },
+  { key: 'buffer', label: '缓冲与掉帧', desc: '已缓冲余量秒数、累计掉帧数' },
+  { key: 'speed', label: '实时网速', desc: 'hls.js 当前带宽估算值' },
+  { key: 'state', label: '播放状态', desc: '硬解/软解、FSR 超分、倍速和画面缩放' },
+  { key: 'live', label: '直播延迟', desc: '仅直播流生效，点播不显示' }
+]
+
+interface StatData {
+  fps: number | null
+  kbps: number | null
+  width: number
+  height: number
+  levelIdx: number
+  levelCount: number
+  levelHeight: number
+  buffer: number
+  dropped: number
+  speedKbps: number | null
+  latency: number | null
+}
+
+const EMPTY_STAT_DATA: StatData = {
+  fps: null,
+  kbps: null,
+  width: 0,
+  height: 0,
+  levelIdx: 0,
+  levelCount: 0,
+  levelHeight: 0,
+  buffer: 0,
+  dropped: 0,
+  speedKbps: null,
+  latency: null
+}
+
+function readStatPrefs(): StatPrefs {
+  try {
+    const raw = localStorage.getItem('smx.stats')
+    if (!raw) return { ...EMPTY_STAT_PREFS }
+    // 旧版只存了 '1'（仅帧率与码率），兼容成新格式
+    if (raw === '1') return { ...EMPTY_STAT_PREFS, fps: true }
+    const obj = JSON.parse(raw) as Partial<StatPrefs>
+    if (!obj || typeof obj !== 'object') return { ...EMPTY_STAT_PREFS }
+    return { ...EMPTY_STAT_PREFS, ...obj }
+  } catch {
+    return { ...EMPTY_STAT_PREFS }
+  }
+}
+
+function fmtStatKbps(v: number | null): string {
+  if (v == null) return '—'
+  return v >= 1000 ? `${(v / 1000).toFixed(2)} Mbps` : `${Math.round(v)} kbps`
+}
+
 export interface PlayerBarProps {
   art: Artplayer | null
   /** 底部那条独立黑条开着（窗口已经往下加高，条子常驻） */
@@ -377,16 +446,10 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [rate, setRate] = useState(1)
   /** 统一的播放设置面板：倍速、画面缩放、解码方式和当前帧 AI 超分都收在这里 */
   const [settingsOpen, setSettingsOpen] = useState(false)
-  /** 实时帧率 / 码率浮层开关（全局记忆，跨剧沿用） */
-  const [showStats, setShowStats] = useState(() => {
-    try {
-      return localStorage.getItem('smx.stats') === '1'
-    } catch {
-      return false
-    }
-  })
-  const [statFps, setStatFps] = useState<number | null>(null)
-  const [statKbps, setStatKbps] = useState<number | null>(null)
+  /** 实时信息各项开关（全局记忆，跨剧沿用） */
+  const [statPrefs, setStatPrefs] = useState<StatPrefs>(readStatPrefs)
+  const [statData, setStatData] = useState<StatData>(EMPTY_STAT_DATA)
+  const anyStat = Object.values(statPrefs).some(Boolean)
   const [skipOpen, setSkipOpen] = useState(false)
   const [skipNote, setSkipNote] = useState('')
   const titleKeyNorm = seriesKey(p.titleKey)
@@ -642,11 +705,10 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     setSkipOpen(false)
   }
 
-  /* 实时帧率 / 码率：每秒采一次，暂停时标 — */
+  /* 实时信息：每秒采一次 */
   useEffect(() => {
-    if (!art || !showStats) {
-      setStatFps(null)
-      setStatKbps(null)
+    if (!art || !anyStat) {
+      setStatData(EMPTY_STAT_DATA)
       return
     }
     let alive = true
@@ -661,29 +723,75 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
         lastTs = now
         const q = typeof v.getVideoPlaybackQuality === 'function' ? v.getVideoPlaybackQuality() : null
         const frames = q ? q.totalVideoFrames : null
+        let fps: number | null = null
         if (!art.playing) {
-          setStatFps(0)
+          fps = 0
           lastFrames = frames
         } else if (frames != null) {
           if (lastFrames != null && dt > 0.2) {
-            const fps = Math.max(0, (frames - lastFrames) / dt)
-            setStatFps(fps)
+            fps = Math.max(0, (frames - lastFrames) / dt)
           }
           lastFrames = frames
-        } else {
-          setStatFps(null)
+        }
+        let buf = 0
+        try {
+          const ranges = v.buffered
+          for (let i = 0; i < ranges.length; i++) {
+            if (ranges.start(i) <= v.currentTime + 0.25 && ranges.end(i) >= v.currentTime) {
+              buf = Math.max(0, ranges.end(i) - v.currentTime)
+              break
+            }
+          }
+        } catch {
+          /* ignore */
         }
         const hls = (art as unknown as { __hls?: Hls }).__hls
+        let kbps: number | null = null
+        let levelIdx = 0
+        let levelCount = 0
+        let levelHeight = 0
+        let speedKbps: number | null = null
+        let latency: number | null = null
         if (hls) {
-          const lv =
-            hls.levels?.[hls.currentLevel] ??
-            hls.levels?.[hls.loadLevel] ??
-            hls.levels?.[hls.nextLevel]
-          const br = lv?.bitrate || hls.bandwidthEstimate || 0
-          setStatKbps(br > 0 ? br / 1000 : null)
-        } else {
-          setStatKbps(null)
+          const idx =
+            hls.currentLevel >= 0
+              ? hls.currentLevel
+              : hls.loadLevel >= 0
+                ? hls.loadLevel
+                : hls.nextLevel
+          levelCount = hls.levels?.length ?? 0
+          const lv = idx >= 0 ? hls.levels?.[idx] : undefined
+          if (lv) {
+            levelIdx = idx + 1
+            levelHeight = lv.height || 0
+            if (lv.bitrate > 0) kbps = lv.bitrate / 1000
+          }
+          if (kbps == null) {
+            const br = hls.levels?.[idx]?.bitrate || hls.bandwidthEstimate || 0
+            if (br > 0) kbps = br / 1000
+          }
+          if (hls.bandwidthEstimate > 0) speedKbps = hls.bandwidthEstimate / 1000
+          try {
+            if (hls.levels?.[0]?.details?.live && Number.isFinite(hls.latency)) {
+              latency = Math.max(0, hls.latency)
+            }
+          } catch {
+            /* ignore */
+          }
         }
+        setStatData({
+          fps,
+          kbps,
+          width: v.videoWidth || 0,
+          height: v.videoHeight || 0,
+          levelIdx,
+          levelCount,
+          levelHeight,
+          buffer: buf,
+          dropped: q?.droppedVideoFrames ?? 0,
+          speedKbps,
+          latency
+        })
       } catch {
         /* 播放器销毁中，忽略 */
       }
@@ -694,13 +802,13 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
       alive = false
       window.clearInterval(timer)
     }
-  }, [art, showStats])
+  }, [art, anyStat])
 
-  const toggleStats = (): void => {
-    setShowStats((v) => {
-      const next = !v
+  const toggleStat = (key: StatKey): void => {
+    setStatPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] }
       try {
-        localStorage.setItem('smx.stats', next ? '1' : '0')
+        localStorage.setItem('smx.stats', JSON.stringify(next))
       } catch {
         /* 存不了就本次生效 */
       }
@@ -754,22 +862,84 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
   return createPortal(
     <>
-      {showStats ? (
+      {anyStat ? (
         <div className="pb-stats" aria-label="播放状态">
-          <span>
-            FPS <b>{statFps == null ? '—' : statFps >= 10 ? String(Math.round(statFps)) : statFps.toFixed(1)}</b>
-          </span>
-          <i />
-          <span>
-            码率{' '}
-            <b>
-              {statKbps == null
-                ? '—'
-                : statKbps >= 1000
-                  ? `${(statKbps / 1000).toFixed(2)} Mbps`
-                  : `${Math.round(statKbps)} kbps`}
-            </b>
-          </span>
+          {statPrefs.fps ? (
+            <div className="pb-stats-row">
+              <span>
+                FPS{' '}
+                <b>
+                  {statData.fps == null
+                    ? '—'
+                    : statData.fps >= 10
+                      ? String(Math.round(statData.fps))
+                      : statData.fps.toFixed(1)}
+                </b>
+              </span>
+              <span>
+                码率 <b>{fmtStatKbps(statData.kbps)}</b>
+              </span>
+            </div>
+          ) : null}
+          {statPrefs.res ? (
+            <div className="pb-stats-row">
+              <span>
+                分辨率 <b>{statData.width > 0 ? `${statData.width}×${statData.height}` : '—'}</b>
+              </span>
+              {statData.levelCount > 0 ? (
+                <span>
+                  档位{' '}
+                  <b>
+                    {statData.levelIdx > 0 ? `${statData.levelIdx}/${statData.levelCount}` : `—/${statData.levelCount}`}
+                    {statData.levelIdx > 0 && statData.levelHeight ? ` · ${statData.levelHeight}P` : ''}
+                  </b>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {statPrefs.buffer ? (
+            <div className="pb-stats-row">
+              <span>
+                缓冲 <b>{statData.buffer.toFixed(1)}s</b>
+              </span>
+              <span>
+                掉帧 <b>{statData.dropped}</b>
+              </span>
+            </div>
+          ) : null}
+          {statPrefs.speed ? (
+            <div className="pb-stats-row">
+              <span>
+                网速 <b>{fmtStatKbps(statData.speedKbps)}</b>
+              </span>
+            </div>
+          ) : null}
+          {statPrefs.state ? (
+            <div className="pb-stats-row">
+              <span>
+                状态{' '}
+                <b>
+                  {[
+                    p.decodeMode === 'soft' ? '软解' : '硬解',
+                    p.upscale === 'fsr' ? 'FSR超分' : '原画',
+                    fmtRate(rate),
+                    p.zoom && p.zoom !== 'default'
+                      ? (ZOOM_OPTIONS.find((o) => o.id === p.zoom)?.label ?? '')
+                      : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </b>
+              </span>
+            </div>
+          ) : null}
+          {statPrefs.live && statData.latency != null ? (
+            <div className="pb-stats-row">
+              <span>
+                直播延迟 <b>{statData.latency.toFixed(1)}s</b>
+              </span>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div
@@ -1175,24 +1345,34 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
 
               <section className="ps-sec">
                 <div className="ps-title">
-                  实时信息 <span className="ps-cur">{showStats ? '已开启' : '关闭'}</span>
+                  实时信息{' '}
+                  <span className="ps-cur">
+                    {Object.values(statPrefs).filter(Boolean).length
+                      ? `已开启 ${Object.values(statPrefs).filter(Boolean).length} 项`
+                      : '全部关闭'}
+                  </span>
                 </div>
-                <div className="ps-toggle-row">
-                  <div className="ps-toggle-text">
-                    <div className="ps-toggle-name">显示帧率与码率</div>
-                    <div className="ps-desc">播放时在画面右上角实时显示 FPS 和当前片源码率</div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={showStats}
-                    aria-label="显示帧率与码率"
-                    className={`switch${showStats ? ' on' : ''}`}
-                    onClick={toggleStats}
-                  >
-                    <span />
-                  </button>
-                </div>
+                {STAT_OPTIONS.map((opt) => {
+                  const on = statPrefs[opt.key]
+                  return (
+                    <div className="ps-toggle-row" key={opt.key}>
+                      <div className="ps-toggle-text">
+                        <div className="ps-toggle-name">{opt.label}</div>
+                        <div className="ps-desc">{opt.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        aria-label={opt.label}
+                        className={`switch${on ? ' on' : ''}`}
+                        onClick={() => toggleStat(opt.key)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                  )
+                })}
               </section>
             </div>
           </div>

@@ -2361,22 +2361,23 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: var(--text-2);
 }
 
-/* 播放时右上角的实时帧率 / 码率浮层 */
+/* 播放时右上角的实时信息浮层 */
 .pb-stats {
   position: fixed;
   top: 58px;
   right: 14px;
   z-index: 68;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 6px 10px;
+  border-radius: 9px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.72);
   font-size: 11.5px;
-  line-height: 1.4;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
   pointer-events: none;
@@ -2385,16 +2386,17 @@ body.mx-menu .pb-btn[data-tip]::after {
   backdrop-filter: blur(6px);
 }
 
+.pb-stats-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+}
+
 .pb-stats b {
   color: #eaf2ff;
   font-weight: 600;
   margin-left: 2px;
-}
-
-.pb-stats i {
-  width: 1px;
-  height: 11px;
-  background: rgba(255, 255, 255, 0.18);
 }
 
 .ps-sub {
