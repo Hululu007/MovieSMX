@@ -125,7 +125,6 @@ export function Sidebar(): JSX.Element {
           onClick={() => setExpanded((v) => !v)}
         >
           <Icon name={expanded ? 'chevron-left' : 'chevron-right'} size={17} />
-          <span className="nav-label">收起侧栏</span>
         </button>
       </div>
     </aside>

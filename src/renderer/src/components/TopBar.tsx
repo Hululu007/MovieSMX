@@ -5,7 +5,6 @@ import type { UpdateInfo } from '@shared/types'
 import { IP_RULES } from '@shared/ipdb'
 import { Icon } from './Icon'
 import { UpdateDialog } from './UpdateDialog'
-import { FeedbackDialog } from './FeedbackDialog'
 
 /** 距上次检查超过这么久，窗口重新获得焦点时就静默再查一遍 */
 const RECHECK_AFTER = 10 * 60_000
@@ -106,7 +105,6 @@ export function TopBar(): JSX.Element {
     }
   })
   const [updOpen, setUpdOpen] = useState(false)
-  const [fbOpen, setFbOpen] = useState(false)
   const [aiReady, setAiReady] = useState(false)
   /** idle 还没查 / checking 查着 / new 有新版本 / latest 已经最新 / fail 查不到 */
   const [upd, setUpd] = useState<'idle' | 'checking' | 'new' | 'latest' | 'fail'>('idle')
@@ -630,14 +628,6 @@ export function TopBar(): JSX.Element {
       <div className="ver-wrap">
         <button
           type="button"
-          className="ver-link fb-top-btn"
-          title="意见反馈：问题、建议都可以直接发给开发者"
-          onClick={() => setFbOpen(true)}
-        >
-          意见反馈
-        </button>
-        <button
-          type="button"
           className={`ver-link${upd === 'new' ? ' is-new' : upd === 'latest' ? ' is-ok' : ''}`}
           title={
             upd === 'new'
@@ -666,8 +656,6 @@ export function TopBar(): JSX.Element {
           onResult={applyResult}
         />
       ) : null}
-
-      {fbOpen ? <FeedbackDialog onClose={() => setFbOpen(false)} /> : null}
     </header>
   )
 }

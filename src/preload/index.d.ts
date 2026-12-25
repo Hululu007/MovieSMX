@@ -31,8 +31,6 @@ import type {
   BangumiSyncResult,
   BangumiSyncState,
   BangumiTokenResult,
-  FeedbackInput,
-  FeedbackResult,
   FavoriteItem,
   FollowCheckResult,
   FollowInput,
@@ -127,10 +125,6 @@ declare global {
         cardStatus: (ref: BangumiCardRef) => Promise<BangumiCardStatusResult>
         cardMark: (ref: BangumiCardRef, status: BangumiStatus) => Promise<BangumiCardStatusResult>
         onEvent: (fn: (event: BangumiEvent) => void) => () => void
-      }
-      /** 提交意见反馈到 sunmanxu.cn */
-      feedback: {
-        submit: (input: FeedbackInput) => Promise<FeedbackResult>
       }
       subs: {
         list: () => Promise<Subscription[]>

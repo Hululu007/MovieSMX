@@ -42,7 +42,6 @@ import {
   resetDoubanUserCache,
   setDoubanStatus
 } from './douban-user'
-import { submitFeedback } from './feedback'
 import { getDisplayBrightness, setDisplayBrightness } from './brightness'
 import * as meta from './meta'
 import { coverCacheStats, clearCoverCache, prefetchCovers } from './covers'
@@ -269,10 +268,6 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.bangumiCardStatus, (_e, ref: BangumiCardRef) => bangumiCardStatus(ref))
   ipcMain.handle(IPC.bangumiCardMark, (_e, ref: BangumiCardRef, status: BangumiStatus) =>
     bangumiCardMark(ref, status)
-  )
-  // 意见反馈：提交到 sunmanxu.cn 的自建接口
-  ipcMain.handle(IPC.feedbackSubmit, (_e, input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
-    submitFeedback(input)
   )
   // 播放页左侧上下拖动：系统屏幕亮度（不支持时由渲染层走画面调暗兜底）
   ipcMain.handle(IPC.displayBrightness, () => getDisplayBrightness())

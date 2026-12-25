@@ -144,11 +144,6 @@ const api = {
       return () => ipcRenderer.off(IPC.bangumiEvent, handler)
     }
   },
-  /** 提交意见反馈到 sunmanxu.cn */
-  feedback: {
-    submit: (input: { kind: 'bug' | 'feature' | 'other'; content: string; contact?: string }) =>
-      ipcRenderer.invoke(IPC.feedbackSubmit, input)
-  },
   /** 播放页手势：系统屏幕亮度 */
   display: {
     brightness: () => ipcRenderer.invoke(IPC.displayBrightness),

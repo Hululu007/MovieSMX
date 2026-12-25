@@ -588,21 +588,6 @@ export interface BangumiEvent {
   state: BangumiSyncState
 }
 
-export type FeedbackKind = 'bug' | 'feature' | 'other'
-
-export interface FeedbackInput {
-  kind: FeedbackKind
-  content: string
-  /** QQ / 邮箱等联系方式，选填 */
-  contact?: string
-}
-
-export interface FeedbackResult {
-  ok: boolean
-  id?: string
-  error?: string
-}
-
 export interface AppSettings {
   /** 主题色（按钮 / 选中态 / 进度条等强调色） */
   accent: string
@@ -1409,7 +1394,6 @@ export const IPC = {
   bangumiCardStatus: 'bangumi:card-status',
   bangumiCardMark: 'bangumi:card-mark',
   bangumiEvent: 'bangumi:event',
-  feedbackSubmit: 'feedback:submit',
   /** 系统屏幕亮度：读取当前亮度 / 设置亮度 */
   displayBrightness: 'display:brightness',
   displayBrightnessSet: 'display:brightness-set',
