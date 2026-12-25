@@ -377,6 +377,16 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [rate, setRate] = useState(1)
   /** 统一的播放设置面板：倍速、画面缩放、解码方式和当前帧 AI 超分都收在这里 */
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 实时帧率 / 码率浮层开关（全局记忆，跨剧沿用） */
+  const [showStats, setShowStats] = useState(() => {
+    try {
+      return localStorage.getItem('smx.stats') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [statFps, setStatFps] = useState<number | null>(null)
+  const [statKbps, setStatKbps] = useState<number | null>(null)
   const [skipOpen, setSkipOpen] = useState(false)
   const [skipNote, setSkipNote] = useState('')
   const titleKeyNorm = seriesKey(p.titleKey)
@@ -632,6 +642,72 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     setSkipOpen(false)
   }
 
+  /* 实时帧率 / 码率：每秒采一次，暂停时标 — */
+  useEffect(() => {
+    if (!art || !showStats) {
+      setStatFps(null)
+      setStatKbps(null)
+      return
+    }
+    let alive = true
+    let lastFrames: number | null = null
+    let lastTs = performance.now()
+    const sample = (): void => {
+      if (!alive) return
+      try {
+        const v = art.video
+        const now = performance.now()
+        const dt = (now - lastTs) / 1000
+        lastTs = now
+        const q = typeof v.getVideoPlaybackQuality === 'function' ? v.getVideoPlaybackQuality() : null
+        const frames = q ? q.totalVideoFrames : null
+        if (!art.playing) {
+          setStatFps(0)
+          lastFrames = frames
+        } else if (frames != null) {
+          if (lastFrames != null && dt > 0.2) {
+            const fps = Math.max(0, (frames - lastFrames) / dt)
+            setStatFps(fps)
+          }
+          lastFrames = frames
+        } else {
+          setStatFps(null)
+        }
+        const hls = (art as unknown as { __hls?: Hls }).__hls
+        if (hls) {
+          const lv =
+            hls.levels?.[hls.currentLevel] ??
+            hls.levels?.[hls.loadLevel] ??
+            hls.levels?.[hls.nextLevel]
+          const br = lv?.bitrate || hls.bandwidthEstimate || 0
+          setStatKbps(br > 0 ? br / 1000 : null)
+        } else {
+          setStatKbps(null)
+        }
+      } catch {
+        /* 播放器销毁中，忽略 */
+      }
+    }
+    sample()
+    const timer = window.setInterval(sample, 1000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [art, showStats])
+
+  const toggleStats = (): void => {
+    setShowStats((v) => {
+      const next = !v
+      try {
+        localStorage.setItem('smx.stats', next ? '1' : '0')
+      } catch {
+        /* 存不了就本次生效 */
+      }
+      return next
+    })
+  }
+
   /* 菜单开着时 Esc 收掉 */
   useEffect(() => {
     if (!settingsOpen && !skipOpen) return
@@ -677,24 +753,43 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   if (!host) return null
 
   return createPortal(
-    <div
-      className={`player-bar${p.dock ? ' is-dock' : ''}${settingsOpen || skipOpen ? ' is-menu-open' : ''}`}
-      data-dock={p.dock ? '1' : '0'}
-      onPointerDown={stop}
-      onClick={stop}
-      onDoubleClick={stop}
-      onContextMenu={stop}
-    >
-      {p.previewUrl ? (
-        <SeekPreview
-          key={p.previewUrl}
-          url={p.previewUrl}
-          referer={p.previewReferer}
-          time={hintT ?? 0}
-          active={previewActive}
-          x={hintX}
-        />
+    <>
+      {showStats ? (
+        <div className="pb-stats" aria-label="播放状态">
+          <span>
+            FPS <b>{statFps == null ? '—' : statFps >= 10 ? String(Math.round(statFps)) : statFps.toFixed(1)}</b>
+          </span>
+          <i />
+          <span>
+            码率{' '}
+            <b>
+              {statKbps == null
+                ? '—'
+                : statKbps >= 1000
+                  ? `${(statKbps / 1000).toFixed(2)} Mbps`
+                  : `${Math.round(statKbps)} kbps`}
+            </b>
+          </span>
+        </div>
       ) : null}
+      <div
+        className={`player-bar${p.dock ? ' is-dock' : ''}${settingsOpen || skipOpen ? ' is-menu-open' : ''}`}
+        data-dock={p.dock ? '1' : '0'}
+        onPointerDown={stop}
+        onClick={stop}
+        onDoubleClick={stop}
+        onContextMenu={stop}
+      >
+        {p.previewUrl ? (
+          <SeekPreview
+            key={p.previewUrl}
+            url={p.previewUrl}
+            referer={p.previewReferer}
+            time={hintT ?? 0}
+            active={previewActive}
+            x={hintX}
+          />
+        ) : null}
       <div
         className={`pb-prog${playable ? '' : ' is-off'}`}
         ref={trackRef}
@@ -1077,6 +1172,28 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                   <div className="ps-desc">只处理暂停后的当前帧，输出 2 倍 PNG，不影响播放进度</div>
                 </section>
               ) : null}
+
+              <section className="ps-sec">
+                <div className="ps-title">
+                  实时信息 <span className="ps-cur">{showStats ? '已开启' : '关闭'}</span>
+                </div>
+                <div className="ps-toggle-row">
+                  <div className="ps-toggle-text">
+                    <div className="ps-toggle-name">显示帧率与码率</div>
+                    <div className="ps-desc">播放时在画面右上角实时显示 FPS 和当前片源码率</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showStats}
+                    aria-label="显示帧率与码率"
+                    className={`switch${showStats ? ' on' : ''}`}
+                    onClick={toggleStats}
+                  >
+                    <span />
+                  </button>
+                </div>
+              </section>
             </div>
           </div>
         </>
@@ -1110,7 +1227,8 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
           </div>
         </>
       ) : null}
-    </div>,
+      </div>
+    </>,
     host
   )
 }
