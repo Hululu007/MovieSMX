@@ -53,7 +53,7 @@ function LibraryRoute(): JSX.Element {
   return libraryMode ? <LibraryHome /> : <Navigate to="/" replace />
 }
 
-/** 在线找片相关页面：自有片库模式下统一回「我的片库」 */
+/** 在线找片相关页面：空壳模式下统一回「我的片库」 */
 function OnlineOnly({ children }: { children: JSX.Element }): JSX.Element {
   const libraryMode = useStore((s) => s.settings.libraryMode === true)
   return libraryMode ? <Navigate to="/" replace /> : children
@@ -84,7 +84,7 @@ function Layout(): JSX.Element {
     location.pathname === '/local' && Boolean(new URLSearchParams(location.search).get('p'))
   const bare = inPlayer || inLocalPlay
 
-  // 开机就把五个分类的首屏摸进内存，切过去不用等；自有片库模式不碰在线源
+  // 开机就把五个分类的首屏摸进内存，切过去不用等；空壳模式不碰在线源
   useEffect(() => {
     if (libraryMode) return
     warmCategoryFeeds()

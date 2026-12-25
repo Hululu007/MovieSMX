@@ -16325,7 +16325,7 @@ select:focus {
   .mcu-tl-hint { padding: 7px 16px; }
 }
 
-/* ---- 自有片库模式 ---- */
+/* ---- 空壳模式 ---- */
 .sidebar-mode-exit {
   margin-bottom: 2px;
   color: var(--accent, #3ea6ff);

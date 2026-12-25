@@ -545,7 +545,7 @@ function MaintenancePanel(): JSX.Element {
 type SettingsGroupId = 'mode' | 'source' | 'play' | 'sync' | 'extend' | 'data'
 
 const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; sub: string; icon: string }[] = [
-  { id: 'mode', label: '模式', sub: '在线找片 · 自有片库', icon: 'home' },
+  { id: 'mode', label: '模式', sub: '在线找片 · 空壳模式', icon: 'home' },
   { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 评分 · 健康', icon: 'layers' },
   { id: 'play', label: '播放与界面', sub: '播放 · 首页 · 托盘', icon: 'play' },
   { id: 'sync', label: '同步与追剧', sub: '追剧 · Bangumi · 云同步', icon: 'repeat' },
@@ -563,9 +563,9 @@ const SETTINGS_SECTIONS: {
   {
     id: 'library-mode',
     group: 'mode',
-    title: '自有片库模式',
+    title: '空壳模式',
     desc: '隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库',
-    keywords: '自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
+    keywords: '空壳 空壳模式 自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
   },
   {
     id: 'add-sub',
@@ -715,7 +715,7 @@ function LibraryModePanel(): JSX.Element {
     try {
       await updateSettings({ libraryMode: true })
       setStage(0)
-      toast('已开启自有片库模式')
+      toast('已开启空壳模式')
       navigate('/')
     } finally {
       setBusy(false)
@@ -724,23 +724,23 @@ function LibraryModePanel(): JSX.Element {
 
   async function exitLibraryMode(): Promise<void> {
     await updateSettings({ libraryMode: false })
-    toast('已退出自有片库模式，恢复在线找片')
+    toast('已退出空壳模式，恢复在线找片')
     navigate('/')
   }
 
   return (
     <div className="panel">
       <div className="kv">
-        <div className="kv-key">自有片库模式（仅自有片库）</div>
+        <div className="kv-key">空壳模式（仅自有片库）</div>
         <div className="kv-value ai-cfg-row">
           <span className="tag">{on ? '已开启' : '未开启'}</span>
           {on ? (
             <button type="button" className="btn btn-sm" onClick={() => void exitLibraryMode()}>
-              <Icon name="home" size={13} /> 退出自有片库模式
+              <Icon name="home" size={13} /> 退出空壳模式
             </button>
           ) : (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setStage(1)}>
-              <Icon name="layers" size={13} /> 开启自有片库模式
+              <Icon name="layers" size={13} /> 开启空壳模式
             </button>
           )}
           <span className="muted kv-hint">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
@@ -761,7 +761,7 @@ function LibraryModePanel(): JSX.Element {
               className="confirm-mask"
               role="dialog"
               aria-modal="true"
-              aria-label={stage === 1 ? '开启自有片库模式' : '确认开启自有片库模式'}
+              aria-label={stage === 1 ? '开启空壳模式' : '确认开启空壳模式'}
               onClick={() => {
                 if (!busy) setStage(0)
               }}
@@ -771,10 +771,10 @@ function LibraryModePanel(): JSX.Element {
                   <Icon name={stage === 1 ? 'layers' : 'alert'} size={18} />
                 </div>
                 <div className="confirm-copy">
-                  <h3 className="confirm-title">{stage === 1 ? '开启自有片库模式？' : '再确认一次'}</h3>
+                  <h3 className="confirm-title">{stage === 1 ? '开启空壳模式？' : '再确认一次'}</h3>
                   {stage === 1 ? (
                     <>
-                      <p className="confirm-sub">开启后，首页和侧栏会切换为自有片库界面：</p>
+                      <p className="confirm-sub">开启后，首页和侧栏会切换为空壳模式界面：</p>
                       <ul className="libmode-list">
                         <li>首页换成「我的片库」，只显示本地视频和 NAS 片库</li>
                         <li>侧栏隐藏在线找片、电视直播、豆瓣、Bangumi 等入口</li>
@@ -783,7 +783,7 @@ function LibraryModePanel(): JSX.Element {
                     </>
                   ) : (
                     <p className="confirm-sub">
-                      确认后界面会立即切换到「我的片库」。之后可以在「设置 → 模式」点「退出自有片库模式」，恢复原来的在线首页。
+                      确认后界面会立即切换到「我的片库」。之后可以在「设置 → 模式」点「退出空壳模式」，恢复原来的在线首页。
                     </p>
                   )}
                 </div>
@@ -1082,7 +1082,7 @@ export function Settings(): JSX.Element {
 
           <section className={secClass('library-mode')}>
             <div className="section-head">
-              <h3 className="section-title">自有片库模式</h3>
+              <h3 className="section-title">空壳模式</h3>
               <span className="section-more muted">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
             </div>
             <LibraryModePanel />

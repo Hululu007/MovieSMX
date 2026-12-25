@@ -35,7 +35,7 @@ function readLocalRecent(): RecentLocal[] {
 }
 
 /**
- * 自有片库模式首页：只聚合本地视频和 NAS 片库，不请求在线分类与推荐。
+ * 空壳模式首页：只聚合本地视频和 NAS 片库，不请求在线分类与推荐。
  * 订阅、收藏、观看历史都没删，退出模式就回到在线首页。
  */
 export function LibraryHome(): JSX.Element {
@@ -146,7 +146,7 @@ export function LibraryHome(): JSX.Element {
         <h2 className="page-title">我的片库</h2>
         <div className="cat-tools">
           <span className="library-mode-pill">
-            <Icon name="layers" size={13} /> 自有片库模式
+            <Icon name="layers" size={13} /> 空壳模式
           </span>
           <button type="button" className="btn btn-sm" onClick={() => void pickLocal()}>
             <Icon name="folder" size={14} /> 打开本地视频
@@ -236,7 +236,7 @@ export function LibraryHome(): JSX.Element {
           <div className="library-banner">
             <Icon name="layers" size={16} />
             <span>
-              自有片库模式已开启，首页只显示本地视频和 NAS 片库。在线订阅、收藏和观看历史都原样保留，退出模式即可恢复。
+              空壳模式已开启，首页只显示本地视频和 NAS 片库。在线订阅、收藏和观看历史都原样保留，退出模式即可恢复。
             </span>
           </div>
 

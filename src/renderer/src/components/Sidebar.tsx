@@ -51,7 +51,7 @@ export function Sidebar(): JSX.Element {
 
   async function exitLibraryMode(): Promise<void> {
     await updateSettings({ libraryMode: false })
-    toast('已退出自有片库模式，恢复在线找片')
+    toast('已退出空壳模式，恢复在线找片')
     navigate('/')
   }
 
@@ -69,7 +69,7 @@ export function Sidebar(): JSX.Element {
         </button>
         <div className="brand-text">
           <div className="brand-name">MovieSMX</div>
-          <div className="brand-sub">{libraryMode ? '自有片库模式' : `${siteCount} 个站点在线`}</div>
+          <div className="brand-sub">{libraryMode ? '空壳模式' : `${siteCount} 个站点在线`}</div>
         </div>
       </div>
 
@@ -109,7 +109,7 @@ export function Sidebar(): JSX.Element {
           <button
             type="button"
             className="sidebar-toggle sidebar-mode-exit"
-            title="退出自有片库模式，恢复在线找片"
+            title="退出空壳模式，恢复在线找片"
             onClick={() => void exitLibraryMode()}
           >
             <Icon name="layers" size={17} />
