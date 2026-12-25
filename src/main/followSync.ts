@@ -2,15 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { FollowItem, FollowSyncResult, FollowSyncStatus } from '@shared/types'
+import type { FollowItem, FollowSyncResult, FollowSyncStatus, HistoryItem } from '@shared/types'
 import { dataDir } from './store'
 import {
   applyFollowSyncState,
+  applyLibrary,
   followKeyOf,
   getFollowTombs,
   getFollowsRaw,
+  getLibrary,
   getSettings,
-  setSettings
+  setSettings,
+  type Library
 } from './service'
 
 /**
@@ -97,6 +100,40 @@ function mergeFollows(
   }
 }
 
+const histKey = (h: HistoryItem): string =>
+  `h|${h.siteId}|${h.vodId}|${h.lineIndex}|${h.epIndex}`
+
+function mergeHistory(
+  local: Library,
+  remoteHistory: HistoryItem[],
+  remoteTombs: Record<string, number>,
+  now: number
+): Pick<Library, 'history' | 'tombstones'> {
+  const tombs: Record<string, number> = { ...(local.tombstones ?? {}) }
+  for (const [k, v] of Object.entries(remoteTombs || {})) {
+    if (!k.startsWith('h|') || typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+    if (v <= now - TOMB_TTL) continue
+    tombs[k] = Math.max(tombs[k] || 0, v)
+  }
+  const map = new Map<string, HistoryItem>()
+  for (const item of [...(local.history ?? []), ...(remoteHistory ?? [])]) {
+    if (!item || !item.siteId || !item.vodId) continue
+    const k = histKey(item)
+    if ((tombs[k] || 0) >= (item.updatedAt || 0)) continue
+    const old = map.get(k)
+    if (!old || (item.updatedAt || 0) > (old.updatedAt || 0)) map.set(k, item)
+  }
+  for (const [k, item] of map) {
+    const tombAt = tombs[k] || 0
+    if (tombAt >= (item.updatedAt || 0)) map.delete(k)
+    else if (tombAt) delete tombs[k]
+  }
+  return {
+    history: [...map.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 300),
+    tombstones: tombs
+  }
+}
+
 export function followSyncStatus(): FollowSyncStatus {
   const st = getSettings()
   return {
@@ -141,6 +178,11 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
   const endpoint = endpointOf(url)
   const localItems = getFollowsRaw()
   const localTombs = getFollowTombs()
+  const localLib = getLibrary()
+  const historyTombs: Record<string, number> = {}
+  for (const [k, v] of Object.entries(localLib.tombstones ?? {})) {
+    if (k.startsWith('h|')) historyTombs[k] = v
+  }
   const startedAt = Date.now()
 
   running = (async (): Promise<FollowSyncResult> => {
@@ -160,6 +202,8 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
             deviceName: hostname(),
             items: localItems,
             tombs: localTombs,
+            history: localLib.history ?? [],
+            historyTombs,
             at: startedAt
           }),
           signal: ctrl.signal
@@ -175,6 +219,8 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
         ok?: boolean
         items?: FollowItem[]
         tombs?: Record<string, number>
+        history?: HistoryItem[]
+        historyTombs?: Record<string, number>
         at?: number
         error?: string
       }
@@ -198,9 +244,20 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
         return !old || (x.updatedAt || 0) > (old.updatedAt || 0) || !beforeKeys.has(k)
       }).length
 
+      const curLib = getLibrary()
+      const mergedHistory = mergeHistory(
+        curLib,
+        Array.isArray(data.history) ? data.history : [],
+        data.historyTombs && typeof data.historyTombs === 'object' ? data.historyTombs : {},
+        now
+      )
+      const beforeHistKeys = new Set((curLib.history ?? []).map(histKey))
+      const pulledHistory = mergedHistory.history.filter((x) => !beforeHistKeys.has(histKey(x))).length
+
       applyingRemote = true
       try {
         applyFollowSyncState(merged.items, merged.tombs)
+        applyLibrary({ ...curLib, history: mergedHistory.history, tombstones: mergedHistory.tombstones })
       } finally {
         applyingRemote = false
       }
@@ -208,9 +265,9 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
       return {
         ok: true,
         at: now,
-        pulled,
-        pushed: merged.items.length,
-        total: merged.items.length
+        pulled: pulled + pulledHistory,
+        pushed: merged.items.length + mergedHistory.history.length,
+        total: merged.items.length + mergedHistory.history.length
       }
     } catch (err) {
       const msg =

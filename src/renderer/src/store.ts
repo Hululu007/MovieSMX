@@ -53,7 +53,7 @@ const initial: State = {
     autoNext: true,
     danmaku: true,
     danmakuOpacity: 0.85,
-    danmakuArea: 0.5,
+    danmakuArea: 0.2,
     danmakuShift: false,
     dockBar: false,
     videoZoom: 'default',

@@ -2,7 +2,7 @@
 export function dmArea(v: unknown): number {
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.min(1, Math.max(0.1, v))
   const legacy: Record<string, number> = { full: 1, half: 0.5, quarter: 0.25 }
-  return legacy[String(v)] ?? 0.5
+  return legacy[String(v)] ?? 0.2
 }
 
 /** 同上，取百分比整数，给面板显示用 */

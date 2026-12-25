@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Artplayer from 'artplayer'
@@ -223,6 +223,7 @@ export function Player(): JSX.Element {
   const [payload, setPayload] = useState<PlayPayload | null>(null)
   const [others, setOthers] = useState<Vod[]>([])
   const [art, setArt] = useState<Artplayer | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [dm, setDm] = useState<DanmakuResult | null>(null)
   /** 弹幕面板里那句「来源为 …」：合并多源时列出前三个 */
   const dmSrcs = (dm?.sources ?? []).filter((s) => s.key !== 'unknown' && s.count > 0)
@@ -604,6 +605,22 @@ export function Player(): JSX.Element {
       vv?.removeEventListener('loadedmetadata', apply)
     }
   }, [art, settings.danmakuShift, settings.dockBar, settings.videoZoom])
+
+  /* 原生全屏只渲染 playerRoot 子树：全屏时把弹层 portal 进去，窗口模式保持原 DOM 不动 */
+  useEffect(() => {
+    if (!art) {
+      setIsFullscreen(false)
+      return
+    }
+    const sync = (): void => {
+      setIsFullscreen(Boolean((art as unknown as { fullscreen?: boolean }).fullscreen))
+    }
+    sync()
+    art.on('fullscreen', sync)
+    return () => {
+      art.off('fullscreen', sync)
+    }
+  }, [art])
 
   /* 退出播放页把加高的那块还回去，不然窗口就永久高了一截 */
   useEffect(
@@ -1862,6 +1879,10 @@ export function Player(): JSX.Element {
   const playerRoot = art
     ? ((art as unknown as { template?: { $player?: HTMLElement | null } }).template?.$player ?? null)
     : null
+  const overlayHost = isFullscreen && playerRoot ? playerRoot : null
+  /** 全屏时原生 fullscreen 只渲染 playerRoot，弹层不 portal 进去就会整块消失 */
+  const inOverlay = (node: ReactNode): ReactNode =>
+    overlayHost ? createPortal(node, overlayHost) : node
 
   return (
     <div className="player-page">
@@ -1903,7 +1924,7 @@ export function Player(): JSX.Element {
         items={dm?.comments ?? []}
         enabled={dmOn && Boolean(dm?.ok)}
         opacity={settings.danmakuOpacity ?? 0.85}
-        area={settings.danmakuArea ?? 0.5}
+        area={settings.danmakuArea ?? 0.2}
         fontSize={settings.danmakuFontSize ?? 25}
         lineGap={settings.danmakuLineGap ?? 1.6}
         speed={settings.danmakuSpeed ?? 150}
@@ -1965,9 +1986,9 @@ export function Player(): JSX.Element {
         </button>
       </div>
 
-      {dlTip ? <div className="dl-tip">{dlTip}</div> : null}
+      {dlTip ? inOverlay(<div className="dl-tip">{dlTip}</div>) : null}
 
-      {dmFind ? (
+      {dmFind ? inOverlay(
         <div
           className="dms-mask"
           onMouseDown={(e) => {
@@ -2049,7 +2070,7 @@ export function Player(): JSX.Element {
         </div>
       ) : null}
 
-      {dmPanel ? (
+      {dmPanel ? inOverlay(
         <div className="dmx-panel" role="dialog" aria-label="弹幕设置">
           <div className="dmx-head">
             <span>弹幕设置</span>
@@ -2234,7 +2255,7 @@ export function Player(): JSX.Element {
        * 右键「下移」按钮弹出的小菜单：只有一项——画面下方要不要留一条独立黑条。
        * 外面盖一层全屏透明遮罩收点击，点别处就关。
        */}
-      {shiftMenu ? (
+      {shiftMenu ? inOverlay(
         <>
           <div className="shift-mask" onMouseDown={() => setShiftMenu(null)} />
           <div
@@ -2263,7 +2284,7 @@ export function Player(): JSX.Element {
         </>
       ) : null}
 
-      {hint ? <div className="player-hint">{hint}</div> : null}
+      {hint ? inOverlay(<div className="player-hint">{hint}</div>) : null}
       {/* 拖动分区浅框：和提示胶囊一样挂进 .art-video-player，全屏时也在 */}
       {zoneHint && playerRoot
         ? createPortal(
@@ -2291,7 +2312,7 @@ export function Player(): JSX.Element {
             playerRoot
           )
         : null}
-      {error ? (
+      {error ? inOverlay(
         <div className="player-error">
           <span className="pe-row">
             <span>{error}</span>
@@ -2345,9 +2366,9 @@ export function Player(): JSX.Element {
         </div>
       ) : null}
 
-      {dlOpen ? <DlDrawer onClose={() => setDlOpen(false)} onOpenPage={() => navigate('/downloads')} /> : null}
+      {dlOpen ? inOverlay(<DlDrawer onClose={() => setDlOpen(false)} onOpenPage={() => navigate('/downloads')} />) : null}
 
-      {dlPick && currentLine?.episodes.length ? (
+      {dlPick && currentLine?.episodes.length ? inOverlay(
         <DlPickDialog
           title={detail?.name ?? nameFromUrl ?? ''}
           episodes={currentLine.episodes}
@@ -2365,7 +2386,7 @@ export function Player(): JSX.Element {
         />
       ) : null}
 
-      <aside className={`drawer${drawer ? ' open' : ''}`}>
+      {inOverlay(<aside className={`drawer${drawer ? ' open' : ''}`}>
         <div className="drawer-head">
           <div className="drawer-tabs">
             <button
@@ -2518,11 +2539,11 @@ export function Player(): JSX.Element {
             </p>
           </div>
         )}
-      </aside>
+      </aside>)}
 
-      {drawer ? <div className="drawer-mask" onClick={() => setDrawer(false)} /> : null}
+      {drawer ? inOverlay(<div className="drawer-mask" onClick={() => setDrawer(false)} />) : null}
 
-      <AiUpscaleOverlay state={aiUpscale.state} onClose={aiUpscale.close} />
+      {inOverlay(<AiUpscaleOverlay state={aiUpscale.state} onClose={aiUpscale.close} />)}
     </div>
   )
 }

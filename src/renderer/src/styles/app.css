@@ -3283,7 +3283,7 @@ body.mx-menu .pb-btn[data-tip]::after {
 .dms-mask {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 78;
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.55);
@@ -3653,7 +3653,7 @@ body.mx-menu .pb-btn[data-tip]::after {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 55;
+  z-index: 75;
   padding: 8px 14px;
   border-radius: 999px;
   font-size: 12.5px;
@@ -6572,7 +6572,7 @@ body.mx-menu .pb-btn[data-tip]::after {
   background: rgba(16, 17, 21, 0.95);
   backdrop-filter: blur(22px) saturate(1.2);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  z-index: 60;
+  z-index: 75;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -8209,7 +8209,7 @@ body.mx-idle .local-top {
   top: 64px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 30;
+  z-index: 75;
   padding: 8px 14px;
   border-radius: 10px;
   background: rgba(20, 22, 26, 0.9);

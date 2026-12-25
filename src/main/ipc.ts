@@ -75,7 +75,7 @@ import { notifyFollow } from './followNotify'
 import { checkSourceHealth } from './health'
 import { appendCrash, clearCrashLog, exportCrashLog, readCrashLog } from './crash'
 import { cacheUsage, clearAllCache } from './cacheManage'
-import { followSyncNow, followSyncStatus, setFollowSyncConfig } from './followSync'
+import { followSyncNow, followSyncStatus, notifyLocalFollowChange, setFollowSyncConfig } from './followSync'
 import {
   bangumiCardMark,
   bangumiCardStatus,
@@ -395,9 +395,20 @@ export function registerIpc(win: BrowserWindow): void {
 
   // ---- 片库
   ipcMain.handle(IPC.historyList, () => svc.historyGroups())
-  ipcMain.handle(IPC.historyRecord, (_e, item: HistoryItem) => svc.recordHistory(item))
-  ipcMain.handle(IPC.historyRemove, (_e, siteId: string, vodId: string) => svc.removeHistory(siteId, vodId))
-  ipcMain.handle(IPC.historyClear, () => svc.clearHistory())
+  ipcMain.handle(IPC.historyRecord, (_e, item: HistoryItem) => {
+    const r = svc.recordHistory(item)
+    notifyLocalFollowChange()
+    return r
+  })
+  ipcMain.handle(IPC.historyRemove, (_e, siteId: string, vodId: string) => {
+    const r = svc.removeHistory(siteId, vodId)
+    notifyLocalFollowChange()
+    return r
+  })
+  ipcMain.handle(IPC.historyClear, () => {
+    svc.clearHistory()
+    notifyLocalFollowChange()
+  })
   ipcMain.handle(IPC.favList, () => svc.favorites())
   ipcMain.handle(IPC.favAdd, (_e, item: FavoriteItem) => svc.addFavorite(item))
   ipcMain.handle(IPC.favRemove, (_e, siteId: string, vodId: string) => svc.removeFavorite(siteId, vodId))

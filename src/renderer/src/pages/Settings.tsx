@@ -611,9 +611,9 @@ const SETTINGS_SECTIONS: {
   {
     id: 'follow-sync',
     group: 'sync',
-    title: '追剧同步',
-    desc: '手机、平板、PC 填同一个同步码，追剧列表和已看集数自动对齐',
-    keywords: '追剧 同步 同步码 内测 手机 平板 pc'
+    title: '同步进度',
+    desc: '手机、平板、PC 填同一个同步码，播放历史和追剧进度自动对齐',
+    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 内测 手机 平板 pc'
   },
   {
     id: 'bangumi-sync',
@@ -1311,8 +1311,8 @@ export function Settings(): JSX.Element {
 
       <section className={secClass('follow-sync')}>
         <div className="section-head">
-          <h3 className="section-title">追剧同步</h3>
-          <span className="section-more muted">手机、平板、PC 填同一个同步码，追剧列表和已看集数自动对齐</span>
+          <h3 className="section-title">同步进度</h3>
+          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史和追剧进度自动对齐</span>
         </div>
         <FollowSyncPanel />
       </section>
@@ -2027,7 +2027,8 @@ function FollowSyncPanel(): JSX.Element {
         setNote(r.error ?? '同步失败')
       } else {
         await loadFollows()
-        setNote(`同步完成 · 本机共 ${r.total ?? r.pushed ?? 0} 部追剧`)
+        await loadLibrary()
+        setNote(`同步完成 · 本机共 ${r.total ?? r.pushed ?? 0} 条追剧/进度记录`)
       }
       await refresh()
     } catch (e) {
@@ -2043,7 +2044,7 @@ function FollowSyncPanel(): JSX.Element {
       ? stat.enabled
         ? `自动同步已开启 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
         : `自动同步已关闭 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
-      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用追剧列表'
+      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用播放历史和追剧列表'
 
   return (
     <div className="panel">
@@ -2078,19 +2079,19 @@ function FollowSyncPanel(): JSX.Element {
             type="button"
             role="switch"
             aria-checked={enabled}
-            aria-label="追剧自动同步"
+            aria-label="追剧与进度自动同步"
             className={`switch${enabled ? ' on' : ''}`}
             onClick={() => void save({ on: !enabled })}
           >
             <span />
           </button>
           <span className="muted kv-hint">
-            开机、回到软件、追剧列表有改动时自动同步，平时每 5 分钟看一次；也可以随时点「立即同步」。
+            开机、回到软件、播放进度或追剧列表有改动时自动同步，平时每 5 分钟看一次；也可以随时点「立即同步」。
           </span>
         </div>
       </div>
       <div className="kv">
-        <div className="kv-key">追剧同步</div>
+        <div className="kv-key">同步进度</div>
         <div className="kv-value">
           <div className="cookie-row">
             <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void runSync()}>
@@ -2099,7 +2100,7 @@ function FollowSyncPanel(): JSX.Element {
           </div>
           <span className={`muted kv-hint${stat?.error ? ' sync-error' : ''}`}>{statusText}</span>
           <span className="muted kv-hint">
-            只同步追剧列表、已看集数、暂停状态和删除记录；收藏、下载、播放历史不受影响。手机、平板、PC 填同一个同步码就是同一份追剧清单。
+            同步播放历史（看到哪一集、播放到哪一秒，即「继续观看」）和追剧列表、已看集数、暂停状态、删除记录；收藏、下载不受影响。手机、平板、PC 填同一个同步码就是同一份进度。
           </span>
         </div>
       </div>
