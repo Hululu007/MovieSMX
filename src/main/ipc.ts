@@ -355,6 +355,9 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.allLines, (_e, siteId: string, vodId: string, name: string) =>
     svc.allLines(siteId, vodId, name)
   )
+  ipcMain.handle(IPC.probeLine, (_e, siteId: string, vodId: string, lineIndex: number) =>
+    svc.probeLine(siteId, vodId, lineIndex)
+  )
   ipcMain.handle(
     IPC.danmaku,
     (

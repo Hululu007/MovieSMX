@@ -93,6 +93,8 @@ const api = {
     ipcRenderer.invoke(IPC.others, siteId, vodId, name),
   allLines: (siteId: string, vodId: string, name: string) =>
     ipcRenderer.invoke(IPC.allLines, siteId, vodId, name),
+  probeLine: (siteId: string, vodId: string, lineIndex: number) =>
+    ipcRenderer.invoke(IPC.probeLine, siteId, vodId, lineIndex),
   danmaku: (name: string, epLabel: string, epIndex: number, merge?: boolean, onlyDandan?: boolean) =>
     ipcRenderer.invoke(IPC.danmaku, name, epLabel, epIndex, merge, onlyDandan),
   danmakuSearch: (keyword: string, onlyDandan?: boolean) =>

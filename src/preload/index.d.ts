@@ -197,6 +197,7 @@ declare global {
       play: (siteId: string, vodId: string) => Promise<PlayPayload>
       others: (siteId: string, vodId: string, name: string) => Promise<Vod[]>
       allLines: (siteId: string, vodId: string, name: string) => Promise<import('@shared/types').AllLineItem[]>
+      probeLine: (siteId: string, vodId: string, lineIndex: number) => Promise<{ ok: boolean; reason?: string }>
       danmaku: (
         name: string,
         epLabel: string,

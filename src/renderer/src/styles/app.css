@@ -4271,6 +4271,58 @@ body.mx-menu .pb-btn[data-tip]::after {
   margin-left: auto;
 }
 
+/* 详情页线路可播性标识 */
+.line-reprobe {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  flex: none;
+}
+
+.line-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--text-3, #8a8f99);
+  flex: none;
+}
+
+.line-dot.ok {
+  background: #34c759;
+  box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.18);
+}
+
+.line-dot.bad {
+  background: #ff453a;
+  box-shadow: 0 0 0 2px rgba(255, 69, 58, 0.16);
+}
+
+.line-dot.probing {
+  background: #ffb020;
+  animation: line-dot-pulse 1s ease-in-out infinite;
+}
+
+@keyframes line-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.line-chip.is-bad:not(.active) {
+  opacity: 0.72;
+}
+
+.line-chip.is-bad:not(.active) .chip-count {
+  text-decoration: line-through;
+}
+
 /* ---- 设置：多弹幕源列表 ---- */
 .dm-base-list {
   display: flex;

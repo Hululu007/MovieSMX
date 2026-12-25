@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { join, resolve } from 'node:path'
-import { app, session } from 'electron'
+import { app, net, session } from 'electron'
 import type {
   AllLineItem,
   AppInfo,
@@ -3146,6 +3146,124 @@ export async function allLines(siteId: string, vodId: string, name: string): Pro
     })
   }
   return out
+}
+
+/* ------------------------------------------------------------ 线路可播性探测 */
+
+const PROBE_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/** 探一个媒体地址：m3u8 看播放列表是否有效并顺手探第一个分片，mp4/flv 取一小段看能否出数据 */
+async function probeMediaUrl(
+  url: string,
+  referer: string | undefined,
+  deadline: number,
+  depth = 0
+): Promise<{ ok: boolean; reason?: string }> {
+  const left = deadline - Date.now()
+  if (left <= 200) return { ok: false, reason: '探测超时' }
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), left)
+  const isPlaylist = /\.m3u8(?:$|\?)/i.test(url) || /mpegurl/i.test(url)
+  try {
+    const res = await net.fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: ctl.signal,
+      headers: {
+        'User-Agent': PROBE_UA,
+        ...(referer ? { Referer: referer } : {}),
+        ...(isPlaylist ? {} : { Range: 'bytes=0-2047' })
+      }
+    })
+    if (!res.ok && res.status !== 206) {
+      try {
+        await res.body?.cancel()
+      } catch {
+        /* ignore */
+      }
+      if (res.status === 403) return { ok: false, reason: 'HTTP 403（CDN 拒绝访问）' }
+      if (res.status === 404 || res.status === 410) return { ok: false, reason: `HTTP ${res.status}（播放地址已失效）` }
+      return { ok: false, reason: `HTTP ${res.status}` }
+    }
+    const ct = res.headers.get('content-type') || ''
+    if (isPlaylist || /mpegurl|m3u/i.test(ct)) {
+      const text = await res.text()
+      if (!/#EXTM3U|#EXTINF/i.test(text)) return { ok: false, reason: '播放列表内容无效' }
+      const first = text
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .find((l) => l && !l.startsWith('#'))
+      if (first && depth < 2) {
+        let seg = first
+        try {
+          seg = new URL(first, url).toString()
+        } catch {
+          /* 保持原样 */
+        }
+        const sub = await probeMediaUrl(seg, referer, deadline, depth + 1)
+        if (!sub.ok) return { ok: false, reason: `分片不可播（${sub.reason || '未知原因'}）` }
+      }
+      return { ok: true }
+    }
+    // 非播放列表：状态码过了就说明能拿到媒体数据，主动断开别拉整部片
+    try {
+      await res.body?.cancel()
+    } catch {
+      /* ignore */
+    }
+    return { ok: true }
+  } catch (err) {
+    const name = (err as Error)?.name ?? ''
+    if (/abort/i.test(name)) return { ok: false, reason: '连接超时' }
+    return { ok: false, reason: '网络不可达' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 详情页线路可播性探测：拿这条线路首集地址，解析成直链后实际探一下能不能打开。
+ * 和真正播放走同一套 resolvePlayUrl，所以「探测可播」基本等价于点进去能起播。
+ */
+export async function probeLine(
+  siteId: string,
+  vodId: string,
+  lineIndex: number
+): Promise<{ ok: boolean; reason?: string }> {
+  const site = usableSite(siteId)
+  if (!site) return { ok: false, reason: '站点不存在或已被禁用' }
+  let referer: string | undefined
+  try {
+    referer = site.api ? `${new URL(site.api).origin}/` : undefined
+  } catch {
+    referer = undefined
+  }
+  let d: VodDetail | null = null
+  try {
+    d = await Promise.race([
+      detail(siteId, vodId),
+      new Promise<null>((r) => setTimeout(() => r(null), 6500))
+    ])
+  } catch {
+    d = null
+  }
+  if (!d) return { ok: false, reason: '片源详情没响应' }
+  const ep = d.lines[lineIndex]?.episodes?.find((x) => x && x.url)
+  if (!ep) return { ok: false, reason: '这条线路没有播放地址' }
+  const deadline = Date.now() + 9000
+  let r: Awaited<ReturnType<typeof import('./resolve').resolvePlayUrl>>
+  try {
+    const { resolvePlayUrl } = await import('./resolve')
+    r = await Promise.race([
+      resolvePlayUrl(ep.url, referer),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('解析超时')), 7000))
+    ])
+  } catch (err) {
+    return { ok: false, reason: (err as Error)?.message || '解析失败' }
+  }
+  if (!r.ok || !r.url) return { ok: false, reason: r.error || '解析不出播放地址' }
+  return probeMediaUrl(r.url, referer, deadline)
 }
 
 /* ------------------------------------------------------------------ 片库 */

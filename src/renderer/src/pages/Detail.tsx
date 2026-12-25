@@ -90,6 +90,10 @@ export function Detail(): JSX.Element {
   /** 线路聚合：本站 + 别的站的全部线路，一个下拉看全 */
   const [allLines, setAllLines] = useState<AllLineItem[]>([])
   const [linesLoading, setLinesLoading] = useState(false)
+  /** 各条线路的可播性探测结果：先探测中，再 可播/不可播 */
+  const [probes, setProbes] = useState<Record<string, { status: 'probing' | 'ok' | 'bad'; reason?: string }>>({})
+  const [probeTick, setProbeTick] = useState(0)
+  const startedProbes = useRef<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [lineIndex, setLineIndex] = useState(0)
   const [showFull, setShowFull] = useState(false)
@@ -145,6 +149,8 @@ export function Detail(): JSX.Element {
     setPayload(null)
     setOthers([])
     setAllLines([])
+    setProbes({})
+    startedProbes.current = new Set()
     setLineIndex(0)
     setShowFull(false)
     setMeta(null)
@@ -378,6 +384,60 @@ export function Detail(): JSX.Element {
   // 接口回来之前，卡片带来的那几个字段先当详情用（lines 之类补上默认值）
   const detail: VodDetail | null = payload?.detail ?? (prefill ? { ...prefill, lines: [] } : null)
   const lines = detail?.lines ?? []
+
+  /** 线路探测任务：下拉里的全部线路 + 本站线路，去重后排队检测（限并发 3） */
+  const probeItems = useMemo(() => {
+    const list: { key: string; siteId: string; vodId: string; lineIndex: number }[] = []
+    const seen = new Set<string>()
+    const add = (s: string, v: string, l: number): void => {
+      const key = `${s}|${v}|${l}`
+      if (seen.has(key)) return
+      seen.add(key)
+      list.push({ key, siteId: s, vodId: v, lineIndex: l })
+    }
+    for (const it of allLines) add(it.siteId, it.vodId, it.lineIndex)
+    lines.forEach((_, i) => add(siteId, vodId, i))
+    return list
+  }, [allLines, lines, siteId, vodId])
+
+  useEffect(() => {
+    if (!probeItems.length) return
+    const todo = probeItems.filter((x) => !startedProbes.current.has(x.key))
+    if (!todo.length) return
+    let alive = true
+    const done = new Set<string>()
+    todo.forEach((x) => startedProbes.current.add(x.key))
+    setProbes((prev) => {
+      const next = { ...prev }
+      for (const x of todo) if (!next[x.key]) next[x.key] = { status: 'probing' }
+      return next
+    })
+    const queue = [...todo]
+    const worker = async (): Promise<void> => {
+      while (alive) {
+        const item = queue.shift()
+        if (!item) return
+        let res: { ok: boolean; reason?: string }
+        try {
+          res = await window.api.probeLine(item.siteId, item.vodId, item.lineIndex)
+        } catch (e) {
+          res = { ok: false, reason: String((e as Error)?.message || '检测失败') }
+        }
+        if (!alive) return
+        done.add(item.key)
+        setProbes((prev) => ({
+          ...prev,
+          [item.key]: { status: res.ok ? 'ok' : 'bad', reason: res.reason }
+        }))
+      }
+    }
+    for (let i = 0; i < 3; i++) void worker()
+    return () => {
+      alive = false
+      // 没跑完的放回队列，下次进来还能测（页面切走/StrictMode 双跑时不至于卡在「检测中」）
+      for (const x of todo) if (!done.has(x.key)) startedProbes.current.delete(x.key)
+    }
+  }, [probeItems, probeTick])
   const follow = follows.find((f) => f.siteId === siteId && f.vodId === vodId)
   const maxEpisodes = lines.reduce((max, l) => Math.max(max, l.episodes.length), 0)
   const followable =
@@ -925,34 +985,73 @@ export function Detail(): JSX.Element {
                   key={k}
                   label={`${list[0]?.siteName ?? ''}${list[0]?.current ? '（当前）' : ''}`}
                 >
-                  {list.map((it) => (
-                    <option key={`${k}|${it.lineIndex}`} value={`${it.siteId}|${it.vodId}|${it.lineIndex}`}>
-                      {it.siteName} · {it.lineName}
-                      {it.episodes ? `（${it.episodes} 集）` : ''}
-                      {it.current && it.lineIndex === lineIndex ? ' · 正在看' : ''}
-                    </option>
-                  ))}
+                  {list.map((it) => {
+                    const p = probes[`${it.siteId}|${it.vodId}|${it.lineIndex}`]
+                    const mark = p?.status === 'ok' ? '✓ ' : p?.status === 'bad' ? '✕ ' : p?.status === 'probing' ? '… ' : ''
+                    return (
+                      <option key={`${k}|${it.lineIndex}`} value={`${it.siteId}|${it.vodId}|${it.lineIndex}`}>
+                        {mark}
+                        {it.siteName} · {it.lineName}
+                        {it.episodes ? `（${it.episodes} 集）` : ''}
+                        {p?.status === 'bad' ? ' · 不可播' : ''}
+                        {it.current && it.lineIndex === lineIndex ? ' · 正在看' : ''}
+                      </option>
+                    )
+                  })}
                 </optgroup>
               ))}
             </select>
             <span className="muted fs-12 line-pick-hint">
-              {linesLoading ? '还在汇总别的站…' : `${allLines.length} 条线路 · ${new Set(allLines.map((x) => `${x.siteId}|${x.vodId}`)).size} 个来源`}
+              {linesLoading
+                ? '还在汇总别的站…'
+                : `${allLines.length} 条线路 · ${new Set(allLines.map((x) => `${x.siteId}|${x.vodId}`)).size} 个来源`}
+              {probeItems.length ? (
+                <>
+                  {' · '}
+                  {(() => {
+                    const done = probeItems.filter((x) => probes[x.key]?.status === 'ok' || probes[x.key]?.status === 'bad').length
+                    const ok = probeItems.filter((x) => probes[x.key]?.status === 'ok').length
+                    if (done < probeItems.length) return `线路检测中 ${done}/${probeItems.length}`
+                    return ok === probeItems.length ? `全部 ${probeItems.length} 条可播` : `${ok} 条可播 / ${probeItems.length} 条`
+                  })()}
+                </>
+              ) : null}
             </span>
+            <button
+              type="button"
+              className="btn btn-sm line-reprobe"
+              title="重新检测每条线路能不能播"
+              onClick={() => {
+                startedProbes.current = new Set()
+                setProbes({})
+                setProbeTick((t) => t + 1)
+              }}
+            >
+              重测线路
+            </button>
           </div>
         ) : null}
 
         <div className="chip-row line-chips">
           {lines.length
-            ? lines.map((l, i) => (
-                <button
-                  type="button"
-                  key={`${l.name}-${i}`}
-                  className={`chip${i === lineIndex ? ' active' : ''}`}
-                  onClick={() => setLineIndex(i)}
-                >
-                  {lineLabel(l.name, i)} <span className="chip-count">{l.episodes.length}</span>
-                </button>
-              ))
+            ? lines.map((l, i) => {
+                const p = probes[`${siteId}|${vodId}|${i}`]
+                const st = p?.status ?? 'probing'
+                const statusText =
+                  st === 'ok' ? '可播' : st === 'bad' ? `不可播${p?.reason ? `：${p.reason}` : ''}` : '检测中…'
+                return (
+                  <button
+                    type="button"
+                    key={`${l.name}-${i}`}
+                    className={`chip line-chip is-${st}${i === lineIndex ? ' active' : ''}`}
+                    title={statusText}
+                    onClick={() => setLineIndex(i)}
+                  >
+                    <span className={`line-dot ${st}`} />
+                    {lineLabel(l.name, i)} <span className="chip-count">{l.episodes.length}</span>
+                  </button>
+                )
+              })
             : loading
               ? Array.from({ length: 4 }).map((_, i) => <span className="sk-chip" key={i} />)
               : null}

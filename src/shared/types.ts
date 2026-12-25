@@ -1457,6 +1457,8 @@ export const IPC = {
   trayCommand: 'tray:command',
   /** 线路聚合：一部片全部片源的全部线路 */
   allLines: 'detail:all-lines',
+  /** 详情页线路可播性探测：解析首集并探媒体地址 */
+  probeLine: 'detail:probe-line',
   /** 直播：测速归类 / 导入本地文件 / 粘贴文本导入 */
   liveSpeed: 'live:speed',
   liveImport: 'live:import',
