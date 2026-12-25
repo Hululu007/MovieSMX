@@ -485,7 +485,29 @@ export async function updateCollection(subjectId: number, status: BangumiStatus,
 export async function removeCollection(subjectId: number, token: string): Promise<void> {
   if (!subjectId) throw new Error('Bangumi 条目无效')
   await pace(260, true)
-  await bgmFetch(`/v0/users/-/collections/${subjectId}`, { method: 'DELETE' }, token)
+  // v0 没有删除收藏接口，旧版 /collection/{id} 支持 DELETE
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 15000)
+  try {
+    const res = await session.defaultSession.fetch(`${API}/collection/${subjectId}`, {
+      method: 'DELETE',
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      signal: ctl.signal
+    })
+    if (!res.ok) throw new BangumiError(statusMessage(res.status))
+  } catch (err) {
+    if (err instanceof BangumiError) throw err
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new BangumiError('Bangumi 请求超时，请检查网络后重试')
+    }
+    throw new BangumiError('Bangumi 网络请求失败，请检查网络或系统代理后重试')
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function removeLocal(id: number): void {
