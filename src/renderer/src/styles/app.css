@@ -6923,7 +6923,9 @@ body.mx-menu .pb-btn[data-tip]::after {
 
 .toggle {
   position: relative;
+  flex: 0 0 38px;
   width: 38px;
+  min-width: 38px;
   height: 21px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);

@@ -361,17 +361,15 @@ function pickBangumiSubject(keyword: string, list: BangumiSearchItem[]): Bangumi
     (x) => normalTitle(x.name_cn ?? '') === targetN || normalTitle(x.name ?? '') === targetN
   )
   if (exact) return exact
-  for (const x of candidates) {
-    const nc = normalTitle(x.name_cn ?? '')
-    const n = normalTitle(x.name ?? '')
-    if (
-      (nc && (nc.includes(targetN) || targetN.includes(nc))) ||
-      (n && (n.includes(targetN) || targetN.includes(n)))
-    ) {
-      return x
-    }
-  }
-  return candidates[0]
+  const partial = candidates
+    .filter((x) => titleMatches(target, `${x.name_cn ?? ''} ${x.name ?? ''}`))
+    .sort((a, b) => {
+      const na = normalTitle(a.name_cn || a.name || '')
+      const nb = normalTitle(b.name_cn || b.name || '')
+      return Math.abs(na.length - targetN.length) - Math.abs(nb.length - targetN.length)
+    })
+  // Bangumi 搜索是模糊检索，搜不到同名会塞回一堆无关条目，不能拿第一条硬映射
+  return partial[0]
 }
 
 async function findDanDanByBangumi(title: string): Promise<AnimeHit | null> {
@@ -396,7 +394,31 @@ async function findDanDanByBangumi(title: string): Promise<AnimeHit | null> {
   }
 }
 
-/** 选最像的那条：有季数先按季过滤，再精确同名，再选标题长度最接近的包含关系，最后才用第一条 */
+/** 去掉 B 站接口标题里的高亮标签与 HTML 实体 */
+function cleanBiliTitle(raw: string | undefined): string {
+  return String(raw ?? '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
+    .trim()
+}
+
+/** 按标题判断是不是同一部：去掉年份/修饰后必须同名或互为包含，季数冲突的直接拒绝 */
+function titleMatches(target: string, candidate: string): boolean {
+  const a = normalTitle(target)
+  const b = normalTitle(candidate)
+  if (!a || !b) return false
+  const sa = seasonNo(target)
+  const sb = seasonNo(candidate)
+  if (sa !== null && sb !== null && sa !== sb) return false
+  return b === a || b.includes(a) || a.includes(b)
+}
+
 function pickBestDanDan(title: string, list: AnimeHit[]): AnimeHit | undefined {
   if (!list.length) return undefined
   const season = seasonNo(title)
@@ -408,16 +430,14 @@ function pickBestDanDan(title: string, list: AnimeHit[]): AnimeHit | undefined {
   const exact = pool.find((a) => normalTitle(a.animeTitle) === target)
   if (exact) return exact
   const partial = pool
-    .filter((a) => {
-      const n = normalTitle(a.animeTitle)
-      return n.includes(target) || target.includes(n)
-    })
+    .filter((a) => titleMatches(title, a.animeTitle))
     .sort((a, b) => {
       const da = Math.abs(normalTitle(a.animeTitle).length - target.length)
       const db = Math.abs(normalTitle(b.animeTitle).length - target.length)
       return da - db
     })
-  return partial[0] ?? pool[0]
+  // 搜不到同名条目时宁可不匹配，也不能拿列表第一条无关的弹幕来糊弄
+  return partial[0]
 }
 
 async function loadDanDanComments(episodeId: number): Promise<DanmakuItem[]> {
@@ -482,11 +502,215 @@ async function fetchDanDanAuto(
   try {
     const list = await searchDanDanAnimes(title)
     let best = pickBestDanDan(title, list)
-    if (!best) best = (await findDanDanByBangumi(title)) ?? undefined
+    if (!best) {
+      // 国产纪录片/综艺经常不在弹弹play里，但 B 站有正片和完整弹幕，优先直连取 B 站
+      const bili = await fetchBilibiliPgcDanmaku(title, epLabel, epIndex)
+      if (bili) return bili
+      best = (await findDanDanByBangumi(title)) ?? undefined
+    }
     if (!best) return { ok: false, count: 0, comments: [], error: '弹弹play里没有这部' }
     return await fetchDanmakuFromDanDan(best.animeId, epLabel, epIndex, undefined, best.animeTitle)
   } catch (err) {
     return { ok: false, count: 0, comments: [], error: `弹弹play没响应：${(err as Error).message}` }
+  }
+}
+
+/* ------------------------------------------------------------ B站 PGC 弹幕 */
+
+/**
+ * 弹弹play 主要收番剧、影视，国产纪录片和 B 站自制综艺经常搜不到。
+ * 这里直接查 B 站影视/纪录片条目，按集号取对应 cid 的官方弹幕。
+ */
+const BILI_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+interface BiliPgcSearchItem {
+  media_id?: number
+  season_id?: number
+  title?: string
+  season_type_name?: string
+  eps?: unknown[]
+}
+
+interface BiliPgcEpisode {
+  ep_id?: number
+  cid?: number
+  title?: string
+  long_title?: string
+}
+
+const biliPgcSearchCache = new Map<string, { at: number; list: BiliPgcSearchItem[] }>()
+
+async function biliFetchText(url: string, referer: string, timeoutMs = 15000): Promise<string> {
+  const headers: Record<string, string> = {
+    'User-Agent': BILI_UA,
+    Referer: referer,
+    Accept: 'application/json, text/plain, */*'
+  }
+  // Chromium 网络栈（net.fetch）请求 B 站搜索接口时会直接返回 412 风控，
+  // 这里先用主进程的 Node fetch（直连国内接口正常），失败再退回 net.fetch 兼容系统代理。
+  const viaNode = async (): Promise<string> => {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), timeoutMs)
+    try {
+      const res = await fetch(url, { signal: ctl.signal, headers })
+      if (res.status === 412 || res.status === 429) throw new Error(`B站接口限流（${res.status}）`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return await res.text()
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const viaNet = async (): Promise<string> => {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), timeoutMs)
+    try {
+      const res = await net.fetch(url, { signal: ctl.signal, headers })
+      if (res.status === 412 || res.status === 429) throw new Error(`B站接口限流（${res.status}）`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return await res.text()
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  try {
+    return await viaNode()
+  } catch (err) {
+    try {
+      return await viaNet()
+    } catch {
+      throw err
+    }
+  }
+}
+
+async function searchBiliPgc(title: string): Promise<BiliPgcSearchItem[]> {
+  const hit = biliPgcSearchCache.get(title)
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list
+  const u = new URL('https://api.bilibili.com/x/web-interface/search/type')
+  u.searchParams.set('search_type', 'media_ft')
+  u.searchParams.set('keyword', title)
+  u.searchParams.set('page', '1')
+  let lastErr: unknown = null
+  for (let i = 0; i < 2; i++) {
+    try {
+      const text = await biliFetchText(u.toString(), 'https://search.bilibili.com/')
+      if (/^\s*</.test(text)) throw new Error('B站接口限流')
+      const data = JSON.parse(text) as {
+        code?: number
+        data?: { result?: BiliPgcSearchItem[] }
+      }
+      if (data.code !== 0) throw new Error(`B站返回 ${data.code}`)
+      const list = data.data?.result ?? []
+      biliPgcSearchCache.set(title, { at: Date.now(), list })
+      return list
+    } catch (err) {
+      lastErr = err
+      if (i === 0) await new Promise((resolve) => setTimeout(resolve, 700))
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('B站搜索失败')
+}
+
+function pickBiliPgc(title: string, list: BiliPgcSearchItem[]): BiliPgcSearchItem | undefined {
+  if (!list.length) return undefined
+  const target = normalTitle(title)
+  const clean = list
+    .map((x) => ({ x, plain: cleanBiliTitle(x.title) }))
+    .filter((v) => !!v.x.season_id)
+  const exact = clean.find((v) => normalTitle(v.plain) === target)
+  if (exact) return exact.x
+  const partial = clean
+    .filter((v) => titleMatches(title, v.plain))
+    .sort(
+      (a, b) =>
+        Math.abs(normalTitle(a.plain).length - target.length) -
+        Math.abs(normalTitle(b.plain).length - target.length)
+    )
+  return partial[0]?.x
+}
+
+function decodeXmlText(s: string): string {
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
+    .trim()
+}
+
+/** B 站弹幕 XML：<d p="时间,模式,字号,颜色,...">内容</d> */
+function parseBiliDanmakuXml(xml: string): DanmakuItem[] {
+  const out: DanmakuItem[] = []
+  const re = /<d\s+p="([^"]*)"[^>]*>([\s\S]*?)<\/d>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(xml))) {
+    const parts = (m[1] ?? '').split(',')
+    const time = Number(parts[0] ?? 0)
+    if (!Number.isFinite(time) || time < 0) continue
+    const mode = Number(parts[1] ?? 1) || 1
+    if (mode > 6) continue
+    const text = decodeXmlText(m[2] ?? '')
+    if (!text) continue
+    out.push({
+      time,
+      text,
+      color: toHex(parts[3]),
+      mode,
+      src: 'bilibili'
+    })
+  }
+  out.sort((a, b) => a.time - b.time)
+  return out
+}
+
+async function fetchBilibiliPgcDanmaku(
+  title: string,
+  epLabel: string,
+  epIndex: number
+): Promise<DanmakuResult | null> {
+  try {
+    const list = await searchBiliPgc(title)
+    const best = pickBiliPgc(title, list)
+    if (!best?.season_id) return null
+    const seasonText = await biliFetchText(
+      `https://api.bilibili.com/pgc/view/web/season?season_id=${best.season_id}`,
+      'https://www.bilibili.com/'
+    )
+    const season = JSON.parse(seasonText) as {
+      code?: number
+      result?: { title?: string; episodes?: BiliPgcEpisode[] }
+    }
+    if (season.code !== 0) return null
+    const eps = season.result?.episodes ?? []
+    if (!eps.length) return null
+    const epNo = episodeNo(epLabel, epIndex)
+    const ep =
+      eps.find((e) => Number(e.title) === epNo) ??
+      eps[Math.min(epIndex, eps.length - 1)] ??
+      eps[0]
+    if (!ep?.cid) return null
+    const xml = await biliFetchText(
+      `https://api.bilibili.com/x/v1/dm/list.so?oid=${encodeURIComponent(String(ep.cid))}`,
+      `https://www.bilibili.com/bangumi/play/ep${ep.ep_id ?? ''}`
+    )
+    const comments = parseBiliDanmakuXml(xml)
+    if (!comments.length) return null
+    const animeTitle = season.result?.title ?? cleanBiliTitle(best.title)
+    return {
+      ok: true,
+      count: comments.length,
+      comments,
+      episodeTitle: [ep.title ? `第${ep.title}集` : '', ep.long_title ?? ''].filter(Boolean).join(' · '),
+      animeTitle,
+      sources: [{ key: 'bilibili', name: 'B站', count: comments.length }]
+    }
+  } catch {
+    // B 站搜索被限流/条目不存在时静默走后续兜底
+    return null
   }
 }
 
