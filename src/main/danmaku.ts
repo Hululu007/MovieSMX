@@ -342,9 +342,22 @@ async function searchBangumi(keyword: string): Promise<BangumiSearchItem[]> {
 
 function seasonNo(s: string): number | null {
   const t = s.replace(/\s+/g, '')
-  if (/第[二2贰]季|第二部|第二期|2nd|season2|[Ⅱ]|ii$/i.test(t)) return 2
-  if (/第[三3叁]季|第三部|第三期|3rd|season3|[Ⅲ]|iii$/i.test(t)) return 3
-  if (/第[一1]季|第一部|第一期|1st|season1/i.test(t)) return 1
+  const cn: Record<string, number> = {
+    一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
+    壹: 1, 贰: 2, 叁: 3, 肆: 4, 伍: 5, 陆: 6, 柒: 7, 捌: 8, 玖: 9, 拾: 10
+  }
+  const zh = t.match(/第([一二三四五六七八九十壹贰叁肆伍陆柒捌玖拾\d]+)[季部期]/)
+  if (zh) {
+    const raw = zh[1]
+    if (/^\d+$/.test(raw)) return Number(raw)
+    if (raw.length === 1) return cn[raw] ?? null
+    if (raw.length === 2 && raw[0] === '十') return 10 + (cn[raw[1]] ?? 0)
+    return 10 + (cn[raw[0]] ?? 0)
+  }
+  const en = t.match(/season(\d+)|(\d+)(?:st|nd|rd|th)/i)
+  if (en) return Number(en[1] ?? en[2])
+  if (/[Ⅱ]|ii$/i.test(t)) return 2
+  if (/[Ⅲ]|iii$/i.test(t)) return 3
   return null
 }
 
@@ -355,6 +368,13 @@ function pickBangumiSubject(keyword: string, list: BangumiSearchItem[]): Bangumi
   if (targetSeason !== null) {
     const seasonal = list.filter((x) => seasonNo(`${x.name_cn ?? ''} ${x.name ?? ''}`) === targetSeason)
     if (seasonal.length) candidates = seasonal
+  } else {
+    const firstPool = list.filter((x) => {
+      const sn = seasonNo(`${x.name_cn ?? ''} ${x.name ?? ''}`)
+      return sn === null || sn === 1
+    })
+    if (!firstPool.length) return undefined
+    candidates = firstPool
   }
   const targetN = normalTitle(target)
   const exact = candidates.find(
@@ -408,7 +428,16 @@ function cleanBiliTitle(raw: string | undefined): string {
     .trim()
 }
 
-/** 按标题判断是不是同一部：去掉年份/修饰后必须同名或互为包含，季数冲突的直接拒绝 */
+/** 去掉季/部/期标记，用于判断是不是同一部作品 */
+function stripSeasonMarkers(s: string): string {
+  return s
+    .replace(/第[一二三四五六七八九十壹贰叁肆伍陆柒捌玖拾\d]+[季部期]/g, '')
+    .replace(/season\s*\d+/gi, '')
+    .replace(/\d+(?:st|nd|rd|th)/gi, '')
+    .replace(/[ⅡⅢ]/g, '')
+}
+
+/** 按标题判断是不是同一部：去掉季数/修饰后基础片名必须一致，不能只是包含关系 */
 function titleMatches(target: string, candidate: string): boolean {
   const a = normalTitle(target)
   const b = normalTitle(candidate)
@@ -416,16 +445,29 @@ function titleMatches(target: string, candidate: string): boolean {
   const sa = seasonNo(target)
   const sb = seasonNo(candidate)
   if (sa !== null && sb !== null && sa !== sb) return false
-  return b === a || b.includes(a) || a.includes(b)
+  if (a === b) return true
+  const ba = normalTitle(stripSeasonMarkers(target))
+  const bb = normalTitle(stripSeasonMarkers(candidate))
+  return !!ba && ba === bb
 }
 
 function pickBestDanDan(title: string, list: AnimeHit[]): AnimeHit | undefined {
   if (!list.length) return undefined
   const season = seasonNo(title)
-  const pool =
-    season !== null && list.some((a) => seasonNo(a.animeTitle) === season)
-      ? list.filter((a) => seasonNo(a.animeTitle) === season)
-      : list
+  let pool = list
+  if (season !== null) {
+    if (list.some((a) => seasonNo(a.animeTitle) === season)) {
+      pool = list.filter((a) => seasonNo(a.animeTitle) === season)
+    }
+  } else {
+    // 没写第几季时只接受无季标或第一季，不能把第二季之后当成第一季
+    const firstPool = list.filter((a) => {
+      const sn = seasonNo(a.animeTitle)
+      return sn === null || sn === 1
+    })
+    if (!firstPool.length) return undefined
+    pool = firstPool
+  }
   const target = normalTitle(title)
   const exact = pool.find((a) => normalTitle(a.animeTitle) === target)
   if (exact) return exact
@@ -540,6 +582,36 @@ interface BiliPgcEpisode {
 }
 
 const biliPgcSearchCache = new Map<string, { at: number; list: BiliPgcSearchItem[] }>()
+let biliCookieCache: { at: number; value: string } | null = null
+
+/** B 站搜索接口不带 buvid Cookie 时很容易 412，先取一份游客指纹 Cookie */
+async function getBiliCookie(force = false): Promise<string> {
+  if (!force && biliCookieCache && Date.now() - biliCookieCache.at < 6 * 3600_000) {
+    return biliCookieCache.value
+  }
+  try {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 8000)
+    try {
+      const res = await fetch('https://api.bilibili.com/x/frontend/finger/spi', {
+        signal: ctl.signal,
+        headers: { 'User-Agent': BILI_UA }
+      })
+      if (!res.ok) return biliCookieCache?.value ?? ''
+      const data = (await res.json()) as { code?: number; data?: { b_3?: string; b_4?: string } }
+      const parts: string[] = []
+      if (data.data?.b_3) parts.push(`buvid3=${data.data.b_3}`)
+      if (data.data?.b_4) parts.push(`buvid4=${data.data.b_4}`)
+      const value = parts.join('; ')
+      if (value) biliCookieCache = { at: Date.now(), value }
+      return value
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch {
+    return biliCookieCache?.value ?? ''
+  }
+}
 
 async function biliFetchText(url: string, referer: string, timeoutMs = 15000): Promise<string> {
   const headers: Record<string, string> = {
@@ -547,6 +619,8 @@ async function biliFetchText(url: string, referer: string, timeoutMs = 15000): P
     Referer: referer,
     Accept: 'application/json, text/plain, */*'
   }
+  const cookie = await getBiliCookie()
+  if (cookie) headers.Cookie = cookie
   // Chromium 网络栈（net.fetch）请求 B 站搜索接口时会直接返回 412 风控，
   // 这里先用主进程的 Node fetch（直连国内接口正常），失败再退回 net.fetch 兼容系统代理。
   const viaNode = async (): Promise<string> => {
@@ -576,6 +650,17 @@ async function biliFetchText(url: string, referer: string, timeoutMs = 15000): P
   try {
     return await viaNode()
   } catch (err) {
+    if (/412|429/.test(String((err as Error).message ?? ''))) {
+      const fresh = await getBiliCookie(true)
+      if (fresh && fresh !== cookie) {
+        headers.Cookie = fresh
+        try {
+          return await viaNode()
+        } catch {
+          /* 继续走 net.fetch 兜底 */
+        }
+      }
+    }
     try {
       return await viaNet()
     } catch {
@@ -615,18 +700,34 @@ async function searchBiliPgc(title: string): Promise<BiliPgcSearchItem[]> {
 function pickBiliPgc(title: string, list: BiliPgcSearchItem[]): BiliPgcSearchItem | undefined {
   if (!list.length) return undefined
   const target = normalTitle(title)
+  const targetSeason = seasonNo(title)
   const clean = list
     .map((x) => ({ x, plain: cleanBiliTitle(x.title) }))
     .filter((v) => !!v.x.season_id)
   const exact = clean.find((v) => normalTitle(v.plain) === target)
   if (exact) return exact.x
-  const partial = clean
-    .filter((v) => titleMatches(title, v.plain))
-    .sort(
-      (a, b) =>
-        Math.abs(normalTitle(a.plain).length - target.length) -
-        Math.abs(normalTitle(b.plain).length - target.length)
-    )
+  const partial = clean.filter((v) => titleMatches(title, v.plain))
+  if (!partial.length) return undefined
+  if (targetSeason !== null) {
+    const same = partial.find((v) => seasonNo(v.plain) === targetSeason)
+    if (same) return same.x
+  } else {
+    // 只搜到片名、没写第几季时，优先第一季，避免默认命中第四季之类
+    const first = partial
+      .filter((v) => seasonNo(v.plain) === 1)
+      .sort((a, b) => Math.abs(normalTitle(a.plain).length - target.length) - Math.abs(normalTitle(b.plain).length - target.length))[0]
+    if (first) return first.x
+    const seasonal = partial
+      .map((v) => ({ v, sn: seasonNo(v.plain) }))
+      .filter((z): z is { v: (typeof partial)[number]; sn: number } => z.sn !== null)
+    // 只有第二季及以后、没有第一季时宁可不匹配，避免拿错季
+    if (seasonal.length === partial.length) return undefined
+  }
+  partial.sort(
+    (a, b) =>
+      Math.abs(normalTitle(a.plain).length - target.length) -
+      Math.abs(normalTitle(b.plain).length - target.length)
+  )
   return partial[0]?.x
 }
 
@@ -700,11 +801,17 @@ async function fetchBilibiliPgcDanmaku(
     const comments = parseBiliDanmakuXml(xml)
     if (!comments.length) return null
     const animeTitle = season.result?.title ?? cleanBiliTitle(best.title)
+    const rawEpTitle = (ep.title ?? '').trim()
+    const epTitle = rawEpTitle
+      ? /[集话期]$/.test(rawEpTitle)
+        ? rawEpTitle
+        : `第${rawEpTitle}集`
+      : ''
     return {
       ok: true,
       count: comments.length,
       comments,
-      episodeTitle: [ep.title ? `第${ep.title}集` : '', ep.long_title ?? ''].filter(Boolean).join(' · '),
+      episodeTitle: [epTitle, ep.long_title ?? ''].filter(Boolean).join(' · '),
       animeTitle,
       sources: [{ key: 'bilibili', name: 'B站', count: comments.length }]
     }
