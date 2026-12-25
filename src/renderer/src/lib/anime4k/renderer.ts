@@ -52,7 +52,8 @@ interface FsrPipeline {
 interface CompiledPipeline {
   tier: Exclude<UpscaleTier, 'off'>
   stats: CompiledBlock | null
-  restore: CompiledBlock
+  /** Anime4K Restore 模型链：按照顺序串行执行，再到 Upscale 模型 */
+  restores: CompiledBlock[]
   upscale: CompiledBlock | null
   clampFinal: CompiledPass | null
   blit: { program: WebGLProgram; sampler: WebGLUniformLocation | null }
@@ -182,7 +183,7 @@ export class Anime4kEngine {
         if (this.fbo) gl.deleteFramebuffer(this.fbo)
         if (this.vao) gl.deleteVertexArray(this.vao)
         for (const p of this.pipelines.values()) {
-          for (const b of [p.stats, p.restore, p.upscale]) {
+          for (const b of [p.stats, ...p.restores, p.upscale]) {
             if (!b) continue
             for (const pass of b.passes) gl.deleteProgram(pass.program)
           }
@@ -375,7 +376,7 @@ export class Anime4kEngine {
         return {
           tier,
           stats: null,
-          restore: { passes: [], lastUse: new Map() },
+          restores: [],
           upscale: null,
           clampFinal: null,
           blit: { program: blitProg, sampler: gl.getUniformLocation(blitProg, 'a4k_tex_MAIN') },
@@ -383,18 +384,28 @@ export class Anime4kEngine {
         }
       }
       stats = await this.compileBlock(gl, CLAMP_STATS, true, shouldStop)
-      const restoreDef = tier === 'quality' ? RESTORE_VL : tier === 'balanced' ? RESTORE_M : RESTORE_S
-      const restore = await this.compileBlock(gl, restoreDef, true, shouldStop)
+      const restores: CompiledBlock[] = []
       let upscale: CompiledBlock | null = null
-      if (tier === 'balanced') upscale = await this.compileBlock(gl, UPSCALE_S, false, shouldStop)
-      else if (tier === 'quality') upscale = await this.compileBlock(gl, UPSCALE_M, false, shouldStop)
+      if (tier === 'performance') {
+        // 对齐 Kazumi 效率档的 Restore_CNN_M + Restore_CNN_S，再补一层轻量 2× 超分；
+        // 只有第一个 Restore 读未翻转的视频源帧，后续块读的是已经标准朝向的 FBO 纹理
+        restores.push(await this.compileBlock(gl, RESTORE_M, true, shouldStop))
+        restores.push(await this.compileBlock(gl, RESTORE_S, false, shouldStop))
+        upscale = await this.compileBlock(gl, UPSCALE_S, false, shouldStop)
+      } else if (tier === 'balanced') {
+        restores.push(await this.compileBlock(gl, RESTORE_VL, true, shouldStop))
+        upscale = await this.compileBlock(gl, UPSCALE_S, false, shouldStop)
+      } else {
+        restores.push(await this.compileBlock(gl, RESTORE_VL, true, shouldStop))
+        upscale = await this.compileBlock(gl, UPSCALE_M, false, shouldStop)
+      }
       let clampFinal: CompiledPass | null = null
       if (CLAMP_FINAL) clampFinal = this.compilePass(gl, CLAMP_FINAL, false)
       const blitProg = this.linkProgram(gl, BLIT_FRAG)
       return {
         tier,
         stats,
-        restore,
+        restores,
         upscale,
         clampFinal,
         blit: { program: blitProg, sampler: gl.getUniformLocation(blitProg, 'a4k_tex_MAIN') }
@@ -771,18 +782,18 @@ export class Anime4kEngine {
       if (p.stats) statsTex = this.runBlock(p.stats, source)
 
       let main: Tex = source
-      // 复原（Restore）总是跑；超分（Upscale）在源尺寸 ×2 超过 4096 或显卡上限时跳过，避免爆显存
-      const blocks: Array<CompiledBlock | null> = [p.restore]
-      if (p.upscale) blocks.push(p.upscale)
       let upscaleOk = true
       if (p.upscale) {
         const cap = Math.min(MAX_UPSCALE_SIDE, this.maxTextureSide())
         upscaleOk = srcW * 2 <= cap && srcH * 2 <= cap
       }
+      // 先按档位依次跑 Restore CNN（修复/锐化），再跑 Upscale CNN
+      const blocks: Array<CompiledBlock | null> = [...p.restores, p.upscale]
       for (let i = 0; i < blocks.length; i++) {
         const block = blocks[i]
         if (!block) continue
-        if (i === 1 && !upscaleOk) continue
+        // 最后一个块是 Upscale 时，源尺寸 ×2 超过上限就跳过，避免爆显存
+        if (i === blocks.length - 1 && p.upscale && !upscaleOk) continue
         const next = this.runBlock(block, main)
         if (main !== source) this.release(main)
         main = next

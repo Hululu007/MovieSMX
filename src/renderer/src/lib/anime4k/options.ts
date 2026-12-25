@@ -16,17 +16,17 @@ export const UPSCALE_OPTIONS: UpscaleOption[] = [
   {
     id: 'performance',
     name: '性能',
-    desc: '轻量增强，画面更干净，优先保证流畅'
+    desc: 'Anime4K S+M 修复模型 + 轻量超分，清晰度与流畅度兼顾'
   },
   {
     id: 'balanced',
     name: '平衡',
-    desc: '清晰度与流畅度兼顾，日常推荐'
+    desc: 'Anime4K VL 模型 + 轻量超分，边缘更干净，适合日常观看'
   },
   {
     id: 'quality',
     name: '质量',
-    desc: '边缘和纹理更清晰，适合高性能显卡'
+    desc: 'Anime4K VL 模型 + 大号超分模型，细节最清晰，适合高性能显卡'
   },
   {
     id: 'fsr',
