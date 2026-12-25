@@ -4,7 +4,6 @@ import {
   CLAMP_FINAL,
   CLAMP_STATS,
   RESTORE_M,
-  RESTORE_S,
   RESTORE_VL,
   UPSCALE_M,
   UPSCALE_S,
@@ -387,10 +386,9 @@ export class Anime4kEngine {
       const restores: CompiledBlock[] = []
       let upscale: CompiledBlock | null = null
       if (tier === 'performance') {
-        // 对齐 Kazumi 效率档的 Restore_CNN_M + Restore_CNN_S，再补一层轻量 2× 超分；
-        // 只有第一个 Restore 读未翻转的视频源帧，后续块读的是已经标准朝向的 FBO 纹理
+        // 单个 Restore_CNN_M 修复边缘后直接接轻量 2× 超分；不再叠加 Restore_CNN_S，
+        // 避免连续两次锐化把字幕和线条边缘压出白边、锯齿
         restores.push(await this.compileBlock(gl, RESTORE_M, true, shouldStop))
-        restores.push(await this.compileBlock(gl, RESTORE_S, false, shouldStop))
         upscale = await this.compileBlock(gl, UPSCALE_S, false, shouldStop)
       } else if (tier === 'balanced') {
         restores.push(await this.compileBlock(gl, RESTORE_VL, true, shouldStop))

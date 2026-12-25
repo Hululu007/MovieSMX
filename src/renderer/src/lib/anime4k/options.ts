@@ -16,7 +16,7 @@ export const UPSCALE_OPTIONS: UpscaleOption[] = [
   {
     id: 'performance',
     name: '性能',
-    desc: 'Anime4K S+M 修复模型 + 轻量超分，清晰度与流畅度兼顾'
+    desc: 'Anime4K M 修复模型 + 轻量超分，边缘清晰不过锐，流畅度兼顾'
   },
   {
     id: 'balanced',
