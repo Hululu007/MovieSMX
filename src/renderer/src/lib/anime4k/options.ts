@@ -16,7 +16,7 @@ export const UPSCALE_OPTIONS: UpscaleOption[] = [
   {
     id: 'performance',
     name: '性能',
-    desc: '高光统计 + 轻量 2× 超分，不做 CNN 修复，流畅优先'
+    desc: '高光统计 + Anime4K S 轻量修复，不做 2× 放大，输出交给画面缩放'
   },
   {
     id: 'balanced',
