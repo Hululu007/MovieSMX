@@ -592,7 +592,7 @@ const SETTINGS_SECTIONS: {
     group: 'play',
     title: '空壳模式',
     desc: '隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库',
-    keywords: '空壳 空壳模式 自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
+    keywords: '空壳 空壳模式 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
   },
   {
     id: 'home',
@@ -707,7 +707,7 @@ function LibraryModePanel(): JSX.Element {
   return (
     <div className="panel">
       <div className="kv">
-        <div className="kv-key">空壳模式（仅自有片库）</div>
+        <div className="kv-key">空壳模式</div>
         <div className="kv-value ai-cfg-row">
           <span className="tag">{on ? '已开启' : '未开启'}</span>
           {on ? (

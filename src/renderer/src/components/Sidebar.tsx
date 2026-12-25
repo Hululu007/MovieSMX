@@ -113,7 +113,7 @@ export function Sidebar(): JSX.Element {
             onClick={() => void exitLibraryMode()}
           >
             <Icon name="layers" size={17} />
-            <span className="nav-label">退出片库模式</span>
+            <span className="nav-label">退出空壳模式</span>
           </button>
         ) : null}
         <button
