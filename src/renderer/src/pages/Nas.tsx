@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Artplayer from 'artplayer'
 import type { NasEntry, NasKind, NasSource, NasSourceInput } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { LibraryModeDialogs, useLibraryModeControl } from '@/components/LibraryModeControl'
 
 const KINDS: { v: NasKind; label: string }[] = [
   { v: 'openlist', label: 'OpenList / AList（登录网盘）' },
@@ -68,6 +69,7 @@ const EMPTY_FORM: FormState = {
 }
 
 export function Nas(): JSX.Element {
+  const libraryMode = useLibraryModeControl()
   const [sources, setSources] = useState<NasSource[]>([])
   const [current, setCurrent] = useState<string>('')
   const [stack, setStack] = useState<{ id: string; title: string }[]>([])
@@ -378,6 +380,22 @@ export function Nas(): JSX.Element {
           <p className="page-sub">接入 SMB / WebDAV / Emby / Jellyfin / Plex；也可以用 OpenList 登录阿里云盘、百度网盘、115、夸克等网盘后直接播</p>
         </div>
         <div className="head-actions">
+          <button
+            type="button"
+            className={`btn${libraryMode.on ? ' nas-mode-on' : ''}`}
+            title={
+              libraryMode.on
+                ? '退出空壳模式，恢复在线找片'
+                : '开启空壳模式：首页只显示本地视频和 NAS 片库'
+            }
+            onClick={() => {
+              if (libraryMode.on) void libraryMode.exitLibraryMode()
+              else libraryMode.setStage(1)
+            }}
+          >
+            <Icon name={libraryMode.on ? 'home' : 'layers'} size={14} />{' '}
+            {libraryMode.on ? '退出空壳模式' : '空壳模式'}
+          </button>
           <button type="button" className="btn btn-primary" onClick={startAdd}>
             <Icon name="plus" size={14} /> 添加连接
           </button>
@@ -748,6 +766,14 @@ export function Nas(): JSX.Element {
       </div>
 
       {playing ? <NasPlayer url={playing.url} name={playing.name} onClose={() => setPlaying(null)} /> : null}
+      <LibraryModeDialogs
+        stage={libraryMode.stage}
+        busy={libraryMode.busy}
+        onCancel={() => libraryMode.setStage(0)}
+        onBack={() => libraryMode.setStage(1)}
+        onNext={() => libraryMode.setStage(2)}
+        onConfirm={() => void libraryMode.enterLibraryMode()}
+      />
     </div>
   )
 }

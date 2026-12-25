@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
 import { AiPanel } from '@/components/AiPanel'
+import { LibraryModeDialogs, useLibraryModeControl } from '@/components/LibraryModeControl'
 import { healthLabel } from '@shared/health'
 import type {
   BangumiSyncPriority,
@@ -27,7 +28,6 @@ import {
   syncSub,
   toggleSub,
   toggleSubHidden,
-  toast,
   updateSettings,
   useStore
 } from '@/store'
@@ -542,12 +542,11 @@ function MaintenancePanel(): JSX.Element {
   )
 }
 
-type SettingsGroupId = 'mode' | 'source' | 'play' | 'sync' | 'extend' | 'data'
+type SettingsGroupId = 'source' | 'play' | 'sync' | 'extend' | 'data'
 
 const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; sub: string; icon: string }[] = [
-  { id: 'mode', label: '模式', sub: '在线找片 · 空壳模式', icon: 'home' },
   { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 评分 · 健康', icon: 'layers' },
-  { id: 'play', label: '播放与界面', sub: '播放 · 首页 · 托盘', icon: 'play' },
+  { id: 'play', label: '播放与界面', sub: '播放 · 空壳 · 首页 · 托盘', icon: 'play' },
   { id: 'sync', label: '同步与追剧', sub: '追剧 · Bangumi · 云同步', icon: 'repeat' },
   { id: 'extend', label: '扩展功能', sub: 'AI · 隐私 · 互传', icon: 'sparkle' },
   { id: 'data', label: '数据与关于', sub: '缓存 · 备份 · 版本', icon: 'settings' }
@@ -560,13 +559,6 @@ const SETTINGS_SECTIONS: {
   desc: string
   keywords: string
 }[] = [
-  {
-    id: 'library-mode',
-    group: 'mode',
-    title: '空壳模式',
-    desc: '隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库',
-    keywords: '空壳 空壳模式 自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
-  },
   {
     id: 'add-sub',
     group: 'source',
@@ -594,6 +586,13 @@ const SETTINGS_SECTIONS: {
     title: '弹幕源',
     desc: '最多 8 个地址，按优先顺序自动切换，可仅使用弹弹play',
     keywords: '弹幕 弹幕源 地址 切换 弹幕库 弹弹play dandan'
+  },
+  {
+    id: 'library-mode',
+    group: 'play',
+    title: '空壳模式',
+    desc: '隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库',
+    keywords: '空壳 空壳模式 自有片库 模式 空白 纯片库 本地视频 nas webdav emby jellyfin plex 在线找片 退出'
   },
   {
     id: 'home',
@@ -703,30 +702,7 @@ const SETTINGS_SECTIONS: {
 ]
 
 function LibraryModePanel(): JSX.Element {
-  const settings = useStore((s) => s.settings)
-  const navigate = useNavigate()
-  const [stage, setStage] = useState<0 | 1 | 2>(0)
-  const [busy, setBusy] = useState(false)
-  const on = settings.libraryMode === true
-
-  async function enterLibraryMode(): Promise<void> {
-    if (busy) return
-    setBusy(true)
-    try {
-      await updateSettings({ libraryMode: true })
-      setStage(0)
-      toast('已开启空壳模式')
-      navigate('/')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function exitLibraryMode(): Promise<void> {
-    await updateSettings({ libraryMode: false })
-    toast('已退出空壳模式，恢复在线找片')
-    navigate('/')
-  }
+  const { on, stage, setStage, busy, enterLibraryMode, exitLibraryMode } = useLibraryModeControl()
 
   return (
     <div className="panel">
@@ -755,68 +731,14 @@ function LibraryModePanel(): JSX.Element {
         </div>
       </div>
 
-      {stage
-        ? createPortal(
-            <div
-              className="confirm-mask"
-              role="dialog"
-              aria-modal="true"
-              aria-label={stage === 1 ? '开启空壳模式' : '确认开启空壳模式'}
-              onClick={() => {
-                if (!busy) setStage(0)
-              }}
-            >
-              <div className="confirm-box libmode-confirm-box" onClick={(e) => e.stopPropagation()}>
-                <div className="confirm-icon">
-                  <Icon name={stage === 1 ? 'layers' : 'alert'} size={18} />
-                </div>
-                <div className="confirm-copy">
-                  <h3 className="confirm-title">{stage === 1 ? '开启空壳模式？' : '再确认一次'}</h3>
-                  {stage === 1 ? (
-                    <>
-                      <p className="confirm-sub">开启后，首页和侧栏会切换为空壳模式界面：</p>
-                      <ul className="libmode-list">
-                        <li>首页换成「我的片库」，只显示本地视频和 NAS 片库</li>
-                        <li>侧栏隐藏在线找片、电视直播、豆瓣、Bangumi 等入口</li>
-                        <li>不会删除订阅、收藏、观看历史和其他设置，随时可以退出</li>
-                      </ul>
-                    </>
-                  ) : (
-                    <p className="confirm-sub">
-                      确认后界面会立即切换到「我的片库」。之后可以在「设置 → 模式」点「退出空壳模式」，恢复原来的在线首页。
-                    </p>
-                  )}
-                </div>
-                <div className="confirm-actions">
-                  {stage === 2 ? (
-                    <button type="button" className="btn" disabled={busy} onClick={() => setStage(1)}>
-                      返回
-                    </button>
-                  ) : (
-                    <button type="button" className="btn" disabled={busy} onClick={() => setStage(0)}>
-                      取消
-                    </button>
-                  )}
-                  {stage === 1 ? (
-                    <button type="button" className="btn btn-primary" onClick={() => setStage(2)}>
-                      下一步
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={() => void enterLibraryMode()}
-                    >
-                      {busy ? '正在开启…' : '确认开启'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>,
-            document.body
-          )
-        : null}
+      <LibraryModeDialogs
+        stage={stage}
+        busy={busy}
+        onCancel={() => setStage(0)}
+        onBack={() => setStage(1)}
+        onNext={() => setStage(2)}
+        onConfirm={() => void enterLibraryMode()}
+      />
     </div>
   )
 }
@@ -832,6 +754,7 @@ export function Settings(): JSX.Element {
   const [settingsGroup, setSettingsGroup] = useState<SettingsGroupId>(() => {
     try {
       const saved = localStorage.getItem('moviesmx.settingsGroup')
+      if (saved === 'mode') return 'play'
       return SETTINGS_GROUPS.some((g) => g.id === saved) ? (saved as SettingsGroupId) : 'source'
     } catch {
       return 'source'
@@ -1079,14 +1002,6 @@ export function Settings(): JSX.Element {
               <p>没有找到相关设置，换个关键词试试。</p>
             </div>
           ) : null}
-
-          <section className={secClass('library-mode')}>
-            <div className="section-head">
-              <h3 className="section-title">空壳模式</h3>
-              <span className="section-more muted">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
-            </div>
-            <LibraryModePanel />
-          </section>
 
           <section className={secClass('add-sub')}>
             <div className="section-head">
@@ -1368,6 +1283,14 @@ export function Settings(): JSX.Element {
           <span className="section-more muted">最多 8 个地址，按优先顺序自动切换</span>
         </div>
         <DanmakuPanel />
+      </section>
+
+      <section className={secClass('library-mode')}>
+        <div className="section-head">
+          <h3 className="section-title">空壳模式</h3>
+          <span className="section-more muted">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
+        </div>
+        <LibraryModePanel />
       </section>
 
       <section className={secClass('home')}>

@@ -16326,6 +16326,12 @@ select:focus {
 }
 
 /* ---- 空壳模式 ---- */
+.nas-mode-on {
+  color: var(--accent, #3ea6ff);
+  border-color: color-mix(in srgb, var(--accent, #3ea6ff) 38%, transparent);
+  background: color-mix(in srgb, var(--accent, #3ea6ff) 10%, transparent);
+}
+
 .sidebar-mode-exit {
   margin-bottom: 2px;
   color: var(--accent, #3ea6ff);
