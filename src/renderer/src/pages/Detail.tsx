@@ -385,8 +385,8 @@ export function Detail(): JSX.Element {
   const detail: VodDetail | null = payload?.detail ?? (prefill ? { ...prefill, lines: [] } : null)
   const lines = detail?.lines ?? []
 
-  /** 线路探测任务：下拉里的全部线路 + 本站线路，去重后排队检测（限并发 3） */
-  const probeItems = useMemo(() => {
+  /** 全部线路（本站 + 其它站的聚合线路）探测任务 */
+  const lineProbeItems = useMemo(() => {
     const list: { key: string; siteId: string; vodId: string; lineIndex: number }[] = []
     const seen = new Set<string>()
     const add = (s: string, v: string, l: number): void => {
@@ -399,6 +399,19 @@ export function Detail(): JSX.Element {
     lines.forEach((_, i) => add(siteId, vodId, i))
     return list
   }, [allLines, lines, siteId, vodId])
+
+  /** 探测队列：全部线路 + 其它片源前 12 个（其余不硬测，保持原序） */
+  const probeItems = useMemo(() => {
+    const list = [...lineProbeItems]
+    const seen = new Set(list.map((x) => x.key))
+    for (const o of others.slice(0, 12)) {
+      const key = `${o.siteId}|${o.vodId}|0`
+      if (seen.has(key)) continue
+      seen.add(key)
+      list.push({ key, siteId: o.siteId, vodId: o.vodId, lineIndex: 0 })
+    }
+    return list
+  }, [lineProbeItems, others])
 
   useEffect(() => {
     if (!probeItems.length) return
@@ -438,6 +451,51 @@ export function Detail(): JSX.Element {
       for (const x of todo) if (!done.has(x.key)) startedProbes.current.delete(x.key)
     }
   }, [probeItems, probeTick])
+
+  /** 可播的排前面：可播 0 < 检测中/未测 1 < 不可播 2 */
+  const probeRankOf = (s: string, v: string, l: number): number => {
+    const st = probes[`${s}|${v}|${l}`]?.status
+    return st === 'ok' ? 0 : st === 'bad' ? 2 : 1
+  }
+
+  /** 「全部线路」下拉分组：组内可播在前，组间当前站优先、有可播的在前、全挂的沉底 */
+  const lineGroups = useMemo(() => {
+    const groups: { key: string; list: AllLineItem[]; current: boolean; hasOk: boolean; allBad: boolean; order: number }[] = []
+    const map = new Map<string, AllLineItem[]>()
+    for (const it of allLines) {
+      const k = `${it.siteId}|${it.vodId}`
+      const arr = map.get(k) ?? []
+      arr.push(it)
+      map.set(k, arr)
+    }
+    let order = 0
+    map.forEach((raw, key) => {
+      const rank = (it: AllLineItem): number => probeRankOf(it.siteId, it.vodId, it.lineIndex)
+      const list = raw.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map((x) => x.it)
+      groups.push({
+        key,
+        list,
+        current: raw.some((it) => it.current),
+        hasOk: raw.some((it) => probes[`${it.siteId}|${it.vodId}|${it.lineIndex}`]?.status === 'ok'),
+        allBad: raw.length > 0 && raw.every((it) => probes[`${it.siteId}|${it.vodId}|${it.lineIndex}`]?.status === 'bad'),
+        order: order++
+      })
+    })
+    groups.sort((a, b) => {
+      if (a.current !== b.current) return a.current ? -1 : 1
+      if (a.allBad !== b.allBad) return a.allBad ? 1 : -1
+      if (a.hasOk !== b.hasOk) return a.hasOk ? -1 : 1
+      return a.order - b.order
+    })
+    return groups
+  }, [allLines, probes])
+
+  /** 「其它片源」卡片：可播的排前面 */
+  const sortedOthers = useMemo(() => {
+    const list = others.map((o, i) => ({ o, i, rank: probeRankOf(o.siteId, o.vodId, 0) }))
+    return list.sort((a, b) => a.rank - b.rank || a.i - b.i).map((x) => x.o)
+  }, [others, probes])
+
   const follow = follows.find((f) => f.siteId === siteId && f.vodId === vodId)
   const maxEpisodes = lines.reduce((max, l) => Math.max(max, l.episodes.length), 0)
   const followable =
@@ -972,24 +1030,16 @@ export function Detail(): JSX.Element {
               }}
             >
               {linesLoading && allLines.length <= 1 ? <option value="">正在汇总各站线路…</option> : null}
-              {Array.from(
-                allLines.reduce((m, it) => {
-                  const k = `${it.siteId}|${it.vodId}`
-                  const arr = m.get(k) ?? []
-                  arr.push(it)
-                  m.set(k, arr)
-                  return m
-                }, new Map<string, AllLineItem[]>())
-              ).map(([k, list]) => (
+              {lineGroups.map((g) => (
                 <optgroup
-                  key={k}
-                  label={`${list[0]?.siteName ?? ''}${list[0]?.current ? '（当前）' : ''}`}
+                  key={g.key}
+                  label={`${g.list[0]?.siteName ?? ''}${g.list[0]?.current ? '（当前）' : ''}`}
                 >
-                  {list.map((it) => {
+                  {g.list.map((it) => {
                     const p = probes[`${it.siteId}|${it.vodId}|${it.lineIndex}`]
                     const mark = p?.status === 'ok' ? '✓ ' : p?.status === 'bad' ? '✕ ' : p?.status === 'probing' ? '… ' : ''
                     return (
-                      <option key={`${k}|${it.lineIndex}`} value={`${it.siteId}|${it.vodId}|${it.lineIndex}`}>
+                      <option key={`${g.key}|${it.lineIndex}`} value={`${it.siteId}|${it.vodId}|${it.lineIndex}`}>
                         {mark}
                         {it.siteName} · {it.lineName}
                         {it.episodes ? `（${it.episodes} 集）` : ''}
@@ -1005,14 +1055,18 @@ export function Detail(): JSX.Element {
               {linesLoading
                 ? '还在汇总别的站…'
                 : `${allLines.length} 条线路 · ${new Set(allLines.map((x) => `${x.siteId}|${x.vodId}`)).size} 个来源`}
-              {probeItems.length ? (
+              {lineProbeItems.length ? (
                 <>
                   {' · '}
                   {(() => {
-                    const done = probeItems.filter((x) => probes[x.key]?.status === 'ok' || probes[x.key]?.status === 'bad').length
-                    const ok = probeItems.filter((x) => probes[x.key]?.status === 'ok').length
-                    if (done < probeItems.length) return `线路检测中 ${done}/${probeItems.length}`
-                    return ok === probeItems.length ? `全部 ${probeItems.length} 条可播` : `${ok} 条可播 / ${probeItems.length} 条`
+                    const done = lineProbeItems.filter(
+                      (x) => probes[x.key]?.status === 'ok' || probes[x.key]?.status === 'bad'
+                    ).length
+                    const ok = lineProbeItems.filter((x) => probes[x.key]?.status === 'ok').length
+                    if (done < lineProbeItems.length) return `线路检测中 ${done}/${lineProbeItems.length}`
+                    return ok === lineProbeItems.length
+                      ? `全部 ${lineProbeItems.length} 条可播`
+                      : `${ok} 条可播 / ${lineProbeItems.length} 条`
                   })()}
                 </>
               ) : null}
@@ -1116,23 +1170,39 @@ export function Detail(): JSX.Element {
               <span className="source-name">{detail.siteName}</span>
               <span className="source-sub">当前</span>
             </div>
-            {others.map((other) => (
-              <button
-                type="button"
-                className="source-chip"
-                key={`${other.siteId}-${other.vodId}`}
-                onClick={() => {
-                  const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
-                  navigate(
-                    `/play/${encodeURIComponent(other.siteId)}/${encodeURIComponent(other.vodId)}/0/0${q}`,
-                    { state: { fromDetail: true } }
-                  )
-                }}
-              >
-                <span className="source-name">{other.siteName}</span>
-                <span className="source-sub">{other.remarks || '换这个源'}</span>
-              </button>
-            ))}
+            {sortedOthers.map((other) => {
+              const p = probes[`${other.siteId}|${other.vodId}|0`]
+              const st = p?.status ?? 'idle'
+              const tip =
+                st === 'ok'
+                  ? '可播'
+                  : st === 'bad'
+                    ? `不可播${p?.reason ? `：${p.reason}` : ''}`
+                    : st === 'probing'
+                      ? '检测中…'
+                      : '未检测'
+              return (
+                <button
+                  type="button"
+                  className={`source-chip is-${st}`}
+                  key={`${other.siteId}-${other.vodId}`}
+                  title={tip}
+                  onClick={() => {
+                    const q = detail?.name ? `?n=${encodeURIComponent(detail.name)}` : ''
+                    navigate(
+                      `/play/${encodeURIComponent(other.siteId)}/${encodeURIComponent(other.vodId)}/0/0${q}`,
+                      { state: { fromDetail: true } }
+                    )
+                  }}
+                >
+                  <span className="source-name">
+                    <span className={`line-dot ${st}`} />
+                    {other.siteName}
+                  </span>
+                  <span className="source-sub">{st === 'bad' ? '不可播' : other.remarks || '换这个源'}</span>
+                </button>
+              )
+            })}
           </div>
         </section>
       ) : null}

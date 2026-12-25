@@ -4290,6 +4290,21 @@ body.mx-menu .pb-btn[data-tip]::after {
   flex: none;
 }
 
+/* 起播浮层与其它片源卡片上的可播性标识 */
+.source-chip .line-dot,
+.sl-item .line-dot {
+  vertical-align: 1px;
+}
+
+.source-chip.is-bad,
+.sl-item.is-bad {
+  opacity: 0.62;
+}
+
+.sl-item.is-ok {
+  border-color: rgba(52, 199, 89, 0.32);
+}
+
 .line-dot.ok {
   background: #34c759;
   box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.18);

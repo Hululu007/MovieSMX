@@ -284,6 +284,12 @@ export function Player(): JSX.Element {
   const [shiftMenu, setShiftMenu] = useState<{ x: number; y: number } | null>(null)
   /** 站点健康度账本：换源时按它排序，界面上打「成功率 / 首帧」 */
   const [health, setHealth] = useState<SiteHealthMap>({})
+  /** 起播浮层备选源的实时可播性探测结果：可播的排前面 */
+  const [quickProbes, setQuickProbes] = useState<
+    Record<string, { status: 'probing' | 'ok' | 'bad'; reason?: string }>
+  >({})
+  const quickProbeTried = useRef<Set<string>>(new Set())
+  const quickProbeNav = useRef('')
 
   /** 起播看门狗：12 秒没画面就换源 */
   const watchdogRef = useRef(0)
@@ -1183,10 +1189,26 @@ export function Player(): JSX.Element {
 
   /*
    * 起播浮层上的备选源：同站别的线路 + 别的站点。
-   * 用户不用退出去重新搜片，在这儿点一下就地换。
+   * 先列出来（先探测前几个的来源），探测结果回来后可播的排前面。
    */
-  const quickSources = ((): { key: string; name: string; sub: string; go: () => void }[] => {
-    const arr: { key: string; name: string; sub: string; go: () => void }[] = []
+  const quickCandidates = ((): {
+    key: string
+    name: string
+    sub: string
+    go: () => void
+    probeSiteId: string
+    probeVodId: string
+    probeLine: number
+  }[] => {
+    const arr: {
+      key: string
+      name: string
+      sub: string
+      go: () => void
+      probeSiteId: string
+      probeVodId: string
+      probeLine: number
+    }[] = []
     lines.forEach((l, i) => {
       if (i === lineIndex || !l.episodes.length) return
       const ei = Math.min(epIndex, Math.max(0, l.episodes.length - 1))
@@ -1194,7 +1216,10 @@ export function Player(): JSX.Element {
         key: `l${i}`,
         name: lineLabel(l.name, i),
         sub: `同一站点 · 第 ${ei + 1} 集`,
-        go: () => goTo(i, ei)
+        go: () => goTo(i, ei),
+        probeSiteId: siteId,
+        probeVodId: vodId,
+        probeLine: i
       })
     })
     const nm = detail?.name || nameFromUrl
@@ -1209,11 +1234,17 @@ export function Player(): JSX.Element {
               nm ? `?n=${encodeURIComponent(nm)}` : ''
             }`,
             { replace: true, state: navState }
-          )
+          ),
+        probeSiteId: o.siteId,
+        probeVodId: o.vodId,
+        probeLine: 0
       })
     })
-    return arr.slice(0, 5)
+    return arr.slice(0, 8)
   })()
+  const quickCandKey = quickCandidates
+    .map((c) => `${c.key}@${c.probeSiteId}|${c.probeVodId}|${c.probeLine}`)
+    .join(',')
 
 
   /* 接着上次的进度播：历史是异步来的，等它到了再 seek */
@@ -1797,6 +1828,62 @@ export function Player(): JSX.Element {
    * 只在中间摆一张小卡片；不再整页丢一句「正在准备播放…」。
    */
   const preparing = !started && !error && (!payload || Boolean(episode))
+
+  /* 起播浮层备选源实时探测：可播的排前面，不可播的沉底 */
+  useEffect(() => {
+    if (!preparing || !quickCandidates.length) return
+    const navKey = `${siteId}|${vodId}|${lineIndex}|${epIndex}`
+    if (quickProbeNav.current !== navKey) {
+      quickProbeNav.current = navKey
+      quickProbeTried.current = new Set()
+      setQuickProbes({})
+    }
+    const todo = quickCandidates.filter((c) => !quickProbeTried.current.has(c.key))
+    if (!todo.length) return
+    let alive = true
+    const done = new Set<string>()
+    todo.forEach((c) => quickProbeTried.current.add(c.key))
+    setQuickProbes((prev) => {
+      const next = { ...prev }
+      for (const c of todo) if (!next[c.key]) next[c.key] = { status: 'probing' }
+      return next
+    })
+    const queue = [...todo]
+    const worker = async (): Promise<void> => {
+      while (alive) {
+        const item = queue.shift()
+        if (!item) return
+        let res: { ok: boolean; reason?: string }
+        try {
+          res = await window.api.probeLine(item.probeSiteId, item.probeVodId, item.probeLine)
+        } catch (e) {
+          res = { ok: false, reason: String((e as Error)?.message || '检测失败') }
+        }
+        if (!alive) return
+        done.add(item.key)
+        setQuickProbes((prev) => ({
+          ...prev,
+          [item.key]: { status: res.ok ? 'ok' : 'bad', reason: res.reason }
+        }))
+      }
+    }
+    for (let i = 0; i < 3; i++) void worker()
+    return () => {
+      alive = false
+      for (const c of todo) if (!done.has(c.key)) quickProbeTried.current.delete(c.key)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preparing, quickCandKey, siteId, vodId, lineIndex, epIndex])
+
+  const quickSources = [...quickCandidates]
+    .map((c, i) => {
+      const st = quickProbes[c.key]?.status
+      const rank = st === 'ok' ? 0 : st === 'bad' ? 2 : 1
+      return { c, i, rank }
+    })
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .slice(0, 5)
+    .map((x) => x.c)
   const loadTitle = swapNote || (payload ? '正在加载此片源…' : '正在准备播放…')
   const loadSub = [
     detail?.siteName,
@@ -1910,12 +1997,28 @@ export function Player(): JSX.Element {
               <>
                 <div className="sl-label">不想等就换一个：</div>
                 <div className="sl-list">
-                  {quickSources.map((q) => (
-                    <button type="button" key={q.key} className="sl-item" onClick={q.go} title={q.sub}>
-                      <span className="sl-item-name">{q.name}</span>
-                      <span className="sl-item-sub">{q.sub}</span>
-                    </button>
-                  ))}
+                  {quickSources.map((q, qi) => {
+                    const p = quickProbes[q.key]
+                    const st = p?.status ?? 'probing'
+                    const statusText =
+                      st === 'ok' ? '可播' : st === 'bad' ? `不可播${p?.reason ? `：${p.reason}` : ''}` : '检测中…'
+                    const sub = st === 'ok' ? `可播 · ${q.sub}` : st === 'bad' ? '不可播' : q.sub
+                    return (
+                      <button
+                        type="button"
+                        key={`${qi}-${q.key}-${q.probeSiteId}-${q.probeVodId}-${q.probeLine}`}
+                        className={`sl-item is-${st}`}
+                        onClick={q.go}
+                        title={statusText}
+                      >
+                        <span className="sl-item-name">
+                          <span className={`line-dot ${st}`} />
+                          {q.name}
+                        </span>
+                        <span className="sl-item-sub">{sub}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               </>
             ) : null}
