@@ -612,8 +612,12 @@ export function Player(): JSX.Element {
       setIsFullscreen(false)
       return
     }
-    const sync = (): void => {
-      setIsFullscreen(Boolean((art as unknown as { fullscreen?: boolean }).fullscreen))
+    const sync = (state?: boolean): void => {
+      setIsFullscreen(
+        typeof state === 'boolean'
+          ? state
+          : Boolean((art as unknown as { fullscreen?: boolean }).fullscreen)
+      )
     }
     sync()
     art.on('fullscreen', sync)
