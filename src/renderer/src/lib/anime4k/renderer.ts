@@ -3,7 +3,7 @@ import type { UpscaleTier } from '@shared/types'
 import {
   CLAMP_FINAL,
   CLAMP_STATS,
-  RESTORE_M,
+  RESTORE_S,
   RESTORE_VL,
   UPSCALE_M,
   UPSCALE_S,
@@ -386,9 +386,9 @@ export class Anime4kEngine {
       const restores: CompiledBlock[] = []
       let upscale: CompiledBlock | null = null
       if (tier === 'performance') {
-        // 单个 Restore_CNN_M 修复边缘后直接接轻量 2× 超分；不再叠加 Restore_CNN_S，
-        // 避免连续两次锐化把字幕和线条边缘压出白边、锯齿
-        restores.push(await this.compileBlock(gl, RESTORE_M, true, shouldStop))
+        // 性能档走轻量 Restore_CNN_S + Upscale_CNN_x2_S，避免 M 模型在草地/渐变等
+        // 大平面上产生的斑驳纹理；单个 Restore 也不会叠加过度锐化
+        restores.push(await this.compileBlock(gl, RESTORE_S, true, shouldStop))
         upscale = await this.compileBlock(gl, UPSCALE_S, false, shouldStop)
       } else if (tier === 'balanced') {
         restores.push(await this.compileBlock(gl, RESTORE_VL, true, shouldStop))
