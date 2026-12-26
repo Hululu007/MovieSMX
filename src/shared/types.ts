@@ -1336,6 +1336,7 @@ export const IPC = {
   detail: 'detail:get',
   play: 'play:payload',
   others: 'play:others',
+  othersChunk: 'play:others-chunk',
   danmaku: 'danmaku:get',
   danmakuSearch: 'danmaku:search',
   danmakuPick: 'danmaku:pick',

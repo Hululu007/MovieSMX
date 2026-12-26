@@ -348,8 +348,10 @@ export function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC.suggest, (_e, wd: string) => svc.suggest(String(wd ?? '')))
   ipcMain.handle(IPC.detail, (_e, siteId: string, vodId: string) => svc.detail(siteId, vodId))
   ipcMain.handle(IPC.play, (_e, siteId: string, vodId: string) => svc.playPayload(siteId, vodId))
-  ipcMain.handle(IPC.others, (_e, siteId: string, vodId: string, name: string) =>
-    svc.otherSources(siteId, vodId, name)
+  ipcMain.handle(IPC.others, (_e, siteId: string, vodId: string, name: string, streamId?: string) =>
+    svc.otherSources(siteId, vodId, name, (list) => {
+      if (streamId && !win.isDestroyed()) win.webContents.send(IPC.othersChunk, streamId, list)
+    })
   )
   // 7 线路聚合：本站 + 别的站的全部线路，详情页下拉用
   ipcMain.handle(IPC.allLines, (_e, siteId: string, vodId: string, name: string) =>

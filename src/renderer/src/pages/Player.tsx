@@ -290,6 +290,20 @@ export function Player(): JSX.Element {
   >({})
   const quickProbeTried = useRef<Set<string>>(new Set())
   const quickProbeNav = useRef('')
+  const othersStreamRef = useRef('')
+
+  /* 同名备选源分批到达：不等全部站点搜完，先到先铺进换源列表 */
+  useEffect(() => {
+    const off = window.api.onOthersChunk((streamId, list) => {
+      if (streamId && streamId === othersStreamRef.current && Array.isArray(list)) {
+        setOthers(list)
+      }
+    })
+    return () => {
+      off()
+      othersStreamRef.current = ''
+    }
+  }, [])
 
   /** 起播看门狗：12 秒没画面就换源 */
   const watchdogRef = useRef(0)
@@ -840,9 +854,13 @@ export function Player(): JSX.Element {
           })
         }
         if (p.detail?.name) {
-          void window.api.others(siteId, vodId, p.detail.name).then((list) => {
-            if (alive) setOthers(list)
-          })
+          const streamId = `others-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+          othersStreamRef.current = streamId
+          void window.api
+            .others(siteId, vodId, p.detail.name, streamId)
+            .then((list) => {
+              if (alive && othersStreamRef.current === streamId) setOthers(list)
+            })
         }
       })
       .catch((e: Error) => {

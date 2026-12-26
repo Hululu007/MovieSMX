@@ -89,8 +89,13 @@ const api = {
   },
   detail: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.detail, siteId, vodId),
   play: (siteId: string, vodId: string) => ipcRenderer.invoke(IPC.play, siteId, vodId),
-  others: (siteId: string, vodId: string, name: string) =>
-    ipcRenderer.invoke(IPC.others, siteId, vodId, name),
+  others: (siteId: string, vodId: string, name: string, streamId?: string) =>
+    ipcRenderer.invoke(IPC.others, siteId, vodId, name, streamId),
+  onOthersChunk: (fn: (streamId: string, list: unknown[]) => void) => {
+    const handler = (_e: unknown, streamId: string, list: unknown[]): void => fn(streamId, list)
+    ipcRenderer.on(IPC.othersChunk, handler)
+    return () => ipcRenderer.off(IPC.othersChunk, handler)
+  },
   allLines: (siteId: string, vodId: string, name: string) =>
     ipcRenderer.invoke(IPC.allLines, siteId, vodId, name),
   probeLine: (siteId: string, vodId: string, lineIndex: number) =>

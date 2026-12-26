@@ -195,7 +195,8 @@ declare global {
       onSearchChunk: (fn: (streamId: string, bundles: VodBundle[]) => void) => () => void
       detail: (siteId: string, vodId: string) => Promise<VodDetail | null>
       play: (siteId: string, vodId: string) => Promise<PlayPayload>
-      others: (siteId: string, vodId: string, name: string) => Promise<Vod[]>
+      others: (siteId: string, vodId: string, name: string, streamId?: string) => Promise<Vod[]>
+      onOthersChunk: (fn: (streamId: string, list: Vod[]) => void) => () => void
       allLines: (siteId: string, vodId: string, name: string) => Promise<import('@shared/types').AllLineItem[]>
       probeLine: (siteId: string, vodId: string, lineIndex: number) => Promise<{ ok: boolean; reason?: string }>
       danmaku: (

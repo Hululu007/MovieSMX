@@ -756,6 +756,9 @@ function hiddenOnlySiteIds(): Set<string> {
 
 const cache = new Map<string, { at: number; data: unknown }>()
 const inflight = new Map<string, Promise<unknown>>()
+/** 同名片搜索的分批结果订阅：每有一个站点返回就推给等待中的播放浮层 */
+const searchSubs = new Map<string, Set<(bundles: VodBundle[]) => void>>()
+const searchLatest = new Map<string, VodBundle[]>()
 
 function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key)
@@ -2941,22 +2944,45 @@ function bundleOf(all: Vod[]): VodBundle[] {
 export async function search(wd: string, onChunk?: (bundles: VodBundle[]) => void): Promise<VodBundle[]> {
   const keyword = wd.trim()
   if (!keyword) return []
+  const subKey = nameKey(keyword)
+  const emit = (bundles: VodBundle[]): void => {
+    searchLatest.set(subKey, bundles)
+    try {
+      onChunk?.(bundles)
+    } catch {
+      /* 回调异常不影响搜索 */
+    }
+    const subs = searchSubs.get(subKey)
+    if (subs) {
+      for (const fn of subs) {
+        try {
+          fn(bundles)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
   const sites = activeSites()
   const all: Vod[] = []
-  await Promise.all(
-    sites.map(async (site) => {
-      try {
-        const list = await searchSiteAny(site, keyword)
-        if (list.length) {
-          all.push(...list)
-          onChunk?.(bundleOf(all))
+  try {
+    await Promise.all(
+      sites.map(async (site) => {
+        try {
+          const list = await searchSiteAny(site, keyword)
+          if (list.length) {
+            all.push(...list)
+            emit(bundleOf(all))
+          }
+        } catch {
+          /* 单个站点挂了不影响其他 */
         }
-      } catch {
-        /* 单个站点挂了不影响其他 */
-      }
-    })
-  )
-  return bundleOf(all)
+      })
+    )
+    return bundleOf(all)
+  } finally {
+    searchLatest.delete(subKey)
+  }
 }
 
 /* ------------------------------------------------------------ 搜索联想 */
@@ -3071,16 +3097,55 @@ export async function playPayload(siteId: string, vodId: string): Promise<PlayPa
   return { detail: vod, others: [], siteApi: site.api }
 }
 
-/** 同名影片在别的站点上的版本（播放中换片源用，慢一点没关系，单独请求） */
-export async function otherSources(siteId: string, vodId: string, name: string): Promise<Vod[]> {
+/**
+ * 同名影片在别的站点上的版本（播放中换片源用）。
+ * 传入 onChunk 时不等所有站点到齐：每有一个站点返回就先推一批，浮层不用干等最慢的站。
+ */
+export async function otherSources(
+  siteId: string,
+  vodId: string,
+  name: string,
+  onChunk?: (list: Vod[]) => void
+): Promise<Vod[]> {
   const clean = name.trim()
   if (!clean) return []
-  try {
-    const bundles = await cached(`search:${nameKey(clean)}`, 5 * 60_000, () => search(clean))
-    const bundle = bundles.find((b) => nameKey(b.name) === nameKey(clean))
+  const key = nameKey(clean)
+  const pick = (bundles: VodBundle[]): Vod[] => {
+    const bundle = bundles.find((b) => nameKey(b.name) === key)
     return (bundle?.items ?? []).filter((v) => !(v.siteId === siteId && v.vodId === vodId))
+  }
+  let sub: ((bundles: VodBundle[]) => void) | null = null
+  if (onChunk) {
+    const push = (bundles: VodBundle[]): void => {
+      try {
+        onChunk(pick(bundles))
+      } catch {
+        /* ignore */
+      }
+    }
+    sub = push
+    let set = searchSubs.get(key)
+    if (!set) {
+      set = new Set()
+      searchSubs.set(key, set)
+    }
+    set.add(push)
+    const latest = searchLatest.get(key)
+    if (latest) push(latest)
+  }
+  try {
+    const bundles = await cached(`search:${key}`, 5 * 60_000, () => search(clean))
+    const list = pick(bundles)
+    if (onChunk) sub?.(bundles)
+    return list
   } catch {
     return []
+  } finally {
+    if (sub) {
+      const set = searchSubs.get(key)
+      set?.delete(sub)
+      if (set && !set.size) searchSubs.delete(key)
+    }
   }
 }
 
