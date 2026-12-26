@@ -1305,7 +1305,7 @@ function nameHit(found: string, want: string): boolean {
 const RANK_CATS = new Set(['anime', 'movie', 'tv', 'doc', 'show'])
 const RANK_TTL = 30 * 60_000
 const RANK_DISK = 'rankings-cache.v10.json'
-const RANK_UA = 'MovieSMX/1.3.2 (https://github.com/sunmanxu/MovieSMX)'
+const RANK_UA = 'MovieSMX/1.3.3 (https://github.com/sunmanxu/MovieSMX)'
 const rankMem = new Map<string, { at: number; boards: RankBoard[] }>()
 const rankInflight = new Map<string, Promise<RankBoard[]>>()
 

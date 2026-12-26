@@ -16,7 +16,7 @@ import { JsonFile } from './store'
 import { getSettings, setSettings } from './service'
 
 const API = 'https://api.bgm.tv'
-const UA = 'MovieSMX/1.3.2 (https://github.com/sunmanxu/MovieSMX)'
+const UA = 'MovieSMX/1.3.3 (https://github.com/sunmanxu/MovieSMX)'
 
 const STATUS_TO_API: Record<BangumiStatus, number> = {
   want: 1,
