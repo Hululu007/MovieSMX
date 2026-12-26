@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast, useStore } from '@/store'
 import type { UpdateInfo } from '@shared/types'
@@ -595,33 +596,36 @@ export function TopBar(): JSX.Element {
           </button>
         )}
       </div>
-      {ctxPos ? (
-        <div
-          ref={ctxRef}
-          className="search-ctx"
-          role="menu"
-          aria-label="搜索框操作"
-          style={{ left: ctxPos.x, top: ctxPos.y }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-          }}
-        >
-          <button type="button" className="ctx-item search-ctx-item" role="menuitem" onClick={() => void pasteToSearch()}>
-            <Icon name="copy" size={13} /> 粘贴
-          </button>
-          <button
-            type="button"
-            className="ctx-item search-ctx-item danger"
-            role="menuitem"
-            disabled={!wd}
-            onClick={clearSearch}
-          >
-            <Icon name="trash" size={13} /> 清空
-          </button>
-        </div>
-      ) : null}
+      {ctxPos
+        ? createPortal(
+            <div
+              ref={ctxRef}
+              className="search-ctx"
+              role="menu"
+              aria-label="搜索框操作"
+              style={{ left: ctxPos.x, top: ctxPos.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+            >
+              <button type="button" className="ctx-item search-ctx-item" role="menuitem" onClick={() => void pasteToSearch()}>
+                <Icon name="copy" size={13} /> 粘贴
+              </button>
+              <button
+                type="button"
+                className="ctx-item search-ctx-item danger"
+                role="menuitem"
+                disabled={!wd}
+                onClick={clearSearch}
+              >
+                <Icon name="trash" size={13} /> 清空
+              </button>
+            </div>,
+            document.body
+          )
+        : null}
 
       <div className="topbar-spacer" />
 

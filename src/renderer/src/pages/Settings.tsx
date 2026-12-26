@@ -747,6 +747,7 @@ export function Settings(): JSX.Element {
     }
   })
   const [settingsQuery, setSettingsQuery] = useState('')
+  const settingsSearchRef = useRef<HTMLInputElement>(null)
   const normalizedQuery = settingsQuery.trim().toLowerCase()
   const matchedSections = normalizedQuery
     ? SETTINGS_SECTIONS.filter((s) =>
@@ -880,6 +881,7 @@ export function Settings(): JSX.Element {
               <Icon name="search" size={15} />
             </span>
             <input
+              ref={settingsSearchRef}
               value={settingsQuery}
               placeholder="搜索设置项"
               aria-label="搜索设置项"
@@ -899,6 +901,16 @@ export function Settings(): JSX.Element {
                 <Icon name="close" size={12} />
               </button>
             ) : null}
+            <button
+              type="button"
+              className="settings-search-btn"
+              aria-label="搜索设置项"
+              title="搜索设置项"
+              onClick={() => settingsSearchRef.current?.focus()}
+            >
+              <Icon name="search" size={12} />
+              搜索
+            </button>
           </div>
           <div className="settings-nav" aria-label="设置分类">
             {SETTINGS_GROUPS.map((g) => {
