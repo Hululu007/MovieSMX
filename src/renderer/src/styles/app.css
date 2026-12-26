@@ -13431,6 +13431,10 @@ select:focus {
   max-width: 1480px;
 }
 
+.settings-page.page-cat {
+  padding-top: 24px;
+}
+
 .settings-head {
   align-items: center;
   gap: 20px;

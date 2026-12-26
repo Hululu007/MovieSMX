@@ -748,6 +748,14 @@ export function Settings(): JSX.Element {
   })
   const [settingsQuery, setSettingsQuery] = useState('')
   const settingsSearchRef = useRef<HTMLInputElement>(null)
+
+  /* 设置页没有横向分类栏，只借用顶栏下的 24px 渐隐带来柔化右侧内容滚动到顶的分界 */
+  useEffect(() => {
+    document.documentElement.style.setProperty('--catbar-h', '24px')
+    return () => {
+      document.documentElement.style.removeProperty('--catbar-h')
+    }
+  }, [])
   const normalizedQuery = settingsQuery.trim().toLowerCase()
   const matchedSections = normalizedQuery
     ? SETTINGS_SECTIONS.filter((s) =>
@@ -873,7 +881,7 @@ export function Settings(): JSX.Element {
   }
 
   return (
-    <div className="page settings-page">
+    <div className="page page-cat settings-page">
       <div className="settings-layout">
         <aside className="settings-side">
           <div className="settings-search-box">
