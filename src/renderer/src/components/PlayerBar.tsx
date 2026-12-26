@@ -74,11 +74,11 @@ const fmtRate = (r: number): string => `${Number.isInteger(r) ? r.toFixed(1) : S
 /** 播放画面缩放/比例选项 */
 const ZOOM_OPTIONS: { id: VideoZoomMode; label: string; desc: string }[] = [
   { id: 'default', label: '默认', desc: '按片源比例完整显示' },
-  { id: '16:9', label: '16:9', desc: '强制 16:9 画面框' },
-  { id: '4:3', label: '4:3', desc: '强制 4:3 画面框' },
-  { id: 'fill', label: '填充', desc: '拉伸铺满可用区域' },
+  { id: 'fill', label: '拉伸铺满', desc: '强制铺满整个播放画面，会拉伸变形，不补黑边' },
+  { id: '16:9', label: '16:9 画框', desc: '按 16:9 比例画框显示，多余区域留黑边' },
+  { id: '4:3', label: '4:3 画框', desc: '按 4:3 比例画框显示，多余区域留黑边' },
   { id: 'original', label: '原始', desc: '按片源像素尺寸显示' },
-  { id: 'crop', label: '裁剪', desc: '等比铺满并裁掉多余边缘' }
+  { id: 'crop', label: '裁剪铺满', desc: '等比铺满并裁掉多余边缘，不拉伸变形' }
 ]
 
 /** 解码方式选项 */
