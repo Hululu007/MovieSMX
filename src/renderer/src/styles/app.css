@@ -1284,25 +1284,7 @@ a.section-more:hover {
   opacity: 0.55;
   z-index: 0;
   pointer-events: none;
-  /* 顶部从透明淡入：滚动容器会裁掉 top:-160px 的溢出部分，这里保证裁切线处是柔和的 */
-  mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    transparent 16%,
-    rgba(0, 0, 0, 0.16) 22%,
-    rgba(0, 0, 0, 0.55) 30%,
-    rgba(0, 0, 0, 0.45) 58%,
-    transparent 96%
-  );
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    transparent 16%,
-    rgba(0, 0, 0, 0.16) 22%,
-    rgba(0, 0, 0, 0.55) 30%,
-    rgba(0, 0, 0, 0.45) 58%,
-    transparent 96%
-  );
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 94%);
 }
 
 .detail-page > *:not(.detail-bg):not(.detail-bg-sharp) {
@@ -10021,28 +10003,9 @@ body.mx-idle .local-top {
   background-position: center 22%;
   opacity: 0.22;
   filter: saturate(1.08);
-  /* 顶部同样从透明淡入，避免在顶栏下沿露出一条直边 */
-  mask-image: linear-gradient(
-      180deg,
-      transparent 0%,
-      transparent 15%,
-      rgba(0, 0, 0, 0.16) 21%,
-      rgba(0, 0, 0, 0.5) 31%,
-      rgba(0, 0, 0, 0.5) 55%,
-      transparent 94%
-    ),
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.5) 48%, transparent 92%),
     linear-gradient(90deg, transparent 0%, #000 38%, #000 100%);
   mask-composite: intersect;
-  -webkit-mask-image: linear-gradient(
-      180deg,
-      transparent 0%,
-      transparent 15%,
-      rgba(0, 0, 0, 0.16) 21%,
-      rgba(0, 0, 0, 0.5) 31%,
-      rgba(0, 0, 0, 0.5) 55%,
-      transparent 94%
-    ),
-    linear-gradient(90deg, transparent 0%, #000 38%, #000 100%);
   -webkit-mask-composite: source-in;
   z-index: 0;
   pointer-events: none;
@@ -10057,11 +10020,11 @@ body.mx-idle .local-top {
   gap: 28px;
   padding: 22px;
   margin-bottom: 26px;
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  border: 1px solid var(--line);
   border-radius: 20px;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025));
   backdrop-filter: blur(20px) saturate(1.15);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .poster-detail {
@@ -10694,33 +10657,6 @@ body.mx-idle .local-top {
   background: var(--topbar-bg);
   backdrop-filter: saturate(150%) blur(16px);
   -webkit-backdrop-filter: saturate(150%) blur(16px);
-}
-
-/* 详情页：顶栏下沿去掉生硬的分隔线，向下柔和过渡到详情页氛围背景 */
-.app-main:has(.detail-page) .topbar {
-  border-bottom-color: transparent;
-}
-
-.app-main:has(.detail-page) .topbar::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 64px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-2) 86%, transparent),
-    color-mix(in srgb, var(--bg-2) 42%, transparent) 48%,
-    color-mix(in srgb, var(--bg-2) 12%, transparent) 78%,
-    transparent
-  );
-  pointer-events: none;
-  -webkit-app-region: no-drag;
-}
-
-:root[data-light='on'] .app-main:has(.detail-page) .topbar {
-  border-bottom-color: transparent !important;
 }
 
 :root[data-light='on'] .sidebar {
