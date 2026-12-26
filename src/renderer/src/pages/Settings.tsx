@@ -1944,10 +1944,21 @@ function FollowSyncPanel(): JSX.Element {
       ? stat.enabled
         ? `自动同步已开启 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
         : `自动同步已关闭 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
-      : '正在内测中 · 填好地址和同步码后，手机、平板、PC 填同一组即可共用播放历史、追剧列表和订阅源'
+      : '未启用 · 联系作者付费开通后获取同步码'
 
   return (
     <div className="panel">
+      <div className="sync-intro">
+        <div className="sync-intro-title">
+          <Icon name="info" size={14} /> 什么是 MovieSMX 同步？
+        </div>
+        <p>
+          开启后会把播放历史、继续观看、追剧列表和视频源（订阅源）同步到 MovieSMX 官方服务器，手机、平板、电脑填同一个同步码就能自动对齐进度和片源。
+        </p>
+        <p>
+          这是可选的付费内测功能：如需启用，请联系作者付费开通（一年几元）并获取同步码，拿到后粘贴到下方对应输入框即可。
+        </p>
+      </div>
       <div className="kv">
         <div className="kv-key">同步服务地址</div>
         <div className="kv-value">
@@ -1957,7 +1968,7 @@ function FollowSyncPanel(): JSX.Element {
               type={showUrl ? 'text' : 'password'}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="正在内测中"
+              placeholder="官方同步服务地址（联系作者获取）"
               spellCheck={false}
               autoComplete="off"
             />
@@ -1982,7 +1993,7 @@ function FollowSyncPanel(): JSX.Element {
               type={showCode ? 'text' : 'password'}
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="正在内测中"
+              placeholder="付费开通后向作者获取同步码"
               spellCheck={false}
               autoComplete="off"
             />
