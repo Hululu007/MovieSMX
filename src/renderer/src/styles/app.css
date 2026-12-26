@@ -2361,36 +2361,49 @@ body.mx-menu .pb-btn[data-tip]::after {
   color: var(--text-2);
 }
 
-/* 播放时右上角的实时信息浮层 */
+/* 播放时顶部单行实时信息，夹在片名与右上角个性化/窗口按钮之间 */
 .pb-stats {
   position: fixed;
-  top: 58px;
-  right: 14px;
+  top: 11px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
   z-index: 68;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  background: rgba(0, 0, 0, 0.55);
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: calc(100vw - 540px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.72);
-  font-size: 11.5px;
-  line-height: 1.45;
+  font-size: 11px;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+  overflow: hidden;
   pointer-events: none;
   user-select: none;
   text-shadow: none;
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .pb-stats-row {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
+  flex: none;
   white-space: nowrap;
+}
+
+.pb-stats-row + .pb-stats-row {
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 .pb-stats b {
