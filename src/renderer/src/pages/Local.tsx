@@ -355,21 +355,7 @@ export function Local(): JSX.Element {
       let fit: 'contain' | 'fill' | 'cover' = 'contain'
       if (zoom === 'fill') fit = 'fill'
       else if (zoom === 'crop') fit = 'cover'
-      else if (zoom === '16:9' || zoom === '4:3') {
-        const r = zoom === '16:9' ? 16 / 9 : 4 / 3
-        if (areaW > 0 && areaH > 0) {
-          if (areaW / areaH > r) {
-            h = areaH
-            w = areaH * r
-            left = (areaW - w) / 2
-          } else {
-            w = areaW
-            h = areaW / r
-            top = (areaH - h) / 2
-          }
-        }
-        fit = 'fill'
-      } else if (zoom === 'original' && vw > 0 && vh > 0) {
+      else if (zoom === 'original' && vw > 0 && vh > 0) {
         w = vw
         h = vh
         left = (areaW - w) / 2

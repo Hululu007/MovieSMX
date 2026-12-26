@@ -718,14 +718,14 @@ export interface AppSettings {
   bgKey?: 'black' | 'white'
   /** 播放页 4K 超分档位：off 关闭 / performance 性能 / balanced 平衡 / quality 质量 */
   upscale?: UpscaleTier
-  /** 播放画面缩放/比例：默认 / 16:9 / 4:3 / 填充 / 原始 / 裁剪 */
+  /** 播放画面缩放/比例：保持比例 / 拉伸铺满 / 原始尺寸 / 裁剪铺满 */
   videoZoom?: VideoZoomMode
   /** 解码方式：hard 硬件解码（默认）/ soft 软件解码（下次启动生效） */
   decodeMode?: DecodeMode
 }
 
 /** 播放画面缩放模式 */
-export type VideoZoomMode = 'default' | '16:9' | '4:3' | 'fill' | 'original' | 'crop'
+export type VideoZoomMode = 'default' | 'fill' | 'original' | 'crop'
 
 /** 视频解码方式：硬解 / 软解 */
 export type DecodeMode = 'hard' | 'soft'

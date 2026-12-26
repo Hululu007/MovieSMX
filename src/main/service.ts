@@ -148,6 +148,8 @@ export function getSettings(): AppSettings {
   const s = { ...DEFAULT_SETTINGS, ...settingsStore.get() }
   // 旧版 Anime4K 多档已下线，4K 超分只保留 FSR，老配置里开着的档位统一迁到 fsr
   if (s.upscale && s.upscale !== 'off' && s.upscale !== 'fsr') s.upscale = 'fsr'
+  // 旧版「16:9 / 4:3 画框」已合并为拉伸铺满，老配置统一迁过去
+  if ((s.videoZoom as string) === '16:9' || (s.videoZoom as string) === '4:3') s.videoZoom = 'fill'
   return s
 }
 

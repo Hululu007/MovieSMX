@@ -570,20 +570,6 @@ export function Player(): JSX.Element {
         fit = 'fill'
       } else if (zoom === 'crop') {
         fit = 'cover'
-      } else if (zoom === '16:9' || zoom === '4:3') {
-        const targetRatio = zoom === '16:9' ? 16 / 9 : 4 / 3
-        if (areaW > 0 && areaH > 0) {
-          if (areaW / areaH > targetRatio) {
-            vhBox = areaH
-            vwBox = areaH * targetRatio
-            left = (areaW - vwBox) / 2
-          } else {
-            vwBox = areaW
-            vhBox = areaW / targetRatio
-            top = topBase + (areaH - vhBox) / 2
-          }
-        }
-        fit = 'fill'
       } else if (zoom === 'original' && v.videoWidth > 0 && v.videoHeight > 0) {
         vwBox = v.videoWidth
         vhBox = v.videoHeight
