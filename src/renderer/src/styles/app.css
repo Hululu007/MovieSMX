@@ -4623,6 +4623,12 @@ body.mx-menu .pb-btn[data-tip]::after {
   background: rgba(255, 255, 255, 0.025);
 }
 
+.rel-fold-head.is-static,
+.rel-fold-head.is-static:hover {
+  cursor: default;
+  background: none;
+}
+
 .rel-fold-title {
   display: inline-flex;
   align-items: center;

@@ -781,7 +781,6 @@ export function Settings(): JSX.Element {
     phone: null
   })
   const [relBusy, setRelBusy] = useState(false)
-  const [relOpen, setRelOpen] = useState(false)
 
   const loadReleases = useCallback(async (force = false): Promise<void> => {
     setRelBusy(true)
@@ -1350,12 +1349,7 @@ export function Settings(): JSX.Element {
           </button>
         </div>
         <div className="panel rel-panel">
-          <button
-            type="button"
-            className={'rel-fold-head' + (relOpen ? ' is-open' : '')}
-            aria-expanded={relOpen}
-            onClick={() => setRelOpen((v) => !v)}
-          >
+          <div className="rel-fold-head is-open is-static">
             <span className="rel-fold-title">
               <Icon name="download" size={14} /> 最新安装包
             </span>
@@ -1373,31 +1367,25 @@ export function Settings(): JSX.Element {
                 </span>
               </span>
             </span>
-            <span className="rel-fold-toggle">
-              {relOpen ? '收起' : '展开全部版本'}
-              <Icon name="chevron-down" size={14} />
-            </span>
-          </button>
-          {relOpen ? (
-            <div className="rel-fold-body">
-              <ReleaseGroup label="电脑端 · Windows" data={rel.pc} withQr={false} />
-              <ReleaseGroup label="安卓融合端 · 兼容平板与手机" data={rel.phone} withQr />
-              <div className="kv">
-                <div className="kv-key">怎么装</div>
-                <div className="kv-value muted">
-                  电脑端点「下载」拿安装包；安卓融合端平板、手机都能装，点「扫码」，相机扫一下直接下。
-                  「复制链接」给的是镜像地址，国内不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
-                </div>
-              </div>
-              <div className="kv">
-                <div className="kv-key">下载次数</div>
-                <div className="kv-value muted">
-                  「下载 N 次」来自 GitHub Releases 附件的累计计数，只能大致看出各版本的使用分布；
-                  通过镜像、网盘转发或离线安装的不会计入，所以不等于独立用户数。
-                </div>
+          </div>
+          <div className="rel-fold-body">
+            <ReleaseGroup label="电脑端 · Windows" data={rel.pc} withQr={false} />
+            <ReleaseGroup label="安卓融合端 · 兼容平板与手机" data={rel.phone} withQr />
+            <div className="kv">
+              <div className="kv-key">怎么装</div>
+              <div className="kv-value muted">
+                电脑端点「下载」拿安装包；安卓融合端平板、手机都能装，点「扫码」，相机扫一下直接下。
+                「复制链接」给的是镜像地址，国内不翻墙也能打开；安卓会提示「未知来源」，允许一次就行。
               </div>
             </div>
-          ) : null}
+            <div className="kv">
+              <div className="kv-key">下载次数</div>
+              <div className="kv-value muted">
+                「下载 N 次」来自 GitHub Releases 附件的累计计数，只能大致看出各版本的使用分布；
+                通过镜像、网盘转发或离线安装的不会计入，所以不等于独立用户数。
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
