@@ -91,8 +91,8 @@ const DECODE_OPTIONS: { id: DecodeMode; label: string; desc: string }[] = [
 
 /** HLS 前向缓冲档位，与设置页「缓冲档位」共用 settings.bufSec */
 const BUF_OPTIONS: { sec: number; label: string; desc: string }[] = [
-  { sec: 30, label: '30 秒', desc: '标准，日常播放默认' },
-  { sec: 60, label: '60 秒', desc: '大缓冲，适合高码率 4K 容易卡的情况' },
+  { sec: 30, label: '30 秒', desc: '标准，更省内存' },
+  { sec: 60, label: '60 秒', desc: '大缓冲，日常播放默认' },
   { sec: 120, label: '120 秒', desc: '超大缓冲，网络稳定时更抗抖动' },
   { sec: 240, label: '240 秒', desc: '超长缓冲，适合长时间网络波动或高码率片源' },
   { sec: 360, label: '360 秒', desc: '极限缓冲，提前预取更多内容，占用更多内存和带宽' }
@@ -327,7 +327,7 @@ type StatPrefs = Record<StatKey, boolean>
 
 const STAT_PREFS_KEY = 'smx.stats.v2'
 const STAT_OPACITY_KEY = 'smx.stats.opacity'
-const DEFAULT_STAT_OPACITY = 100
+const DEFAULT_STAT_OPACITY = 50
 
 /** 默认开启最常用的五项：帧数、码率、分辨率、缓冲、网速 */
 const DEFAULT_STAT_PREFS: StatPrefs = {
@@ -1271,14 +1271,14 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                 <section className="ps-sec">
                   <div className="ps-title">
                     缓冲时间
-                    <span className="ps-cur">{p.bufSec ?? 30} 秒</span>
+                    <span className="ps-cur">{p.bufSec ?? 60} 秒</span>
                   </div>
                   <div className="ps-chips">
                     {BUF_OPTIONS.map((o) => (
                       <button
                         key={o.sec}
                         type="button"
-                        className={`ps-chip${(p.bufSec ?? 30) === o.sec ? ' on' : ''}`}
+                        className={`ps-chip${(p.bufSec ?? 60) === o.sec ? ' on' : ''}`}
                         title={o.desc}
                         onClick={() => p.onBufSec?.(o.sec)}
                       >

@@ -99,7 +99,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   danmakuMerge: true,
   danmakuOnlyDandan: false,
   mediaSession: false,
-  bufSec: 30,
+  bufSec: 60,
   preverify: false,
   holdRate: 2,
   specBadges: true,

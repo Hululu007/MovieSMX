@@ -28,7 +28,7 @@ import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
 import { recordHistory, updateSettings, useStore } from '@/store'
 
 /** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大 / 240 / 360），hlsLoader 直接读这个 */
-let HLS_BUF = 30
+let HLS_BUF = 60
 
 const BRIGHT_MAX = 100
 
@@ -375,7 +375,7 @@ export function Player(): JSX.Element {
 
   /* 缓冲档位是模块级变量，hlsLoader 在建 Hls 时读它；设置一变也同步到当前正在播的 Hls 实例 */
   useEffect(() => {
-    const sec = settings.bufSec ?? 30
+    const sec = settings.bufSec ?? 60
     HLS_BUF = sec
     const hls = (art as unknown as { __hls?: Hls } | null)?.__hls
     if (hls) {
@@ -2091,7 +2091,7 @@ export function Player(): JSX.Element {
         onZoom={(mode) => updateSettings({ videoZoom: mode })}
         decodeMode={settings.decodeMode ?? 'hard'}
         onDecodeMode={(mode) => updateSettings({ decodeMode: mode })}
-        bufSec={settings.bufSec ?? 30}
+        bufSec={settings.bufSec ?? 60}
         onBufSec={(sec) => updateSettings({ bufSec: sec })}
         titleKey={detail?.name ?? nameFromUrl ?? ''}
         previewUrl={stream?.url ?? ''}

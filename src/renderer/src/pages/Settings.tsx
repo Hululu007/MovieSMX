@@ -1164,7 +1164,7 @@ export function Settings(): JSX.Element {
                   <button
                     key={o.v}
                     type="button"
-                    className={(settings.bufSec ?? 30) === o.v ? 'on' : ''}
+                    className={(settings.bufSec ?? 60) === o.v ? 'on' : ''}
                     onClick={() => updateSettings({ bufSec: o.v })}
                   >
                     {o.label}
