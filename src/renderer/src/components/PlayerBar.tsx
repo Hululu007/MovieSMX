@@ -310,7 +310,7 @@ function SeekPreview(props: {
   )
 }
 
-type StatKey = 'fps' | 'res' | 'buffer' | 'speed' | 'state' | 'live'
+type StatKey = 'fps' | 'res' | 'buffer' | 'speed' | 'live'
 
 type StatPrefs = Record<StatKey, boolean>
 
@@ -319,7 +319,6 @@ const EMPTY_STAT_PREFS: StatPrefs = {
   res: false,
   buffer: false,
   speed: false,
-  state: false,
   live: false
 }
 
@@ -328,7 +327,6 @@ const STAT_OPTIONS: { key: StatKey; label: string; desc: string }[] = [
   { key: 'res', label: '分辨率与档位', desc: '当前画面分辨率，HLS 多档时附档位序号' },
   { key: 'buffer', label: '缓冲与掉帧', desc: '已缓冲余量秒数、累计掉帧数' },
   { key: 'speed', label: '实时网速', desc: 'hls.js 当前带宽估算值' },
-  { key: 'state', label: '播放状态', desc: '硬解/软解、FSR 超分、倍速和画面缩放' },
   { key: 'live', label: '直播延迟', desc: '仅直播流生效，点播不显示' }
 ]
 
@@ -368,7 +366,13 @@ function readStatPrefs(): StatPrefs {
     if (raw === '1') return { ...EMPTY_STAT_PREFS, fps: true }
     const obj = JSON.parse(raw) as Partial<StatPrefs>
     if (!obj || typeof obj !== 'object') return { ...EMPTY_STAT_PREFS }
-    return { ...EMPTY_STAT_PREFS, ...obj }
+    return {
+      fps: obj.fps === true,
+      res: obj.res === true,
+      buffer: obj.buffer === true,
+      speed: obj.speed === true,
+      live: obj.live === true
+    }
   } catch {
     return { ...EMPTY_STAT_PREFS }
   }
@@ -911,25 +915,6 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
             <div className="pb-stats-row">
               <span>
                 网速 <b>{fmtStatKbps(statData.speedKbps)}</b>
-              </span>
-            </div>
-          ) : null}
-          {statPrefs.state ? (
-            <div className="pb-stats-row">
-              <span>
-                状态{' '}
-                <b>
-                  {[
-                    p.decodeMode === 'soft' ? '软解' : '硬解',
-                    p.upscale === 'fsr' ? 'FSR超分' : '原画',
-                    fmtRate(rate),
-                    p.zoom && p.zoom !== 'default'
-                      ? (ZOOM_OPTIONS.find((o) => o.id === p.zoom)?.label ?? '')
-                      : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </b>
               </span>
             </div>
           ) : null}
