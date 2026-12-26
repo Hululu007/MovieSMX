@@ -1882,6 +1882,8 @@ function FollowSyncPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const [url, setUrl] = useState(settings.followSyncUrl ?? '')
   const [code, setCode] = useState(settings.followSyncCode ?? '')
+  const [showUrl, setShowUrl] = useState(false)
+  const [showCode, setShowCode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [stat, setStat] = useState<{ configured: boolean; enabled: boolean; at: number; error?: string } | null>(null)
@@ -1949,25 +1951,51 @@ function FollowSyncPanel(): JSX.Element {
       <div className="kv">
         <div className="kv-key">同步服务地址</div>
         <div className="kv-value">
-          <input
-            className="input"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="正在内测中"
-            spellCheck={false}
-          />
+          <div className="cookie-row">
+            <input
+              className="input"
+              type={showUrl ? 'text' : 'password'}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="正在内测中"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label={showUrl ? '隐藏同步服务地址' : '显示同步服务地址'}
+              title={showUrl ? '隐藏同步服务地址' : '显示同步服务地址'}
+              onClick={() => setShowUrl((v) => !v)}
+            >
+              <Icon name={showUrl ? 'eye-off' : 'eye'} size={14} />
+            </button>
+          </div>
         </div>
       </div>
       <div className="kv">
         <div className="kv-key">同步码</div>
         <div className="kv-value">
-          <input
-            className="input"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="正在内测中"
-            spellCheck={false}
-          />
+          <div className="cookie-row">
+            <input
+              className="input"
+              type={showCode ? 'text' : 'password'}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="正在内测中"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label={showCode ? '隐藏同步码' : '显示同步码'}
+              title={showCode ? '隐藏同步码' : '显示同步码'}
+              onClick={() => setShowCode((v) => !v)}
+            >
+              <Icon name={showCode ? 'eye-off' : 'eye'} size={14} />
+            </button>
+          </div>
         </div>
       </div>
       <div className="kv">
