@@ -577,17 +577,55 @@ export class Anime4kEngine {
       canvas.style.display = 'none'
       return
     }
-    // 视频在 <video> 盒子里是 object-fit: contain；canvas 精确盖住真正有画面的那块
-    const scale = Math.min(vr.width / vw, vr.height / vh)
-    const cw = vw * scale
-    const ch = vh * scale
-    const left = vr.left - hr.left + (vr.width - cw) / 2
-    const top = vr.top - hr.top + (vr.height - ch) / 2
+    /*
+     * FSR 画布必须跟 <video> 当前实际的 object-fit 对齐：
+     * - fill（拉伸铺满）：画布直接铺满整个 video 盒子，超分画面才会真正拉伸；
+     * - cover（裁剪铺满）：画布按源比例放大到盖住盒子，再用 clip-path 裁回 video 区域；
+     * - 其余（保持比例）：按 contain 盖住真正有画面的那块。
+     * 之前一律按 contain 算，于是选拉伸后 <video> 已经变宽，FSR 画布还停在原始比例，
+     * 看起来就像原画面外面另补了一圈小画面。
+     */
+    let fit = 'contain'
+    try {
+      fit = window.getComputedStyle(v).objectFit || 'contain'
+    } catch {
+      /* 读取失败按 contain 兜底 */
+    }
+    let cw: number
+    let ch: number
+    let left: number
+    let top: number
+    let clipPath = ''
+    if (fit === 'fill') {
+      cw = vr.width
+      ch = vr.height
+      left = vr.left - hr.left
+      top = vr.top - hr.top
+    } else {
+      const scale =
+        fit === 'cover'
+          ? Math.max(vr.width / vw, vr.height / vh)
+          : Math.min(vr.width / vw, vr.height / vh)
+      cw = vw * scale
+      ch = vh * scale
+      left = vr.left - hr.left + (vr.width - cw) / 2
+      top = vr.top - hr.top + (vr.height - ch) / 2
+      if (fit === 'cover') {
+        const vLeft = vr.left - hr.left
+        const vTop = vr.top - hr.top
+        const insetTop = Math.max(0, vTop - top)
+        const insetLeft = Math.max(0, vLeft - left)
+        const insetRight = Math.max(0, left + cw - (vLeft + vr.width))
+        const insetBottom = Math.max(0, top + ch - (vTop + vr.height))
+        clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`
+      }
+    }
     canvas.style.display = ''
     canvas.style.left = `${left}px`
     canvas.style.top = `${top}px`
     canvas.style.width = `${cw}px`
     canvas.style.height = `${ch}px`
+    canvas.style.clipPath = clipPath
     const dpr = Math.min(2, window.devicePixelRatio || 1)
     const pw = Math.max(2, Math.round(cw * dpr))
     const ph = Math.max(2, Math.round(ch * dpr))
