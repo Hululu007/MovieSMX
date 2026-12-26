@@ -3,6 +3,7 @@ import Artplayer from 'artplayer'
 import Hls from 'hls.js'
 import type { LiveChannel, LiveGroup, LiveSpeedItem } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { toast, useStore } from '@/store'
 
 /** 「公开直播源·IPv4（txt）·央视频道」→「央视频道」，分组名前那串源名对本机没意义 */
@@ -285,9 +286,9 @@ export function Live(): JSX.Element {
   const playingLine = playing ? playing.lines[playing.idx] : undefined
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
+    <div className="page page-cat live-page">
+      <CatBarPortal className="live-cat-bar">
+        <div className="live-cat-title">
           <h1 className="page-title">电视直播</h1>
           <p className="page-sub">
             {loading
@@ -313,7 +314,7 @@ export function Live(): JSX.Element {
             <Icon name="refresh" size={14} /> 重新拉取
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       {error ? <div className="notice error">直播源读取失败：{error}</div> : null}
 

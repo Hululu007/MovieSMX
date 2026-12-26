@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import Artplayer from 'artplayer'
 import type { LocalFolder, LocalVideo } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { PlayerBar } from '@/components/PlayerBar'
 import { fmtTime } from '@/lib/format'
 import { useAnime4kUpscale } from '@/lib/anime4k/useUpscale'
@@ -498,8 +499,8 @@ export function Local(): JSX.Element {
   /* ------------------------------- 列表页 ------------------------------- */
   if (!paramPath) {
     return (
-      <div className="page">
-        <div className="cat-bar">
+      <div className="page page-cat">
+        <CatBarPortal>
           <h2 className="page-title">本地视频</h2>
           <div className="cat-tools">
             {recent.length ? <span className="cat-count">{recent.length} 个</span> : null}
@@ -507,7 +508,7 @@ export function Local(): JSX.Element {
               <Icon name="folder" size={14} /> 打开文件
             </button>
           </div>
-        </div>
+        </CatBarPortal>
 
         <div className="local-hint">
           把视频或整个文件夹拖进窗口就能播；文件夹里的片子会自动排成播放列表，看到哪下次接着看。

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { FavoriteItem, HistoryItem, VodBundle } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { Poster } from '@/components/Poster'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { relativeTime } from '@/lib/format'
@@ -169,8 +170,8 @@ export function Privacy(): JSX.Element {
   }
 
   return (
-    <div className="page privacy-page">
-      <div className="page-head">
+    <div className="page page-cat privacy-page">
+      <CatBarPortal>
         <div>
           <h1 className="page-title">隐私空间</h1>
           <p className="page-sub">
@@ -188,7 +189,7 @@ export function Privacy(): JSX.Element {
             </button>
           </div>
         ) : null}
-      </div>
+      </CatBarPortal>
 
       {!hasPin ? (
         <div className="panel privacy-gate">

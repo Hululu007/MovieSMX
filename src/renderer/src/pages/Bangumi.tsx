@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { BangumiSyncPanel } from '@/components/BangumiSyncPanel'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { imgUrl } from '@/lib/img'
@@ -267,8 +268,8 @@ export function Bangumi(): JSX.Element {
       : 0
 
   return (
-    <div className="page db-page bg-page">
-      <div className="cat-bar">
+    <div className="page page-cat db-page bg-page">
+      <CatBarPortal>
         <h2 className="page-title">Bangumi</h2>
         <div className="cat-tools">
           <span className="cat-count">
@@ -308,7 +309,7 @@ export function Bangumi(): JSX.Element {
             <Icon name="settings" size={13} /> {showSyncPanel ? '收起同步设置' : '账号与同步'}
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       {showSyncPanel ? (
         <div className="bgm-account-panel">

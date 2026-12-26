@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { imgUrl } from '@/lib/img'
 import { cardMeta } from '@/lib/cardMeta'
@@ -320,8 +321,8 @@ export function Douban(): JSX.Element {
   const listsLoading = data.doing.loading || data.mark.loading || data.done.loading
 
   return (
-    <div className="page db-page">
-      <div className="cat-bar">
+    <div className="page page-cat db-page">
+      <CatBarPortal>
         <h2 className="page-title">豆瓣</h2>
         <div className="cat-tools">
           <span className="cat-count">
@@ -366,7 +367,7 @@ export function Douban(): JSX.Element {
             <Icon name="refresh" size={13} /> 刷新
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       <details className="db-manual db-manual-page">
         <summary>不想扫码登录？也可以手动粘贴 Cookie</summary>

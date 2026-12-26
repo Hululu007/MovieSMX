@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { NasKind, NasSearchItem, NasSource } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { fmtTime } from '@/lib/format'
 import { toast } from '@/store'
 import { NasPlayer } from './Nas'
@@ -141,8 +142,8 @@ export function LibraryHome(): JSX.Element {
   const emptyLibrary = !recent.length && !sources.length && !sourcesBusy
 
   return (
-    <div className="page library-page">
-      <div className="cat-bar">
+    <div className="page page-cat library-page">
+      <CatBarPortal className="library-cat-bar">
         <h2 className="page-title">我的片库</h2>
         <div className="cat-tools">
           <span className="library-mode-pill">
@@ -155,7 +156,7 @@ export function LibraryHome(): JSX.Element {
             <Icon name="nas" size={14} /> 管理 NAS 片库
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       {q ? (
         <>

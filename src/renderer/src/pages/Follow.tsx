@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { FollowItem } from '@shared/types'
 import { followHasUpdate, latestEpisodeText } from '@shared/follow'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { Poster } from '@/components/Poster'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { cardMeta } from '@/lib/cardMeta'
@@ -70,8 +71,8 @@ export function Follow(): JSX.Element {
   }
 
   return (
-    <div className="page follow-page">
-      <div className="cat-bar">
+    <div className="page page-cat follow-page">
+      <CatBarPortal className="follow-cat-bar">
         <h2 className="page-title">追剧</h2>
         <div className="cat-tools">
           {follows.length ? (
@@ -91,7 +92,7 @@ export function Follow(): JSX.Element {
             {checking ? '检查中…' : '检查更新'}
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       {!follows.length ? (
         <div className="empty">

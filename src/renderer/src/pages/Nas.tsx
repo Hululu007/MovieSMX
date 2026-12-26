@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Artplayer from 'artplayer'
 import type { NasEntry, NasKind, NasSource, NasSourceInput } from '@shared/types'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { LibraryModeDialogs, useLibraryModeControl } from '@/components/LibraryModeControl'
 
 const KINDS: { v: NasKind; label: string }[] = [
@@ -373,8 +374,8 @@ export function Nas(): JSX.Element {
   const secretInvalid = secretNeeded && !form.password.trim()
 
   return (
-    <div className="page nas-page">
-      <div className="page-head">
+    <div className="page page-cat nas-page">
+      <CatBarPortal>
         <div>
           <h1 className="page-title">NAS 片库</h1>
           <p className="page-sub">接入 SMB / WebDAV / Emby / Jellyfin / Plex；也可以用 OpenList 登录阿里云盘、百度网盘、115、夸克等网盘后直接播</p>
@@ -400,7 +401,7 @@ export function Nas(): JSX.Element {
             <Icon name="plus" size={14} /> 添加连接
           </button>
         </div>
-      </div>
+      </CatBarPortal>
 
       <div className={`nas-layout${sources.length ? '' : ' is-empty'}`}>
         {sources.length ? (

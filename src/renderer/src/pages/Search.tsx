@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { NasSearchItem, VodBundle } from '@shared/types'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/Icon'
+import { CatBarPortal } from '@/components/CatBarPortal'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { primeRatings } from '@/store'
 import { cardMeta } from '@/lib/cardMeta'
@@ -93,8 +94,8 @@ export function Search(): JSX.Element {
   }, [items])
 
   return (
-    <div className="page">
-      <div className="page-head">
+    <div className="page page-cat">
+      <CatBarPortal>
         <div>
           <h1 className="page-title">聚合搜索</h1>
           <p className="page-sub">
@@ -107,7 +108,7 @@ export function Search(): JSX.Element {
                   : `「${wd}」没搜到`}
           </p>
         </div>
-      </div>
+      </CatBarPortal>
 
       {error ? <div className="notice error">搜索失败：{error}</div> : null}
 
