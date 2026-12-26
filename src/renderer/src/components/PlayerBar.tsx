@@ -1362,27 +1362,24 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                       : '全部关闭'}
                   </span>
                 </div>
-                {STAT_OPTIONS.map((opt) => {
-                  const on = statPrefs[opt.key]
-                  return (
-                    <div className="ps-toggle-row" key={opt.key}>
-                      <div className="ps-toggle-text">
-                        <div className="ps-toggle-name">{opt.label}</div>
-                        <div className="ps-desc">{opt.desc}</div>
-                      </div>
+                <div className="ps-stats-grid">
+                  {STAT_OPTIONS.map((opt) => {
+                    const on = statPrefs[opt.key]
+                    return (
                       <button
                         type="button"
-                        role="switch"
-                        aria-checked={on}
+                        key={opt.key}
+                        aria-pressed={on}
                         aria-label={opt.label}
-                        className={`switch${on ? ' on' : ''}`}
+                        title={opt.desc}
+                        className={`ps-chip${on ? ' on' : ''}`}
                         onClick={() => toggleStat(opt.key)}
                       >
-                        <span />
+                        {opt.label}
                       </button>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </section>
             </div>
           </div>
