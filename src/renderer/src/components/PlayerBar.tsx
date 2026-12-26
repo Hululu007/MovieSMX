@@ -87,6 +87,13 @@ const DECODE_OPTIONS: { id: DecodeMode; label: string; desc: string }[] = [
   { id: 'soft', label: '软解', desc: '关闭硬件解码，兼容异常片源，重启软件后生效' }
 ]
 
+/** HLS 前向缓冲档位，与设置页「缓冲档位」共用 settings.bufSec */
+const BUF_OPTIONS: { sec: number; label: string; desc: string }[] = [
+  { sec: 30, label: '30 秒', desc: '标准，日常播放默认' },
+  { sec: 60, label: '60 秒', desc: '大缓冲，适合高码率 4K 容易卡的情况' },
+  { sec: 120, label: '120 秒', desc: '超大缓冲，网络稳定时更抗抖动' }
+]
+
 /**
  * 每部剧的播放档案（音量 + 片头/片尾跳过点），按片名存 localStorage。
  * 注意：这里刻意不记每部剧的倍速，倍速仍沿用全局 smx.rate。
@@ -422,6 +429,9 @@ export interface PlayerBarProps {
   /** 解码方式（硬解/软解，软解下次启动生效）；不传则不显示解码方式区 */
   decodeMode?: DecodeMode
   onDecodeMode?: (mode: DecodeMode) => void
+  /** HLS 前向缓冲秒数；不传则不显示缓冲时间区 */
+  bufSec?: number
+  onBufSec?: (sec: number) => void
   /** 当前帧 AI 超分（Real-CUGAN / Real-ESRGAN）入口；不传则不显示菜单里的 AI 区 */
   onAiUpscale?: (model: AiUpscaleModel) => void
   aiUpscaleBusy?: boolean
@@ -1239,6 +1249,31 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                   ))}
                 </div>
               </section>
+
+              {p.onBufSec ? (
+                <section className="ps-sec">
+                  <div className="ps-title">
+                    缓冲时间
+                    <span className="ps-cur">{p.bufSec ?? 30} 秒</span>
+                  </div>
+                  <div className="ps-chips">
+                    {BUF_OPTIONS.map((o) => (
+                      <button
+                        key={o.sec}
+                        type="button"
+                        className={`ps-chip${(p.bufSec ?? 30) === o.sec ? ' on' : ''}`}
+                        title={o.desc}
+                        onClick={() => p.onBufSec?.(o.sec)}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ps-desc">
+                    分片流（m3u8）向前预缓冲的秒数，改动后立即生效；4K 高码率卡顿可调大，网络不稳时别选太大
+                  </div>
+                </section>
+              ) : null}
 
               {p.onZoom ? (
                 <section className="ps-sec">

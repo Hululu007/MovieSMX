@@ -359,10 +359,20 @@ export function Player(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* 缓冲档位是模块级变量，hlsLoader 在建 Hls 时读它；设置一变就同步过去 */
+  /* 缓冲档位是模块级变量，hlsLoader 在建 Hls 时读它；设置一变也同步到当前正在播的 Hls 实例 */
   useEffect(() => {
-    HLS_BUF = settings.bufSec ?? 30
-  }, [settings.bufSec])
+    const sec = settings.bufSec ?? 30
+    HLS_BUF = sec
+    const hls = (art as unknown as { __hls?: Hls } | null)?.__hls
+    if (hls) {
+      try {
+        hls.config.maxBufferLength = sec
+        hls.config.maxMaxBufferLength = Math.max(sec * 2, 60)
+      } catch {
+        /* 播放器销毁中，忽略 */
+      }
+    }
+  }, [settings.bufSec, art])
 
   /** 记一次站点成败；顺带把账本刷进 state，抽屉里的读数跟着变 */
   const recordHealth = useCallback((id: string, ok: boolean, ms = 0): void => {
@@ -2077,6 +2087,8 @@ export function Player(): JSX.Element {
         onZoom={(mode) => updateSettings({ videoZoom: mode })}
         decodeMode={settings.decodeMode ?? 'hard'}
         onDecodeMode={(mode) => updateSettings({ decodeMode: mode })}
+        bufSec={settings.bufSec ?? 30}
+        onBufSec={(sec) => updateSettings({ bufSec: sec })}
         titleKey={detail?.name ?? nameFromUrl ?? ''}
         previewUrl={stream?.url ?? ''}
         previewReferer={stream?.referer}
