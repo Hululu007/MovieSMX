@@ -5029,6 +5029,14 @@ body.mx-menu .pb-btn[data-tip]::after {
   margin-top: 12px;
 }
 
+.db-manual-page {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-2) 62%, transparent);
+}
+
 /* ------------------------------------------------------- 漫威 / DC 分类 */
 
 /*
@@ -5569,6 +5577,10 @@ body.mx-menu .pb-btn[data-tip]::after {
   justify-content: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+.bgm-account-panel {
+  margin-bottom: 14px;
 }
 
 .bgm-sync-bar {
@@ -13487,6 +13499,8 @@ select:focus {
 
 .settings-content {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .settings-section {

@@ -98,6 +98,10 @@ export function Douban(): JSX.Element {
   const history = useStore((s) => s.history)
   const follows = useStore((s) => s.follows)
   const hideWatched = useStore((s) => s.settings.doubanHideWatched === true)
+  const cookieSaved = useStore((s) => s.settings.doubanCookie ?? '')
+  const [cookieDraft, setCookieDraft] = useState(cookieSaved)
+  const [savingCookie, setSavingCookie] = useState(false)
+  const [cookieNote, setCookieNote] = useState('')
   const watchedLoading = useStore((s) => s.doubanWatchedLoading)
   const watchedError = useStore((s) => s.doubanWatchedError)
   const watchedNeedLogin = useStore((s) => s.doubanWatchedNeedLogin)
@@ -145,6 +149,10 @@ export function Douban(): JSX.Element {
   useEffect(() => {
     void reloadAll(false)
   }, [reloadAll])
+
+  useEffect(() => {
+    setCookieDraft(cookieSaved)
+  }, [cookieSaved])
 
   const cur = data[tab]
 
@@ -273,6 +281,22 @@ export function Douban(): JSX.Element {
     }
   }
 
+  const saveCookie = async (): Promise<void> => {
+    if (savingCookie) return
+    setSavingCookie(true)
+    setCookieNote('')
+    try {
+      await updateSettings({ doubanCookie: cookieDraft.trim() })
+      setCookieNote(cookieDraft.trim() ? 'Cookie 已保存，正在重新拉取片单…' : '已清空 Cookie')
+      await reloadAll(true)
+      void refreshDoubanWatched()
+    } catch (e) {
+      setCookieNote(`保存失败：${(e as Error).message}`)
+    } finally {
+      setSavingCookie(false)
+    }
+  }
+
   const toggleHide = async (on: boolean): Promise<void> => {
     if (togglingHide) return
     setTogglingHide(true)
@@ -343,6 +367,30 @@ export function Douban(): JSX.Element {
           </button>
         </div>
       </div>
+
+      <details className="db-manual db-manual-page">
+        <summary>不想扫码登录？也可以手动粘贴 Cookie</summary>
+        <div className="kv kv-col">
+          <div className="kv-value">
+            <div className="cookie-row">
+              <input
+                className="input"
+                type="password"
+                placeholder="浏览器登录豆瓣后复制整条 Cookie 粘贴进来"
+                value={cookieDraft}
+                onChange={(e) => setCookieDraft(e.target.value)}
+              />
+              <button type="button" className="btn btn-sm" disabled={savingCookie} onClick={() => void saveCookie()}>
+                {savingCookie ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <div className="muted cookie-note">
+              {cookieNote ||
+                '留空即为不登录。带 Cookie 的请求只发往 douban.com，只存本地，不落日志、不上传。'}
+            </div>
+          </div>
+        </div>
+      </details>
 
       {needLogin ? (
         <div className="db-login-hero">

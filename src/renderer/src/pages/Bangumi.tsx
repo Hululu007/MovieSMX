@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
+import { BangumiSyncPanel } from '@/components/BangumiSyncPanel'
 import { useDoubanMark } from '@/components/DoubanMarkMenu'
 import { imgUrl } from '@/lib/img'
 import { cardMeta } from '@/lib/cardMeta'
@@ -102,6 +103,7 @@ export function Bangumi(): JSX.Element {
   const [tab, setTab] = useState<BangumiStatus>('doing')
   const [busy, setBusy] = useState('')
   const [syncState, setSyncState] = useState<BangumiSyncState | null>(null)
+  const [showSyncPanel, setShowSyncPanel] = useState(false)
   const [note, setNote] = useState('')
   const wasSyncing = useRef(false)
   const removedRef = useRef(new Map<number, BangumiItem>())
@@ -253,13 +255,8 @@ export function Bangumi(): JSX.Element {
     await refresh()
   }
 
-  const goSettings = (): void => {
-    try {
-      localStorage.setItem('moviesmx.settingsGroup', 'sync')
-    } catch {
-      /* ignore */
-    }
-    navigate('/settings')
+  const openSyncPanel = (): void => {
+    setShowSyncPanel((v) => !v)
   }
 
   const authUrl = 'https://next.bgm.tv/demo/access-token'
@@ -303,26 +300,37 @@ export function Bangumi(): JSX.Element {
           </button>
           <button
             type="button"
-            className="btn btn-sm db-login-btn"
-            title="Bangumi 账号与同步设置"
-            onClick={goSettings}
+            className={`btn btn-sm db-login-btn${showSyncPanel ? ' is-open' : ''}`}
+            title="展开或收起 Bangumi 账号与同步设置"
+            aria-expanded={showSyncPanel}
+            onClick={openSyncPanel}
           >
-            <Icon name="settings" size={13} /> 同步设置
+            <Icon name="settings" size={13} /> {showSyncPanel ? '收起同步设置' : '账号与同步'}
           </button>
         </div>
       </div>
+
+      {showSyncPanel ? (
+        <div className="bgm-account-panel">
+          <BangumiSyncPanel onChanged={() => void refresh()} />
+        </div>
+      ) : null}
 
       {!connected ? (
         <div className="db-login-hero">
           <div className="db-login-card">
             <h3>连接 Bangumi，同步你的追番状态</h3>
             <p>
-              在设置里粘贴 Bangumi Access Token 后，可以把「在看 / 想看 / 看过 / 搁置 / 抛弃」和
+              点右上角「账号与同步」展开面板，粘贴 Bangumi Access Token 后，可以把「在看 / 想看 / 看过 / 搁置 / 抛弃」和
               Bangumi 账号双向同步；不连接也能先在卡片右键标 Bangumi 状态。
             </p>
             <div className="bgm-hero-actions">
-              <button type="button" className="btn btn-primary db-login-main" onClick={goSettings}>
-                去设置连接 Bangumi
+              <button
+                type="button"
+                className="btn btn-primary db-login-main"
+                onClick={() => setShowSyncPanel(true)}
+              >
+                连接 Bangumi 账号
               </button>
               <button
                 type="button"
@@ -332,7 +340,7 @@ export function Bangumi(): JSX.Element {
                 获取授权码
               </button>
             </div>
-            <span className="db-login-tip">授权码页面在浏览器打开，登录后创建个人令牌复制回设置即可</span>
+            <span className="db-login-tip">授权码页面在浏览器打开，登录后创建个人令牌，粘贴到上方展开的「账号与同步」面板里</span>
           </div>
         </div>
       ) : (

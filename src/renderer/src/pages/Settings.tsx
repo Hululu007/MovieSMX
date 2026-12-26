@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Icon } from '@/components/Icon'
 import { QrCode } from '@/components/QrCode'
 import { AiPanel } from '@/components/AiPanel'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LibraryModeDialogs, useLibraryModeControl } from '@/components/LibraryModeControl'
 import { healthLabel } from '@shared/health'
 import type {
-  BangumiSyncPriority,
-  BangumiSyncState,
   CacheUsage,
   P2POffer,
   P2PPeer,
@@ -542,14 +542,14 @@ function MaintenancePanel(): JSX.Element {
   )
 }
 
-type SettingsGroupId = 'source' | 'play' | 'sync' | 'extend' | 'data'
+type SettingsGroupId = 'source' | 'play' | 'sync' | 'data' | 'version'
 
 const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; sub: string; icon: string }[] = [
-  { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 评分 · 健康', icon: 'layers' },
+  { id: 'source', label: '片源与数据', sub: '订阅 · 弹幕 · 横图 · 健康', icon: 'layers' },
   { id: 'play', label: '播放与界面', sub: '播放 · 空壳 · 首页 · 托盘', icon: 'play' },
-  { id: 'sync', label: '同步与追剧', sub: '追剧 · Bangumi · 云同步', icon: 'repeat' },
-  { id: 'extend', label: '扩展功能', sub: 'AI · 隐私 · 互传', icon: 'sparkle' },
-  { id: 'data', label: '数据与关于', sub: '缓存 · 备份 · 版本', icon: 'settings' }
+  { id: 'sync', label: '同步与追剧', sub: 'MovieSMX 同步 · 追剧提醒 · 云同步', icon: 'repeat' },
+  { id: 'data', label: '数据与关于', sub: '备份 · 诊断 · 互传 · AI · 隐私', icon: 'settings' },
+  { id: 'version', label: '全部版本', sub: '下载 · 更新内容 · 历史版本', icon: 'download' }
 ]
 
 const SETTINGS_SECTIONS: {
@@ -574,18 +574,32 @@ const SETTINGS_SECTIONS: {
     keywords: '订阅 同步 列表 隐藏 隐私 删除 站点 全部同步 刷新'
   },
   {
-    id: 'play',
-    group: 'play',
-    title: '播放',
-    desc: '自动下一集、缓冲、倍速、预检、海报角标与快捷键',
-    keywords: '播放 自动下一集 系统媒体控制 缓冲 档位 长按倍速 预检 片源 规格角标 快捷键 音量 全屏'
-  },
-  {
     id: 'danmaku',
     group: 'source',
     title: '弹幕源',
     desc: '最多 8 个地址，按优先顺序自动切换，可仅使用弹弹play',
     keywords: '弹幕 弹幕源 地址 切换 弹幕库 弹弹play dandan'
+  },
+  {
+    id: 'tmdb',
+    group: 'source',
+    title: 'TMDB 横图与资料',
+    desc: 'TMDB Key 可选，用来补全横版剧照与资料',
+    keywords: 'tmdb 横图 剧照 资料 key api 海报 背景图 豆瓣 评分 登录 cookie'
+  },
+  {
+    id: 'health',
+    group: 'source',
+    title: '数据源健康',
+    desc: '采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，叠加历史播放命中率与首帧',
+    keywords: '健康 探活 数据源 采集站 豆瓣 tmdb ai 冷却 节点'
+  },
+  {
+    id: 'play',
+    group: 'play',
+    title: '播放',
+    desc: '自动下一集、缓冲、倍速、预检、海报角标与快捷键',
+    keywords: '播放 自动下一集 系统媒体控制 缓冲 档位 长按倍速 预检 片源 规格角标 快捷键 音量 全屏'
   },
   {
     id: 'library-mode',
@@ -602,25 +616,25 @@ const SETTINGS_SECTIONS: {
     keywords: '首页 模块 开关 列数 布局'
   },
   {
+    id: 'tray',
+    group: 'play',
+    title: '托盘',
+    desc: '关窗口时留在托盘，托盘菜单里也能控制播放',
+    keywords: '托盘 最小化 关闭 窗口 后台 播放控制'
+  },
+  {
+    id: 'follow-sync',
+    group: 'sync',
+    title: 'MovieSMX 同步',
+    desc: '手机、平板、PC 填同一个同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐',
+    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 视频源 订阅 订阅源 片源 内测 手机 平板 pc'
+  },
+  {
     id: 'follow',
     group: 'sync',
     title: '追剧提醒',
     desc: '软件运行期间定时检查新集，系统通知 + 侧栏红点',
     keywords: '追剧 提醒 新集 通知 侧栏 红点'
-  },
-  {
-    id: 'follow-sync',
-    group: 'sync',
-    title: '同步进度',
-    desc: '手机、平板、PC 填同一个同步码，播放历史、追剧进度和订阅源自动对齐',
-    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 视频源 订阅 订阅源 片源 内测 手机 平板 pc'
-  },
-  {
-    id: 'bangumi-sync',
-    group: 'sync',
-    title: 'Bangumi 同步',
-    desc: '绑定 Access Token，把在看/想看/看过/搁置/抛弃和 Bangumi 账号双向同步',
-    keywords: 'bangumi 追番 同步 番剧 动画 access token 授权码 在看 想看 看过 搁置 抛弃'
   },
   {
     id: 'cloud-sync',
@@ -630,60 +644,11 @@ const SETTINGS_SECTIONS: {
     keywords: '云同步 网盘 百度 同步盘 进度 收藏 订阅 弹幕映射'
   },
   {
-    id: 'tray',
-    group: 'play',
-    title: '托盘',
-    desc: '关窗口时留在托盘，托盘菜单里也能控制播放',
-    keywords: '托盘 最小化 关闭 窗口 后台 播放控制'
-  },
-  {
-    id: 'rating',
-    group: 'source',
-    title: '评分与剧照',
-    desc: '豆瓣登录抓评分；TMDB Key 可选，用来补横版剧照',
-    keywords: '评分 剧照 豆瓣 登录 cookie tmdb key 横版 海报'
-  },
-  {
-    id: 'health',
-    group: 'source',
-    title: '数据源健康',
-    desc: '采集站、弹幕节点、豆瓣、TMDB 和 AI 一键探活，叠加历史播放命中率与首帧',
-    keywords: '健康 探活 数据源 采集站 豆瓣 tmdb ai 冷却 节点'
-  },
-  {
-    id: 'releases',
+    id: 'about',
     group: 'data',
-    title: '全部版本',
-    desc: '电脑端、安卓各版本都在这儿，复制链接直接能下',
-    keywords: '版本 下载 更新 安卓 手机 平板 pc github release 二维码'
-  },
-  {
-    id: 'ai',
-    group: 'extend',
-    title: 'AI 找片',
-    desc: 'BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下',
-    keywords: 'ai 找片 模型 api deepseek 服务商 byok'
-  },
-  {
-    id: 'privacy',
-    group: 'extend',
-    title: '隐私空间',
-    desc: '独立片库 + 隐藏订阅，密码保护',
-    keywords: '隐私 空间 密码 隐藏 订阅 独立片库'
-  },
-  {
-    id: 'p2p',
-    group: 'extend',
-    title: '局域网互传',
-    desc: '同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效',
-    keywords: '局域网 互传 p2p 接收码 wifi 传片'
-  },
-  {
-    id: 'maintenance',
-    group: 'data',
-    title: '缓存与诊断',
-    desc: '各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出',
-    keywords: '缓存 清理 清空 占用 诊断 崩溃 日志 导出'
+    title: '关于',
+    desc: '版本、项目主页、数据目录与说明',
+    keywords: '关于 版本 项目 主页 github 数据目录 说明'
   },
   {
     id: 'backup',
@@ -693,11 +658,39 @@ const SETTINGS_SECTIONS: {
     keywords: '备份 导出 导入 恢复 迁移'
   },
   {
-    id: 'about',
+    id: 'maintenance',
     group: 'data',
-    title: '关于',
-    desc: '版本、项目主页、数据目录与说明',
-    keywords: '关于 版本 项目 主页 github 数据目录 说明'
+    title: '缓存与诊断',
+    desc: '各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出',
+    keywords: '缓存 清理 清空 占用 诊断 崩溃 日志 导出'
+  },
+  {
+    id: 'p2p',
+    group: 'data',
+    title: '局域网互传',
+    desc: '同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效',
+    keywords: '局域网 互传 p2p 接收码 wifi 传片'
+  },
+  {
+    id: 'ai',
+    group: 'data',
+    title: 'AI 找片',
+    desc: 'BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下',
+    keywords: 'ai 找片 模型 api deepseek 服务商 byok'
+  },
+  {
+    id: 'privacy',
+    group: 'data',
+    title: '隐私空间',
+    desc: '独立片库 + 隐藏订阅，密码保护',
+    keywords: '隐私 空间 密码 隐藏 订阅 独立片库'
+  },
+  {
+    id: 'releases',
+    group: 'version',
+    title: '全部版本',
+    desc: '电脑端、安卓各版本都在这儿，复制链接直接能下',
+    keywords: '版本 下载 更新 安卓 手机 平板 pc github release 二维码'
   }
 ]
 
@@ -719,15 +712,7 @@ function LibraryModePanel(): JSX.Element {
               <Icon name="layers" size={13} /> 开启空壳模式
             </button>
           )}
-          <span className="muted kv-hint">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
-        </div>
-      </div>
-      <div className="kv">
-        <div className="kv-key">当前状态</div>
-        <div className="kv-value muted">
-          {on
-            ? '首页已切换为「我的片库」，侧栏只保留本地视频、NAS 片库、继续观看、隐私空间和设置。退出后立即恢复在线首页。'
-            : '当前使用在线找片首页。开启后会切到「我的片库」，订阅、收藏、观看历史和设置都会原样保留，不会删除任何数据。'}
+          <span className="muted kv-hint">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库；不会删除任何数据</span>
         </div>
       </div>
 
@@ -755,6 +740,7 @@ export function Settings(): JSX.Element {
     try {
       const saved = localStorage.getItem('moviesmx.settingsGroup')
       if (saved === 'mode') return 'play'
+      if (saved === 'extend') return 'data'
       return SETTINGS_GROUPS.some((g) => g.id === saved) ? (saved as SettingsGroupId) : 'source'
     } catch {
       return 'source'
@@ -772,6 +758,9 @@ export function Settings(): JSX.Element {
     return SETTINGS_SECTIONS.find((s) => s.id === id)?.group === settingsGroup
   }
   const secClass = (id: string): string => `section settings-section${sectionVisible(id) ? ' is-visible' : ''}`
+  const secStyle = (id: string): CSSProperties => ({
+    order: SETTINGS_SECTIONS.findIndex((s) => s.id === id) + 1
+  })
   const selectSettingsGroup = (id: SettingsGroupId): void => {
     setSettingsGroup(id)
     setSettingsQuery('')
@@ -783,12 +772,8 @@ export function Settings(): JSX.Element {
   }
   const [bkBusy, setBkBusy] = useState<'' | 'export' | 'import'>('')
   const [bkNote, setBkNote] = useState('')
-  const [cookieDraft, setCookieDraft] = useState(settings.doubanCookie ?? '')
   const [tmdbDraft, setTmdbDraft] = useState(settings.tmdbApiKey ?? '')
   const [tmdbNote, setTmdbNote] = useState('')
-  const [loginBusy, setLoginBusy] = useState(false)
-  const [loginNote, setLoginNote] = useState('')
-  const hasCookie = Boolean((settings.doubanCookie ?? '').trim())
 
   /* 全部版本：电脑端 + 安卓融合端，进页面就查，不写死版本号 */
   const [rel, setRel] = useState<Record<ReleaseRepo, ReleaseList | null>>({
@@ -829,36 +814,6 @@ export function Settings(): JSX.Element {
 
   const siteCount = subs.reduce((n, s) => n + s.sites.length, 0)
   const liveCount = subs.reduce((n, s) => n + s.live.length, 0)
-
-  /** 一键登录：弹豆瓣登录窗口，登录成功后主进程会把 Cookie 存好 */
-  async function loginDouban(): Promise<void> {
-    setLoginBusy(true)
-    setLoginNote('')
-    try {
-      const r = await window.api.doubanLogin()
-      if (r.ok) {
-        setLoginNote('登录成功，Cookie 已保存。评分会在后台慢慢补上，回首页等一会儿就能看到豆瓣分。')
-        // 让设置里的 cookie 显示跟上，同时清掉冷却
-        await updateSettings({ doubanCookie: r.cookie ?? '' })
-        setCookieDraft(r.cookie ?? '')
-      } else {
-        setLoginNote(r.error || '没有登录成功，可以再试一次')
-      }
-    } catch (err) {
-      setLoginNote(`出错了：${(err as Error).message}`)
-    } finally {
-      setLoginBusy(false)
-    }
-  }
-
-  async function saveCookie(): Promise<void> {
-    setBusy('cookie')
-    try {
-      await updateSettings({ doubanCookie: cookieDraft.trim() })
-    } finally {
-      setBusy('')
-    }
-  }
 
   async function saveTmdbKey(): Promise<void> {
     setBusy('tmdb')
@@ -1003,7 +958,7 @@ export function Settings(): JSX.Element {
             </div>
           ) : null}
 
-          <section className={secClass('add-sub')}>
+          <section className={secClass('add-sub')} style={secStyle('add-sub')}>
             <div className="section-head">
               <h3 className="section-title">添加订阅</h3>
           <span className="section-more muted">支持 TVBox 整包/多仓 JSON、苹果CMS 单接口、M3U 点播、猫源 .js.md5、JS 脚本或本机路径</span>
@@ -1036,7 +991,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className={secClass('subs')}>
+      <section className={secClass('subs')} style={secStyle('subs')}>
         <div className="section-head">
           <h3 className="section-title">我的订阅</h3>
           <div className="head-actions">
@@ -1145,7 +1100,7 @@ export function Settings(): JSX.Element {
         )}
       </section>
 
-      <section className={secClass('play')}>
+      <section className={secClass('play')} style={secStyle('play')}>
         <div className="section-head">
           <h3 className="section-title">播放</h3>
         </div>
@@ -1277,7 +1232,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className={secClass('danmaku')}>
+      <section className={secClass('danmaku')} style={secStyle('danmaku')}>
         <div className="section-head">
           <h3 className="section-title">弹幕源</h3>
           <span className="section-more muted">最多 8 个地址，按优先顺序自动切换</span>
@@ -1285,7 +1240,7 @@ export function Settings(): JSX.Element {
         <DanmakuPanel />
       </section>
 
-      <section className={secClass('library-mode')}>
+      <section className={secClass('library-mode')} style={secStyle('library-mode')}>
         <div className="section-head">
           <h3 className="section-title">空壳模式</h3>
           <span className="section-more muted">隐藏在线找片与推荐入口，首页只显示本地视频和 NAS 片库</span>
@@ -1293,7 +1248,7 @@ export function Settings(): JSX.Element {
         <LibraryModePanel />
       </section>
 
-      <section className={secClass('home')}>
+      <section className={secClass('home')} style={secStyle('home')}>
         <div className="section-head">
           <h3 className="section-title">首页</h3>
           <span className="section-more muted">模块开关、每行几列</span>
@@ -1301,7 +1256,7 @@ export function Settings(): JSX.Element {
         <HomePanel />
       </section>
 
-      <section className={secClass('follow')}>
+      <section className={secClass('follow')} style={secStyle('follow')}>
         <div className="section-head">
           <h3 className="section-title">追剧提醒</h3>
           <span className="section-more muted">软件运行期间定时检查新集，系统通知 + 侧栏红点</span>
@@ -1309,23 +1264,15 @@ export function Settings(): JSX.Element {
         <FollowPanel />
       </section>
 
-      <section className={secClass('follow-sync')}>
+      <section className={secClass('follow-sync')} style={secStyle('follow-sync')}>
         <div className="section-head">
-          <h3 className="section-title">同步进度</h3>
-          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史、追剧进度和订阅源自动对齐</span>
+          <h3 className="section-title">MovieSMX 同步</h3>
+          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐</span>
         </div>
         <FollowSyncPanel />
       </section>
 
-      <section className={secClass('bangumi-sync')}>
-        <div className="section-head">
-          <h3 className="section-title">Bangumi 同步</h3>
-          <span className="section-more muted">绑定 Access Token，追番状态和 Bangumi 账号双向合并</span>
-        </div>
-        <BangumiSyncPanel />
-      </section>
-
-      <section className={secClass('cloud-sync')}>
+      <section className={secClass('cloud-sync')} style={secStyle('cloud-sync')}>
         <div className="section-head">
           <h3 className="section-title">云同步</h3>
           <span className="section-more muted">进度、收藏、订阅、弹幕映射放进网盘目录，多台机器共用</span>
@@ -1333,7 +1280,7 @@ export function Settings(): JSX.Element {
         <SyncPanel />
       </section>
 
-      <section className={secClass('tray')}>
+      <section className={secClass('tray')} style={secStyle('tray')}>
         <div className="section-head">
           <h3 className="section-title">托盘</h3>
           <span className="section-more muted">关窗口时留在托盘，托盘菜单里也能控制播放</span>
@@ -1341,71 +1288,15 @@ export function Settings(): JSX.Element {
         <TrayPanel />
       </section>
 
-      <section className={secClass('rating')}>
+      <section className={secClass('tmdb')} style={secStyle('tmdb')}>
         <div className="section-head">
-          <h3 className="section-title">评分与剧照</h3>
-          <span className="section-more muted">豆瓣登录抓评分；TMDB Key 可选，用来补横版剧照</span>
+          <h3 className="section-title">TMDB 横图与资料</h3>
+          <span className="section-more muted">TMDB Key 可选，用来补全横版剧照与资料</span>
         </div>
 
         <div className="panel">
-          {/* 一键登录：最省事的路径，点一下在里面登，登完自动关 */}
-          <div className="db-login">
-            <div className="db-login-text">
-              <div className="db-login-title">
-                {hasCookie ? '已登录豆瓣' : '一键登录豆瓣'}
-                {hasCookie ? (
-                  <span className="db-dot" title="Cookie 已保存" />
-                ) : null}
-              </div>
-              <div className="db-login-sub">
-                {hasCookie
-                  ? '评分会自动补上；登录态过期了就再点一次右边的按钮'
-                  : '点下面的按钮会弹出豆瓣登录页，扫码或输账号密码都行，登录成功窗口自动关掉，Cookie 自动存好 —— 不用你复制任何东西'}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={loginBusy}
-              onClick={() => void loginDouban()}
-            >
-              {loginBusy ? (
-                <>
-                  <span className="spin" /> 等待登录…
-                </>
-              ) : hasCookie ? (
-                '重新登录'
-              ) : (
-                '登录豆瓣'
-              )}
-            </button>
-          </div>
-          {loginNote ? <div className="db-login-note">{loginNote}</div> : null}
-
-          <details className="db-manual">
-            <summary>不想登录？也可以手动粘贴 Cookie</summary>
-            <div className="kv kv-col">
-              <div className="kv-value">
-                <div className="cookie-row">
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder="浏览器登录豆瓣后复制整条 Cookie 粘贴进来"
-                    value={cookieDraft}
-                    onChange={(e) => setCookieDraft(e.target.value)}
-                  />
-                  <button type="button" className="btn btn-sm" onClick={() => void saveCookie()}>
-                    保存
-                  </button>
-                </div>
-                <div className="muted cookie-note">
-                  留空即为不登录。带 Cookie 的请求只发往 douban.com，只存本地，不落日志、不上传。
-                </div>
-              </div>
-            </div>
-          </details>
-
-          <div className="kv kv-col" style={{ marginTop: 14 }}>
+          <div className="kv kv-col">
+            <div className="kv-key">TMDB API Key</div>
             <div className="kv-value">
               <div className="cookie-row">
                 <input
@@ -1426,14 +1317,14 @@ export function Settings(): JSX.Element {
               </div>
               <div className="muted cookie-note">
                 {tmdbNote ||
-                  '只在豆瓣和采集站都没有横版剧照时兜底；国内直连可能不稳定，开启系统代理时效果更好。留空不使用。'}
+                  '只在豆瓣和采集站都没有横版剧照时兜底；国内直连可能不稳定，开启系统代理时效果更好。留空不使用。豆瓣登录和评分请在「豆瓣」页面操作。'}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section className={secClass('health')}>
+      <section className={secClass('health')} style={secStyle('health')}>
         <div className="section-head">
           <h3 className="section-title">数据源健康</h3>
           <span className="section-more muted">
@@ -1443,7 +1334,7 @@ export function Settings(): JSX.Element {
         <HealthPanel />
       </section>
 
-      <section className={secClass('releases')}>
+      <section className={secClass('releases')} style={secStyle('releases')}>
         <div className="section-head">
           <h3 className="section-title">全部版本</h3>
           <span className="section-more muted">
@@ -1510,7 +1401,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className={secClass('ai')}>
+      <section className={secClass('ai')} style={secStyle('ai')}>
         <div className="section-head">
           <h3 className="section-title">AI 找片</h3>
           <span className="section-more muted">BYOK 多模型：保存多套服务商，说一句想找什么就去找、去播、去下</span>
@@ -1518,7 +1409,7 @@ export function Settings(): JSX.Element {
         <AiPanel />
       </section>
 
-      <section className={secClass('privacy')}>
+      <section className={secClass('privacy')} style={secStyle('privacy')}>
         <div className="section-head">
           <h3 className="section-title">隐私空间</h3>
           <span className="section-more muted">独立片库 + 隐藏订阅，密码保护</span>
@@ -1538,7 +1429,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className={secClass('p2p')}>
+      <section className={secClass('p2p')} style={secStyle('p2p')}>
         <div className="section-head">
           <h3 className="section-title">局域网互传</h3>
           <span className="section-more muted">同一 Wi-Fi 下两台电脑直接传片，接收码 5 分钟内有效</span>
@@ -1546,7 +1437,7 @@ export function Settings(): JSX.Element {
         <P2PPanel />
       </section>
 
-      <section className={secClass('maintenance')}>
+      <section className={secClass('maintenance')} style={secStyle('maintenance')}>
         <div className="section-head">
           <h3 className="section-title">缓存与诊断</h3>
           <span className="section-more muted">各类缓存占用统计与一键清空；崩溃日志只存本机，可一键导出</span>
@@ -1554,7 +1445,7 @@ export function Settings(): JSX.Element {
         <MaintenancePanel />
       </section>
 
-      <section className={secClass('backup')}>
+      <section className={secClass('backup')} style={secStyle('backup')}>
         <div className="section-head">
           <h3 className="section-title">备份</h3>
           <span className="section-more muted">订阅、收藏、历史、设置、CMS 预设打成一个文件</span>
@@ -1591,7 +1482,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className={secClass('about')}>
+      <section className={secClass('about')} style={secStyle('about')}>
         <div className="section-head">
           <h3 className="section-title">关于</h3>
         </div>
@@ -1883,6 +1774,7 @@ function FollowPanel(): JSX.Element {
   const follows = useStore((s) => s.follows)
   const checking = useStore((s) => s.followChecking)
   const [note, setNote] = useState('')
+  const [pendingNotify, setPendingNotify] = useState<boolean | null>(null)
   const enabled = settings.followNotify !== false
   const updateCount = follows.filter((f) => Number(f.latestEpisodes) > Number(f.baselineEpisodes)).length
   const lastCheck = follows.reduce((max, f) => Math.max(max, f.checkedAt || 0), 0)
@@ -1923,11 +1815,11 @@ function FollowPanel(): JSX.Element {
             aria-checked={enabled}
             aria-label="追剧提醒"
             className={`switch${enabled ? ' on' : ''}`}
-            onClick={() => updateSettings({ followNotify: !enabled })}
+            onClick={() => setPendingNotify(!enabled)}
           >
             <span />
           </button>
-          <span className="muted kv-hint">关掉后不再自动检查、也不弹系统通知；追剧页仍可手动点「检查更新」。</span>
+          <span className="muted kv-hint">软件运行期间定时检查新集，系统通知 + 侧栏红点</span>
         </div>
       </div>
       <div className="kv">
@@ -1977,6 +1869,23 @@ function FollowPanel(): JSX.Element {
         </div>
       </div>
       {note ? <div className="bk-note selectable">{note}</div> : null}
+      <ConfirmDialog
+        open={pendingNotify !== null}
+        title={pendingNotify ? '开启追剧提醒？' : '关闭追剧提醒？'}
+        icon="repeat"
+        confirmText={pendingNotify ? '开启' : '关闭'}
+        onCancel={() => setPendingNotify(null)}
+        onConfirm={() => {
+          if (pendingNotify !== null) void updateSettings({ followNotify: pendingNotify })
+          setPendingNotify(null)
+        }}
+      >
+        <p className="confirm-sub">
+          {pendingNotify
+            ? '开启后软件运行期间会按设定间隔检查正在追的剧，发现新集时发系统通知并在侧栏显示红点；关闭软件后不会后台常驻检查。'
+            : '关闭后不再自动检查新集、也不弹系统通知；追剧页仍可手动点「检查更新」，追剧列表本身会保留。'}
+        </p>
+      </ConfirmDialog>
     </div>
   )
 }
@@ -2105,288 +2014,6 @@ function FollowSyncPanel(): JSX.Element {
           </span>
         </div>
       </div>
-      {note ? <div className="bk-note selectable">{note}</div> : null}
-    </div>
-  )
-}
-
-const BGM_PRIORITIES: { value: BangumiSyncPriority; label: string; desc: string }[] = [
-  { value: 0, label: '本地优先', desc: '两边状态冲突时，以本机状态更新 Bangumi' },
-  { value: 1, label: 'Bangumi 优先', desc: '两边状态冲突时，用 Bangumi 状态更新本机' },
-  { value: 2, label: '最新优先', desc: '比较两边更新时间，新的覆盖旧的' }
-]
-
-function BangumiSyncPanel(): JSX.Element {
-  const [state, setState] = useState<BangumiSyncState | null>(null)
-  const [tokenDraft, setTokenDraft] = useState('')
-  const [showToken, setShowToken] = useState(false)
-  const [busy, setBusy] = useState<'' | 'verify' | 'enable' | 'priority' | 'sync' | 'logout'>('')
-  const [note, setNote] = useState('')
-
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      setState(await window.api.bangumi.status())
-    } catch {
-      /* 读取失败保留旧状态 */
-    }
-  }, [])
-
-  useEffect(() => {
-    void refresh()
-    const off = window.api.bangumi.onEvent((event) => setState(event.state))
-    return off
-  }, [refresh])
-
-  const connected = Boolean(state?.connected)
-  const syncing = Boolean(state?.syncing)
-  const progress = state?.progress
-  const progressPct =
-    progress && progress.total > 0
-      ? Math.min(100, Math.round((progress.current / progress.total) * 100))
-      : 0
-
-  async function verifyToken(): Promise<void> {
-    const token = tokenDraft.trim()
-    if (!token) {
-      setNote('先把 Bangumi 个人令牌粘贴到输入框里')
-      return
-    }
-    setBusy('verify')
-    setNote('')
-    try {
-      const r = await window.api.bangumi.saveToken(token)
-      if (r.state) setState(r.state)
-      if (r.ok) {
-        setTokenDraft('')
-        setNote(`验证成功，已连接 @${r.username ?? r.state?.username ?? ''}`)
-      } else {
-        setNote(r.error || 'Token 验证失败，请检查后重试')
-      }
-    } catch (err) {
-      setNote(`验证失败：${(err as Error).message}`)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function toggleEnabled(): Promise<void> {
-    if (!connected || !state) return
-    setBusy('enable')
-    setNote('')
-    try {
-      const r = await window.api.bangumi.setEnabled(!state.enabled)
-      if (r.state) setState(r.state)
-      if (!r.ok) setNote(r.error || '设置自动同步失败')
-      else setNote(r.state?.enabled ? '已开启自动同步追番' : '已关闭自动同步追番，本地追番记录会保留')
-    } catch (err) {
-      setNote(`设置失败：${(err as Error).message}`)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function changePriority(value: BangumiSyncPriority): Promise<void> {
-    if (!state || state.priority === value) return
-    setBusy('priority')
-    try {
-      setState(await window.api.bangumi.setPriority(value))
-      setNote(`同步偏好已切到「${BGM_PRIORITIES.find((p) => p.value === value)?.label}」`)
-    } catch (err) {
-      setNote(`保存失败：${(err as Error).message}`)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function runSync(): Promise<void> {
-    if (!connected || syncing) return
-    setBusy('sync')
-    setNote('')
-    try {
-      const r = await window.api.bangumi.syncNow()
-      if (r.state) setState(r.state)
-      if (!r.ok) {
-        setNote(r.error || '同步失败')
-      } else {
-        const up = r.uploaded ?? 0
-        const down = r.downloaded ?? 0
-        setNote(
-          up || down
-            ? `同步完成 · 上传 ${up} 条，补全本地 ${down} 条`
-            : '同步完成 · 本地与 Bangumi 状态已一致'
-        )
-      }
-    } catch (err) {
-      setNote(`同步失败：${(err as Error).message}`)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function logout(): Promise<void> {
-    if (!window.confirm('退出后会清空保存的 Bangumi Token 并关闭自动同步，本地追番记录会保留。继续吗？')) {
-      return
-    }
-    setBusy('logout')
-    setNote('')
-    try {
-      const r = await window.api.bangumi.logout()
-      if (r.state) setState(r.state)
-      setNote('已退出 Bangumi 账号，本地追番记录保留')
-    } catch (err) {
-      setNote(`退出失败：${(err as Error).message}`)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const statusText =
-    syncing && progress
-      ? `${progress.message}${progress.total > 0 ? `（${progress.current}/${progress.total}）` : ''}`
-      : state?.lastError
-        ? state.lastError
-        : connected
-          ? `上次同步：${state?.lastSyncAt ? fmtAt(state.lastSyncAt) : '还没同步过'}`
-          : '未连接 Bangumi 账号'
-
-  return (
-    <div className="panel">
-      <div className="db-login">
-        <div className="db-login-text">
-          <div className="db-login-title">
-            {connected ? '已连接 Bangumi' : '连接 Bangumi 账号'}
-            {connected ? <span className="db-dot" title="Token 已验证保存" /> : null}
-          </div>
-          <div className="db-login-sub">
-            {connected
-              ? `当前账号 @${state?.username || ''}；换账号或 Token 失效时在下面重新验证即可`
-              : '在授权码页面登录 Bangumi 并创建个人令牌，粘贴到下面点「验证并保存」；Token 只保存在本机'}
-          </div>
-        </div>
-        {connected ? (
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy === 'logout'}
-            onClick={() => void logout()}
-          >
-            {busy === 'logout' ? <span className="spin" /> : null} 退出账号
-          </button>
-        ) : null}
-      </div>
-
-      <div className="kv kv-col" style={{ marginTop: 14 }}>
-        <div className="kv-key">Access Token</div>
-        <div className="kv-value">
-          <div className="cookie-row">
-            <input
-              className="input"
-              type={showToken ? 'text' : 'password'}
-              placeholder={connected ? '已保存 Token，如需更换请粘贴新的' : '粘贴 Bangumi 个人令牌'}
-              value={tokenDraft}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => setTokenDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void verifyToken()
-              }}
-            />
-            <button type="button" className="btn btn-sm" onClick={() => setShowToken((v) => !v)}>
-              {showToken ? '隐藏' : '显示'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={busy === 'verify' || !tokenDraft.trim()}
-              onClick={() => void verifyToken()}
-            >
-              {busy === 'verify' ? <span className="spin" /> : null} 验证并保存
-            </button>
-          </div>
-          <div className="cookie-row bgm-token-links">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void window.api.openExternal('https://next.bgm.tv/demo/access-token')}
-            >
-              获取授权码
-            </button>
-            <span className="muted cookie-note">
-              打开 next.bgm.tv/demo/access-token，登录后在页面里创建个人令牌并复制回来
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="kv">
-        <div className="kv-key">自动同步追番</div>
-        <div className="kv-value">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={state?.enabled === true}
-            aria-label="自动同步追番"
-            className={`switch${state?.enabled ? ' on' : ''}`}
-            disabled={!connected || busy === 'enable'}
-            title={connected ? '修改追番状态时同步到 Bangumi' : '先连接 Bangumi 账号再开启'}
-            onClick={() => void toggleEnabled()}
-          >
-            <span />
-          </button>
-          <span className="muted kv-hint">
-            默认关闭；开启后，右键标记或追番页修改状态时会立刻写回 Bangumi。
-          </span>
-        </div>
-      </div>
-
-      <div className="kv">
-        <div className="kv-key">同步偏好</div>
-        <div className="kv-value bgm-priority">
-          <div className="seg seg-sm" role="group" aria-label="Bangumi 同步冲突策略">
-            {BGM_PRIORITIES.map((p) => (
-              <button
-                type="button"
-                key={p.value}
-                className={state?.priority === p.value ? 'on' : ''}
-                disabled={busy === 'priority'}
-                onClick={() => void changePriority(p.value)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <span className="muted kv-hint">
-            {BGM_PRIORITIES.find((p) => p.value === (state?.priority ?? 0))?.desc}；只处理两边都有但状态不同的条目。
-          </span>
-        </div>
-      </div>
-
-      <div className="kv">
-        <div className="kv-key">追番同步</div>
-        <div className="kv-value">
-          <div className="cookie-row">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={!connected || syncing || busy === 'sync'}
-              onClick={() => void runSync()}
-            >
-              {syncing || busy === 'sync' ? <span className="spin" /> : <Icon name="refresh" size={13} />}{' '}
-              立即同步追番
-            </button>
-            <span className="muted kv-hint">{statusText}</span>
-          </div>
-          {syncing && progress && progress.total > 0 ? (
-            <span className="bgm-sync-bar-track" aria-hidden>
-              <i style={{ width: `${progressPct}%` }} />
-            </span>
-          ) : null}
-          <span className="muted kv-hint">
-            双向合并 Bangumi 动画收藏的五种状态（在看 / 想看 / 看过 / 搁置 / 抛弃），不会改评分、评论和单集进度。
-          </span>
-        </div>
-      </div>
-
       {note ? <div className="bk-note selectable">{note}</div> : null}
     </div>
   )
