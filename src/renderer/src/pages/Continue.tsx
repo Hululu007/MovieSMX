@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent
+} from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { FavoriteItem, FollowItem, HistoryGroup, HistoryItem } from '@shared/types'
 import { followHasUpdate, latestEpisodeText } from '@shared/follow'
@@ -285,6 +293,27 @@ export function Continue(): JSX.Element {
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'card'))
   const [tab, setTab] = useState<Tab>(() => parseTab(location.search))
   const { openMenu } = useDoubanMark()
+  /* 分类栏和首页一样挂到 Layout 的 #catbar-host，脱离滚动容器，页面滚动时按钮不会跟着上移 */
+  const [barHost, setBarHost] = useState<HTMLElement | null>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    setBarHost(document.getElementById('catbar-host'))
+  }, [])
+
+  useEffect(() => {
+    const el = barRef.current
+    if (!el) return
+    const sync = (): void => {
+      document.documentElement.style.setProperty('--catbar-h', `${Math.round(el.offsetHeight)}px`)
+    }
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      document.documentElement.style.removeProperty('--catbar-h')
+    }
+  }, [barHost])
 
   useEffect(() => {
     void loadFollows()
@@ -395,62 +424,66 @@ export function Continue(): JSX.Element {
     openMenu({ name: entry.name, year: entry.year }, e, extras)
   }
 
-  return (
-    <div className="page follow-page">
-      <div className="cat-bar">
-        <h2 className="page-title">继续观看</h2>
-        <div className="seg seg-sm continue-filter" role="group" aria-label="片单筛选">
-          {TABS.map((t) => (
-            <button
-              type="button"
-              key={t.key}
-              className={tab === t.key ? 'on' : ''}
-              onClick={() => pickTab(t.key)}
-            >
-              {t.label}
-              {counts[t.key] > 0 ? <span className="seg-n">{counts[t.key]}</span> : null}
-            </button>
-          ))}
-        </div>
-        <div className="cat-tools">
-          {visible.length ? (
-            <span
-              className="cat-count"
-              title={lastCheck ? `上次检查：${new Date(lastCheck).toLocaleString()}` : ''}
-            >
-              {visible.length} 部{updateCount ? ` · ${updateCount} 部有更新` : ''}
-            </span>
-          ) : null}
+  const catBar = (
+    <div className="cat-bar follow-cat-bar" ref={barRef}>
+      <h2 className="page-title">继续观看</h2>
+      <div className="seg seg-sm continue-filter" role="group" aria-label="片单筛选">
+        {TABS.map((t) => (
           <button
             type="button"
-            className="btn btn-sm follow-check-btn"
-            disabled={checking}
-            title={lastCheck ? `上次检查：${new Date(lastCheck).toLocaleString()}` : '检查追的剧有没有新集'}
-            onClick={() => void runCheck()}
+            key={t.key}
+            className={tab === t.key ? 'on' : ''}
+            onClick={() => pickTab(t.key)}
           >
-            {checking ? <span className="spin" /> : <Icon name="refresh" size={13} />}
-            {checking ? '检查中…' : '检查更新'}
+            {t.label}
+            {counts[t.key] > 0 ? <span className="seg-n">{counts[t.key]}</span> : null}
           </button>
-          <div className="seg seg-sm" role="group" aria-label="展示方式">
-            <button
-              type="button"
-              className={view === 'card' ? 'on' : ''}
-              title="海报网格"
-              onClick={() => pick('card')}
-            >
-              <Icon name="grid" size={14} /> 海报
-            </button>
-            <button
-              type="button"
-              className={view === 'list' ? 'on' : ''}
-              title="列表：带状态、进度、片源和最近时间"
-              onClick={() => pick('list')}
-            >
-              <Icon name="list" size={14} /> 列表
-            </button>
-          </div>
+        ))}
+      </div>
+      <div className="cat-tools">
+        {visible.length ? (
+          <span
+            className="cat-count"
+            title={lastCheck ? `上次检查：${new Date(lastCheck).toLocaleString()}` : ''}
+          >
+            {visible.length} 部{updateCount ? ` · ${updateCount} 部有更新` : ''}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-sm follow-check-btn"
+          disabled={checking}
+          title={lastCheck ? `上次检查：${new Date(lastCheck).toLocaleString()}` : '检查追的剧有没有新集'}
+          onClick={() => void runCheck()}
+        >
+          {checking ? <span className="spin" /> : <Icon name="refresh" size={13} />}
+          {checking ? '检查中…' : '检查更新'}
+        </button>
+        <div className="seg seg-sm" role="group" aria-label="展示方式">
+          <button
+            type="button"
+            className={view === 'card' ? 'on' : ''}
+            title="海报网格"
+            onClick={() => pick('card')}
+          >
+            <Icon name="grid" size={14} /> 海报
+          </button>
+          <button
+            type="button"
+            className={view === 'list' ? 'on' : ''}
+            title="列表：带状态、进度、片源和最近时间"
+            onClick={() => pick('list')}
+          >
+            <Icon name="list" size={14} /> 列表
+          </button>
         </div>
       </div>
+    </div>
+  )
+
+  return (
+    <div className="page page-cat follow-page">
+      {barHost ? createPortal(catBar, barHost) : null}
 
       {visible.length ? (
         view === 'card' ? (
