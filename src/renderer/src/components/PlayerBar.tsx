@@ -91,7 +91,9 @@ const DECODE_OPTIONS: { id: DecodeMode; label: string; desc: string }[] = [
 const BUF_OPTIONS: { sec: number; label: string; desc: string }[] = [
   { sec: 30, label: '30 秒', desc: '标准，日常播放默认' },
   { sec: 60, label: '60 秒', desc: '大缓冲，适合高码率 4K 容易卡的情况' },
-  { sec: 120, label: '120 秒', desc: '超大缓冲，网络稳定时更抗抖动' }
+  { sec: 120, label: '120 秒', desc: '超大缓冲，网络稳定时更抗抖动' },
+  { sec: 240, label: '240 秒', desc: '超长缓冲，适合长时间网络波动或高码率片源' },
+  { sec: 360, label: '360 秒', desc: '极限缓冲，提前预取更多内容，占用更多内存和带宽' }
 ]
 
 /**

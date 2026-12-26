@@ -648,7 +648,7 @@ export interface AppSettings {
    * 开了之后片名、封面、进度会出现在系统那边，耳机上的播放暂停键也能用。
    */
   mediaSession?: boolean
-  /** HLS 前向缓冲秒数：30 标准 / 60 大 / 120 超大（高码率 4K 用大的不卡） */
+  /** HLS 前向缓冲秒数：30 标准 / 60 大 / 120 超大 / 240 / 360（高码率 4K 用大的不卡） */
   bufSec?: number
   /** 起播前先验证地址能不能通（默认关：直接起播最快） */
   preverify?: boolean

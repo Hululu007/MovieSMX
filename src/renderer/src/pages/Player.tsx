@@ -27,7 +27,7 @@ import { useAiUpscale } from '@/lib/anime4k/useAiUpscale'
 import { AiUpscaleOverlay } from '@/components/AiUpscaleOverlay'
 import { recordHistory, updateSettings, useStore } from '@/store'
 
-/** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大），hlsLoader 直接读这个 */
+/** HLS 前向缓冲秒数，设置里可调（30 标准 / 60 大 / 120 超大 / 240 / 360），hlsLoader 直接读这个 */
 let HLS_BUF = 30
 
 const BRIGHT_MAX = 100

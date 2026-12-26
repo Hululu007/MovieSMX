@@ -1149,7 +1149,9 @@ export function Settings(): JSX.Element {
                 {[
                   { v: 30, label: '标准 30 秒' },
                   { v: 60, label: '大 60 秒' },
-                  { v: 120, label: '超大 120 秒' }
+                  { v: 120, label: '超大 120 秒' },
+                  { v: 240, label: '240 秒' },
+                  { v: 360, label: '360 秒' }
                 ].map((o) => (
                   <button
                     key={o.v}
