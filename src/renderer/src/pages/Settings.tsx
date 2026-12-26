@@ -873,37 +873,35 @@ export function Settings(): JSX.Element {
 
   return (
     <div className="page settings-page">
-      <div className="page-head settings-head">
-        <div className="settings-search-box">
-          <span className="settings-search-ic">
-            <Icon name="search" size={15} />
-          </span>
-          <input
-            value={settingsQuery}
-            placeholder="搜索设置项"
-            aria-label="搜索设置项"
-            onChange={(e) => setSettingsQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setSettingsQuery('')
-            }}
-          />
-          {settingsQuery ? (
-            <button
-              type="button"
-              className="settings-search-clear"
-              aria-label="清空搜索"
-              title="清空搜索"
-              onClick={() => setSettingsQuery('')}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          ) : null}
-        </div>
-      </div>
-
       <div className="settings-layout">
-        <aside className="settings-nav" aria-label="设置分类">
-          {SETTINGS_GROUPS.map((g) => {
+        <aside className="settings-side">
+          <div className="settings-search-box">
+            <span className="settings-search-ic">
+              <Icon name="search" size={15} />
+            </span>
+            <input
+              value={settingsQuery}
+              placeholder="搜索设置项"
+              aria-label="搜索设置项"
+              onChange={(e) => setSettingsQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSettingsQuery('')
+              }}
+            />
+            {settingsQuery ? (
+              <button
+                type="button"
+                className="settings-search-clear"
+                aria-label="清空搜索"
+                title="清空搜索"
+                onClick={() => setSettingsQuery('')}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            ) : null}
+          </div>
+          <div className="settings-nav" aria-label="设置分类">
+            {SETTINGS_GROUPS.map((g) => {
             const count = SETTINGS_SECTIONS.filter((s) => s.group === g.id).length
             const active = !normalizedQuery && settingsGroup === g.id
             return (
@@ -926,6 +924,7 @@ export function Settings(): JSX.Element {
             )
           })}
           <div className="settings-nav-tip">按分类浏览，或直接搜索关键词</div>
+          </div>
         </aside>
 
         <div className="settings-content">

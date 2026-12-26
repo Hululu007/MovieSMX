@@ -13347,6 +13347,19 @@ select:focus {
   flex-wrap: wrap;
 }
 
+.settings-side {
+  position: sticky;
+  top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-side .settings-search-box {
+  width: 100%;
+}
+
 .settings-search-box {
   display: flex;
   align-items: center;
@@ -13422,8 +13435,6 @@ select:focus {
 }
 
 .settings-nav {
-  position: sticky;
-  top: 18px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -13575,8 +13586,11 @@ select:focus {
     gap: 16px;
   }
 
-  .settings-nav {
+  .settings-side {
     position: static;
+  }
+
+  .settings-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: 6px;
