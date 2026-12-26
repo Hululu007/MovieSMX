@@ -340,6 +340,8 @@ export interface FollowSyncStatus {
   enabled: boolean
   configured: boolean
   url: string
+  user: string
+  hasUser: boolean
   hasCode: boolean
   at: number
   error?: string
@@ -706,7 +708,9 @@ export interface AppSettings {
   followMins?: number
   /** 追剧跨设备同步服务地址（留空时显示内测中占位，由用户自行填写） */
   followSyncUrl?: string
-  /** 追剧同步码：同一个码对应同一份追剧记录，相当于同步空间凭证 */
+  /** 追剧同步用户名：作者登记用户名对应同步码，两者配对校验 */
+  followSyncUser?: string
+  /** 追剧同步码：同一个用户名 + 同步码对应同一份追剧记录，相当于同步空间凭证 */
   followSyncCode?: string
   /** 追剧自动同步开关（默认开） */
   followSyncOn?: boolean

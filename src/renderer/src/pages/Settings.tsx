@@ -626,8 +626,8 @@ const SETTINGS_SECTIONS: {
     id: 'follow-sync',
     group: 'sync',
     title: 'MovieSMX 同步',
-    desc: '手机、平板、PC 填同一个同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐',
-    keywords: '追剧 播放历史 继续观看 进度 同步 同步码 视频源 订阅 订阅源 片源 内测 手机 平板 pc'
+    desc: '手机、平板、PC 填同一个用户名和同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐',
+    keywords: '追剧 播放历史 继续观看 进度 同步 用户名 同步码 视频源 订阅 订阅源 片源 内测 手机 平板 pc'
   },
   {
     id: 'follow',
@@ -1278,7 +1278,7 @@ export function Settings(): JSX.Element {
       <section className={secClass('follow-sync')} style={secStyle('follow-sync')}>
         <div className="section-head">
           <h3 className="section-title">MovieSMX 同步</h3>
-          <span className="section-more muted">手机、平板、PC 填同一个同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐</span>
+          <span className="section-more muted">手机、平板、PC 填同一个用户名和同步码，播放历史、继续观看、追剧列表和视频源（订阅源）自动对齐</span>
         </div>
         <FollowSyncPanel />
       </section>
@@ -1893,6 +1893,7 @@ function FollowPanel(): JSX.Element {
 function FollowSyncPanel(): JSX.Element {
   const settings = useStore((s) => s.settings)
   const [url, setUrl] = useState(settings.followSyncUrl ?? '')
+  const [user, setUser] = useState(settings.followSyncUser ?? '')
   const [code, setCode] = useState(settings.followSyncCode ?? '')
   const [showUrl, setShowUrl] = useState(false)
   const [showCode, setShowCode] = useState(false)
@@ -1903,8 +1904,9 @@ function FollowSyncPanel(): JSX.Element {
 
   useEffect(() => {
     setUrl(settings.followSyncUrl ?? '')
+    setUser(settings.followSyncUser ?? '')
     setCode(settings.followSyncCode ?? '')
-  }, [settings.followSyncUrl, settings.followSyncCode])
+  }, [settings.followSyncUrl, settings.followSyncUser, settings.followSyncCode])
 
   const refresh = useCallback(async () => {
     try {
@@ -1918,10 +1920,11 @@ function FollowSyncPanel(): JSX.Element {
     void refresh()
   }, [refresh, settings.followSyncAt])
 
-  async function save(patch: { url?: string; code?: string; on?: boolean }): Promise<void> {
+  async function save(patch: { url?: string; user?: string; code?: string; on?: boolean }): Promise<void> {
     await window.api.follow.syncSet(patch)
     const next: Record<string, unknown> = {}
     if (patch.url !== undefined) next.followSyncUrl = patch.url.trim()
+    if (patch.user !== undefined) next.followSyncUser = patch.user.trim().toLowerCase()
     if (patch.code !== undefined) next.followSyncCode = patch.code.trim()
     if (patch.on !== undefined) next.followSyncOn = patch.on
     updateSettings(next)
@@ -1932,7 +1935,7 @@ function FollowSyncPanel(): JSX.Element {
     setBusy(true)
     setNote('')
     try {
-      await save({ url: url.trim(), code: code.trim() })
+      await save({ url: url.trim(), user: user.trim(), code: code.trim() })
       const r = await window.api.follow.syncNow()
       if (!r.ok) {
         setNote(r.error ?? '同步失败')
@@ -1956,7 +1959,7 @@ function FollowSyncPanel(): JSX.Element {
       ? stat.enabled
         ? `自动同步已开启 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
         : `自动同步已关闭 · 上次同步：${fmtAt(stat.at || (settings.followSyncAt ?? 0))}`
-      : '未启用 · 联系作者付费开通后获取同步码'
+      : '未启用 · 联系作者付费开通后获取用户名和同步码'
 
   return (
     <div className="panel">
@@ -1965,10 +1968,10 @@ function FollowSyncPanel(): JSX.Element {
           <Icon name="info" size={14} /> 什么是 MovieSMX 同步？
         </div>
         <p>
-          开启后会把播放历史、继续观看、追剧列表和视频源（订阅源）同步到 MovieSMX 官方服务器，手机、平板、电脑填同一个同步码就能自动对齐进度和片源。
+          开启后会把播放历史、继续观看、追剧列表和视频源（订阅源）同步到 MovieSMX 官方服务器，手机、平板、电脑填同一个用户名和同步码就能自动对齐进度和片源。
         </p>
         <p>
-          这是可选的付费内测功能：如需启用，请联系作者付费开通（前 50 名 9.9 元/年，之后 12 元/年）并获取同步码，拿到后粘贴到下方对应输入框即可。
+          这是可选的付费内测功能：如需启用，请联系作者付费开通（前 50 名 9.9 元/年，之后 12 元/年）并获取用户名和同步码，拿到后粘贴到下方对应输入框即可。用户名和同步码需要配对，两者都填写正确才能同步。
         </p>
       </div>
       <div className="kv">
@@ -1994,6 +1997,23 @@ function FollowSyncPanel(): JSX.Element {
               <Icon name={showUrl ? 'eye-off' : 'eye'} size={14} />
             </button>
           </div>
+        </div>
+      </div>
+      <div className="kv">
+        <div className="kv-key">用户名</div>
+        <div className="kv-value">
+          <div className="cookie-row">
+            <input
+              className="input"
+              type="text"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+              placeholder="开通时登记的用户名"
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </div>
+          <span className="muted kv-hint">作者按用户名查询对应的同步码，用户名和同步码都匹配才能同步。</span>
         </div>
       </div>
       <div className="kv">

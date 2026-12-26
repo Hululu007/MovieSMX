@@ -195,10 +195,15 @@ function mergeSubs(
 
 export function followSyncStatus(): FollowSyncStatus {
   const st = getSettings()
+  const user = String(st.followSyncUser ?? '').trim()
   return {
     enabled: st.followSyncOn !== false,
-    configured: Boolean(String(st.followSyncUrl ?? '').trim() && String(st.followSyncCode ?? '').trim()),
+    configured: Boolean(
+      String(st.followSyncUrl ?? '').trim() && user && String(st.followSyncCode ?? '').trim()
+    ),
     url: String(st.followSyncUrl ?? '').trim(),
+    user,
+    hasUser: Boolean(user),
     hasCode: Boolean(String(st.followSyncCode ?? '').trim()),
     at: st.followSyncAt ?? 0,
     error: st.followSyncError || undefined
@@ -207,11 +212,13 @@ export function followSyncStatus(): FollowSyncStatus {
 
 export function setFollowSyncConfig(patch: {
   url?: string
+  user?: string
   code?: string
   on?: boolean
 }): FollowSyncStatus {
   const next: Record<string, unknown> = {}
   if (patch.url !== undefined) next.followSyncUrl = String(patch.url).trim().replace(/\/+$/, '')
+  if (patch.user !== undefined) next.followSyncUser = String(patch.user).trim().toLowerCase()
   if (patch.code !== undefined) next.followSyncCode = String(patch.code).trim()
   if (patch.on !== undefined) next.followSyncOn = Boolean(patch.on)
   setSettings(next)
@@ -225,9 +232,10 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
   const st = getSettings()
   if (!manual && st.followSyncOn === false) return Promise.resolve({ ok: true })
   const url = String(st.followSyncUrl ?? '').trim()
+  const user = String(st.followSyncUser ?? '').trim().toLowerCase()
   const code = String(st.followSyncCode ?? '').trim()
-  if (!url || !code) {
-    return Promise.resolve({ ok: false, error: '还没填同步服务地址或同步码' })
+  if (!url || !user || !code) {
+    return Promise.resolve({ ok: false, error: '还没填同步服务地址、用户名或同步码' })
   }
   if (!manual) {
     const now = Date.now()
@@ -258,9 +266,11 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'X-Sync-User': user,
             'X-Sync-Code': code
           },
           body: JSON.stringify({
+            username: user,
             deviceId: deviceId(),
             deviceName: hostname(),
             items: localItems,
@@ -278,7 +288,14 @@ export function followSyncNow(manual = true): Promise<FollowSyncResult> {
       }
       if (!res.ok) {
         const txt = await res.text().catch(() => '')
-        throw new Error(`同步服务返回 ${res.status}${txt ? `：${txt.slice(0, 120)}` : ''}`)
+        let reason = txt.slice(0, 120)
+        try {
+          const parsed = JSON.parse(txt) as { error?: string }
+          if (parsed?.error) reason = parsed.error
+        } catch {
+          /* 非 JSON 错误就保留原文 */
+        }
+        throw new Error(reason || `同步服务返回 ${res.status}`)
       }
       const data = (await res.json()) as {
         ok?: boolean
@@ -379,7 +396,12 @@ export function notifyLocalFollowChange(): void {
   }
   const st = getSettings()
   if (st.followSyncOn === false) return
-  if (!String(st.followSyncUrl ?? '').trim() || !String(st.followSyncCode ?? '').trim()) return
+  if (
+    !String(st.followSyncUrl ?? '').trim() ||
+    !String(st.followSyncUser ?? '').trim() ||
+    !String(st.followSyncCode ?? '').trim()
+  )
+    return
   scheduleSync(1200)
 }
 

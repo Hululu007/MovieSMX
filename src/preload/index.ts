@@ -196,7 +196,7 @@ const api = {
     testNotify: () => ipcRenderer.invoke(IPC.followTestNotify),
     syncStatus: () => ipcRenderer.invoke(IPC.followSyncStatus),
     syncNow: () => ipcRenderer.invoke(IPC.followSyncNow),
-    syncSet: (patch: { url?: string; code?: string; on?: boolean }) =>
+    syncSet: (patch: { url?: string; user?: string; code?: string; on?: boolean }) =>
       ipcRenderer.invoke(IPC.followSyncSet, patch),
     onChange: (fn: () => void) => {
       const handler = (): void => fn()

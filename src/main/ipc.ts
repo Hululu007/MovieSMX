@@ -453,7 +453,7 @@ export function registerIpc(win: BrowserWindow): void {
   )
   ipcMain.handle(IPC.followSyncStatus, () => followSyncStatus())
   ipcMain.handle(IPC.followSyncNow, () => followSyncNow(true))
-  ipcMain.handle(IPC.followSyncSet, (_e, patch: { url?: string; code?: string; on?: boolean }) =>
+  ipcMain.handle(IPC.followSyncSet, (_e, patch: { url?: string; user?: string; code?: string; on?: boolean }) =>
     setFollowSyncConfig(patch ?? {})
   )
 

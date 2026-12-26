@@ -251,7 +251,7 @@ declare global {
         testNotify: () => Promise<boolean>
         syncStatus: () => Promise<FollowSyncStatus>
         syncNow: () => Promise<FollowSyncResult>
-        syncSet: (patch: { url?: string; code?: string; on?: boolean }) => Promise<FollowSyncStatus>
+        syncSet: (patch: { url?: string; user?: string; code?: string; on?: boolean }) => Promise<FollowSyncStatus>
         onChange: (fn: () => void) => () => void
         onOpen: (fn: () => void) => () => void
       }
