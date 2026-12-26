@@ -93,7 +93,7 @@ function hlsLoader(referer?: string, onFatal?: (reason: string) => void) {
     }
     const hls = new Hls({
       maxBufferLength: HLS_BUF,
-      maxMaxBufferLength: Math.max(HLS_BUF * 2, 60),
+      maxMaxBufferLength: HLS_BUF,
       manifestLoadingTimeOut: 15000,
       manifestLoadingMaxRetry: 3,
       levelLoadingMaxRetry: 4,
@@ -381,7 +381,7 @@ export function Player(): JSX.Element {
     if (hls) {
       try {
         hls.config.maxBufferLength = sec
-        hls.config.maxMaxBufferLength = Math.max(sec * 2, 60)
+        hls.config.maxMaxBufferLength = sec
       } catch {
         /* 播放器销毁中，忽略 */
       }
