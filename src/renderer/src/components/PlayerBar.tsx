@@ -317,23 +317,32 @@ function SeekPreview(props: {
   )
 }
 
-type StatKey = 'fps' | 'res' | 'buffer' | 'speed' | 'live'
+type StatKey = 'fps' | 'bitrate' | 'res' | 'level' | 'buffer' | 'dropped' | 'speed' | 'live'
 
 type StatPrefs = Record<StatKey, boolean>
 
-const EMPTY_STAT_PREFS: StatPrefs = {
-  fps: false,
-  res: false,
-  buffer: false,
-  speed: false,
+const STAT_PREFS_KEY = 'smx.stats.v2'
+
+/** 默认开启最常用的五项：帧数、码率、分辨率、缓冲、网速 */
+const DEFAULT_STAT_PREFS: StatPrefs = {
+  fps: true,
+  bitrate: true,
+  res: true,
+  level: false,
+  buffer: true,
+  dropped: false,
+  speed: true,
   live: false
 }
 
 const STAT_OPTIONS: { key: StatKey; label: string; desc: string }[] = [
-  { key: 'fps', label: '帧率与码率', desc: '实时 FPS 和当前清晰度档位码率' },
-  { key: 'res', label: '分辨率与档位', desc: '当前画面分辨率，HLS 多档时附档位序号' },
-  { key: 'buffer', label: '缓冲与掉帧', desc: '已缓冲余量秒数、累计掉帧数' },
-  { key: 'speed', label: '实时网速', desc: 'hls.js 当前带宽估算值' },
+  { key: 'fps', label: '帧数', desc: '实时画面 FPS' },
+  { key: 'bitrate', label: '码率', desc: '当前清晰度档位的码率' },
+  { key: 'res', label: '分辨率', desc: '当前画面分辨率' },
+  { key: 'buffer', label: '缓冲', desc: '已缓冲余量秒数' },
+  { key: 'speed', label: '网速', desc: 'hls.js 当前带宽估算值' },
+  { key: 'level', label: '档位', desc: 'HLS 多档时当前档位序号与清晰度' },
+  { key: 'dropped', label: '掉帧', desc: '累计掉帧数' },
   { key: 'live', label: '直播延迟', desc: '仅直播流生效，点播不显示' }
 ]
 
@@ -367,21 +376,49 @@ const EMPTY_STAT_DATA: StatData = {
 
 function readStatPrefs(): StatPrefs {
   try {
-    const raw = localStorage.getItem('smx.stats')
-    if (!raw) return { ...EMPTY_STAT_PREFS }
-    // 旧版只存了 '1'（仅帧率与码率），兼容成新格式
-    if (raw === '1') return { ...EMPTY_STAT_PREFS, fps: true }
+    const raw = localStorage.getItem(STAT_PREFS_KEY)
+    if (!raw) return { ...DEFAULT_STAT_PREFS }
     const obj = JSON.parse(raw) as Partial<StatPrefs>
-    if (!obj || typeof obj !== 'object') return { ...EMPTY_STAT_PREFS }
+    if (!obj || typeof obj !== 'object') return { ...DEFAULT_STAT_PREFS }
     return {
-      fps: obj.fps === true,
-      res: obj.res === true,
-      buffer: obj.buffer === true,
-      speed: obj.speed === true,
+      fps: obj.fps !== false,
+      bitrate: obj.bitrate !== false,
+      res: obj.res !== false,
+      level: obj.level === true,
+      buffer: obj.buffer !== false,
+      dropped: obj.dropped === true,
+      speed: obj.speed !== false,
       live: obj.live === true
     }
   } catch {
-    return { ...EMPTY_STAT_PREFS }
+    return { ...DEFAULT_STAT_PREFS }
+  }
+}
+
+function statValue(key: StatKey, d: StatData): string | null {
+  switch (key) {
+    case 'fps':
+      return d.fps == null
+        ? '—'
+        : d.fps >= 10
+          ? String(Math.round(d.fps))
+          : d.fps.toFixed(1)
+    case 'bitrate':
+      return fmtStatKbps(d.kbps)
+    case 'res':
+      return d.width > 0 ? `${d.width}×${d.height}` : '—'
+    case 'level':
+      return d.levelCount > 0
+        ? `${d.levelIdx > 0 ? d.levelIdx : '—'}/${d.levelCount}${d.levelIdx > 0 && d.levelHeight ? ` · ${d.levelHeight}P` : ''}`
+        : '—'
+    case 'buffer':
+      return `${d.buffer.toFixed(1)}s`
+    case 'dropped':
+      return String(d.dropped)
+    case 'speed':
+      return fmtStatKbps(d.speedKbps)
+    case 'live':
+      return d.latency == null ? null : `${d.latency.toFixed(1)}s`
   }
 }
 
@@ -822,7 +859,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     setStatPrefs((prev) => {
       const next = { ...prev, [key]: !prev[key] }
       try {
-        localStorage.setItem('smx.stats', JSON.stringify(next))
+        localStorage.setItem(STAT_PREFS_KEY, JSON.stringify(next))
       } catch {
         /* 存不了就本次生效 */
       }
@@ -877,64 +914,17 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   return createPortal(
     <>
       {anyStat ? (
-        <div className="pb-stats" aria-label="播放状态">
-          {statPrefs.fps ? (
-            <div className="pb-stats-row">
-              <span>
-                FPS{' '}
-                <b>
-                  {statData.fps == null
-                    ? '—'
-                    : statData.fps >= 10
-                      ? String(Math.round(statData.fps))
-                      : statData.fps.toFixed(1)}
-                </b>
-              </span>
-              <span>
-                码率 <b>{fmtStatKbps(statData.kbps)}</b>
-              </span>
-            </div>
-          ) : null}
-          {statPrefs.res ? (
-            <div className="pb-stats-row">
-              <span>
-                分辨率 <b>{statData.width > 0 ? `${statData.width}×${statData.height}` : '—'}</b>
-              </span>
-              {statData.levelCount > 0 ? (
+        <div className="pb-stats" aria-label="实时信息">
+          {STAT_OPTIONS.filter((opt) => statPrefs[opt.key])
+            .map((opt) => ({ ...opt, value: statValue(opt.key, statData) }))
+            .filter((opt) => opt.value != null)
+            .map((opt) => (
+              <div className="pb-stats-row" key={opt.key}>
                 <span>
-                  档位{' '}
-                  <b>
-                    {statData.levelIdx > 0 ? `${statData.levelIdx}/${statData.levelCount}` : `—/${statData.levelCount}`}
-                    {statData.levelIdx > 0 && statData.levelHeight ? ` · ${statData.levelHeight}P` : ''}
-                  </b>
+                  {opt.label} <b>{opt.value}</b>
                 </span>
-              ) : null}
-            </div>
-          ) : null}
-          {statPrefs.buffer ? (
-            <div className="pb-stats-row">
-              <span>
-                缓冲 <b>{statData.buffer.toFixed(1)}s</b>
-              </span>
-              <span>
-                掉帧 <b>{statData.dropped}</b>
-              </span>
-            </div>
-          ) : null}
-          {statPrefs.speed ? (
-            <div className="pb-stats-row">
-              <span>
-                网速 <b>{fmtStatKbps(statData.speedKbps)}</b>
-              </span>
-            </div>
-          ) : null}
-          {statPrefs.live && statData.latency != null ? (
-            <div className="pb-stats-row">
-              <span>
-                直播延迟 <b>{statData.latency.toFixed(1)}s</b>
-              </span>
-            </div>
-          ) : null}
+              </div>
+            ))}
         </div>
       ) : null}
       <div
