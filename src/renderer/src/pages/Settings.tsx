@@ -811,9 +811,6 @@ export function Settings(): JSX.Element {
     void loadReleases(false)
   }, [loadReleases])
 
-  const siteCount = subs.reduce((n, s) => n + s.sites.length, 0)
-  const liveCount = subs.reduce((n, s) => n + s.live.length, 0)
-
   async function saveTmdbKey(): Promise<void> {
     setBusy('tmdb')
     try {
@@ -877,19 +874,13 @@ export function Settings(): JSX.Element {
   return (
     <div className="page settings-page">
       <div className="page-head settings-head">
-        <div>
-          <h1 className="page-title">设置</h1>
-          <p className="page-sub">
-            {siteCount} 个站点 · {liveCount} 个直播源 · {SETTINGS_SECTIONS.length} 项设置
-          </p>
-        </div>
         <div className="settings-search-box">
           <span className="settings-search-ic">
             <Icon name="search" size={15} />
           </span>
           <input
             value={settingsQuery}
-            placeholder="搜索设置项，如：缓存 / 弹幕 / TMDB / 同步"
+            placeholder="搜索设置项"
             aria-label="搜索设置项"
             onChange={(e) => setSettingsQuery(e.target.value)}
             onKeyDown={(e) => {
