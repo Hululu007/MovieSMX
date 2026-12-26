@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent
+} from 'react'
 import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
 import Hls from 'hls.js'
@@ -322,6 +326,8 @@ type StatKey = 'fps' | 'bitrate' | 'res' | 'level' | 'buffer' | 'dropped' | 'spe
 type StatPrefs = Record<StatKey, boolean>
 
 const STAT_PREFS_KEY = 'smx.stats.v2'
+const STAT_OPACITY_KEY = 'smx.stats.opacity'
+const DEFAULT_STAT_OPACITY = 100
 
 /** 默认开启最常用的五项：帧数、码率、分辨率、缓冲、网速 */
 const DEFAULT_STAT_PREFS: StatPrefs = {
@@ -392,6 +398,16 @@ function readStatPrefs(): StatPrefs {
     }
   } catch {
     return { ...DEFAULT_STAT_PREFS }
+  }
+}
+
+function readStatOpacity(): number {
+  try {
+    const n = Number(localStorage.getItem(STAT_OPACITY_KEY))
+    if (!Number.isFinite(n)) return DEFAULT_STAT_OPACITY
+    return Math.max(20, Math.min(100, Math.round(n)))
+  } catch {
+    return DEFAULT_STAT_OPACITY
   }
 }
 
@@ -499,6 +515,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** 实时信息各项开关（全局记忆，跨剧沿用） */
   const [statPrefs, setStatPrefs] = useState<StatPrefs>(readStatPrefs)
+  const [statOpacity, setStatOpacity] = useState(readStatOpacity)
   const [statData, setStatData] = useState<StatData>(EMPTY_STAT_DATA)
   const anyStat = Object.values(statPrefs).some(Boolean)
   const [skipOpen, setSkipOpen] = useState(false)
@@ -867,6 +884,16 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
     })
   }
 
+  const changeStatOpacity = (v: number): void => {
+    const n = Math.max(20, Math.min(100, Math.round(v)))
+    setStatOpacity(n)
+    try {
+      localStorage.setItem(STAT_OPACITY_KEY, String(n))
+    } catch {
+      /* 存不了就本次生效 */
+    }
+  }
+
   /* 菜单开着时 Esc 收掉 */
   useEffect(() => {
     if (!settingsOpen && !skipOpen) return
@@ -914,7 +941,7 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
   return createPortal(
     <>
       {anyStat ? (
-        <div className="pb-stats" aria-label="实时信息">
+        <div className="pb-stats" aria-label="实时信息" style={{ opacity: statOpacity / 100 }}>
           {STAT_OPTIONS.filter((opt) => statPrefs[opt.key])
             .map((opt) => ({ ...opt, value: statValue(opt.key, statData) }))
             .filter((opt) => opt.value != null)
@@ -1379,6 +1406,22 @@ export function PlayerBar(p: PlayerBarProps): JSX.Element | null {
                       </button>
                     )
                   })}
+                </div>
+                <div className="ps-opacity">
+                  <div className="ps-opacity-head">
+                    <span>不透明度</span>
+                    <span className="ps-cur">{statOpacity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={100}
+                    step={5}
+                    value={statOpacity}
+                    style={{ '--pct': `${((statOpacity - 20) / 80) * 100}%` } as CSSProperties}
+                    aria-label="实时信息不透明度"
+                    onChange={(e) => changeStatOpacity(Number(e.target.value))}
+                  />
                 </div>
               </section>
             </div>
